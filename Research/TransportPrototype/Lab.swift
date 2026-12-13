@@ -59,7 +59,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D4"
+        title.text = "Arca Transport Lab · D5"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -93,7 +93,7 @@ final class LabController: UIViewController {
         refreshRecord()
         let hint = UILabel()
         hint.numberOfLines = 0
-        hint.text = "仅从“我的 iPhone”选择。选择有效文件将替换已存副本，原件不变。"
+        hint.text = "请选择“我的 iPhone”中的 .plist，导入后替换旧副本。"
         stack.addArrangedSubview(hint)
         button("本地导入配对文件", #selector(openLocalPicker))
         button("删除本地副本", #selector(deleteRecord))
@@ -137,7 +137,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D4 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D5 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -282,9 +282,9 @@ extension LabController: UIDocumentPickerDelegate {
         pairing.text = "正在打开系统文件选择器…"
         let picker: UIDocumentPickerViewController
         if #available(iOS 14, *) {
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList], asCopy: false)
         } else {
-            picker = UIDocumentPickerViewController(documentTypes: ["public.data"], in: .open)
+            picker = UIDocumentPickerViewController(documentTypes: ["com.apple.property-list"], in: .open)
         }
         picker.delegate = self
         picker.modalPresentationStyle = .fullScreen
@@ -298,17 +298,34 @@ extension LabController: UIDocumentPickerDelegate {
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first, url.isFileURL else { return }
+        guard let url = urls.first, url.isFileURL, url.pathExtension.lowercased() == "plist" else {
+            pairing.text = "请选择本机 .plist 文件"
+            return
+        }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        pairing.text = "未导入新文件 · 请检查本机文件、大小与格式"
-        guard let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isUbiquitousItemKey,.fileSizeKey]),
-              info.isRegularFile == true, info.isUbiquitousItem != true,
-              let size = info.fileSize, size > 0, size <= RecordKind.limit,
-              let file = try? FileHandle(forReadingFrom:url) else { return }
+        guard let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isUbiquitousItemKey]),
+              info.isRegularFile == true, info.isUbiquitousItem != true else {
+            pairing.text = "无法访问，请先存到“我的 iPhone”"
+            return
+        }
+        guard let file = try? FileHandle(forReadingFrom:url) else {
+            pairing.text = "无法打开所选 plist"
+            return
+        }
         defer { try? file.close() }
-        guard let bytes = try? file.read(upToCount:RecordKind.limit + 1),
-              bytes.count == size, RecordKind.inspect(bytes) != nil else { return }
+        guard let bytes = try? file.read(upToCount:RecordKind.limit + 1), !bytes.isEmpty else {
+            pairing.text = "plist 为空或读取失败"
+            return
+        }
+        guard bytes.count <= RecordKind.limit else {
+            pairing.text = "plist 超过 128 KiB"
+            return
+        }
+        guard RecordKind.inspect(bytes) != nil else {
+            pairing.text = "已读取 plist，未识别配对格式"
+            return
+        }
         let attributes: [String:Any] = [kSecValueData as String:bytes,
             kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         var result = SecItemUpdate(recordQuery as CFDictionary, attributes as CFDictionary)
