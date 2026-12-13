@@ -17,9 +17,10 @@ final class PickerTests: XCTestCase {
         app.launchEnvironment = [:]
         app.launchArguments = []
         app.launch()
-        for name in ["Sample.plist","Example.txt","Sample.plist"] {
+        for name in ["Sample.plist","Sample.plist","Example.txt","Example.txt"] {
             let button = app.buttons["Import"]
             guard button.waitForExistence(timeout:12), button.isHittable else { return XCTFail("Missing import") }
+            sleep(2)
             button.tap()
             let item = app.descendants(matching:.any).matching(
                 NSPredicate(format:"label BEGINSWITH %@", name.components(separatedBy:".")[0])).firstMatch
@@ -46,8 +47,8 @@ final class PickerTests: XCTestCase {
                 print("PickerLab visible", app.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
                 print("PickerLab actions", app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
                 XCTFail("No visible byte match after selection")
-                app.terminate()
-                app.launch()
+                let cancel = app.buttons["Cancel"].firstMatch
+                if cancel.exists && cancel.isHittable { cancel.tap() }
             }
         }
     }
