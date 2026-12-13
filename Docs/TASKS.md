@@ -15,4 +15,4 @@ P01-04 | DONE | USER_ACCEPTED
 P01-05 | DONE | 已验证公开同步及历史身份脱敏
 P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
 P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
-P02-C | BLOCKED | 按 LOOP 验证基准、日常代理及免费签名
+P02-C | TESTING | 真机 L2 中断，D1 阶段诊断复测，仍需 L3 证据

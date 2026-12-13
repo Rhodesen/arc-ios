@@ -13,22 +13,32 @@ def frame(data):
 def serve(listener):
     valid = frame(plistlib.dumps({"Type": "com.apple.mobile.lockdown"}))
     binary = frame(plistlib.dumps({"Request": "QueryType", "Type": "com.apple.mobile.lockdown"}, fmt=plistlib.FMT_BINARY))
-    replies = [valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]
+    replies = ["early", "eof", "reset", valid[:2], valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]
     for index, reply in enumerate(replies):
         with listener.accept()[0] as client:
             if index == len(replies) - 1:
                 listener.close()  # Stop accepting before the last client cancels.
             client.settimeout(2)
+            if reply == "early":
+                continue
             with client.makefile("rb") as reader:
                 size, = struct.unpack(">I", reader.read(4))
                 assert 0 < size <= 4096
                 assert plistlib.loads(reader.read(size)) == {"Request": "QueryType", "Label": "TransportLab"}
+                if reply == "eof":
+                    continue
+                if reply == "reset":
+                    client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                    continue
                 if reply is None:
                     assert reader.read(1) == b""
                 else:
                     client.sendall(reply[:2])
                     time.sleep(0.01)
-                    client.sendall(reply[2:])
+                    client.sendall(reply[2:9])
+                    if len(reply) > 9:
+                        time.sleep(0.01)
+                        client.sendall(reply[9:])
     listener.close()
 
 subprocess.run(["swift", "build", "--build-tests", "-j", "3"], check=True)

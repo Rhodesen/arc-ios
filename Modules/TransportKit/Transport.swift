@@ -37,9 +37,17 @@ public enum Outcome: String, Error, CaseIterable, Sendable {
     public func report(milliseconds: Int) -> String { "\(diagnostic) · \(milliseconds) ms" }
 }
 
+struct PathChanges<Path: Equatable> {
+    private var previous: Path?
+    mutating func update(_ path: Path) -> Bool {
+        defer { previous = path }
+        return previous != nil && previous != path
+    }
+}
+
 public actor TransportManager {
     public typealias Check = @Sendable (Endpoint) async -> Outcome
-    private let check: Check
+    private let check: Check?
     private let ttl: TimeInterval
     private var cache: (Endpoint, TimeInterval)?
     private var active = true
@@ -63,7 +71,7 @@ public actor TransportManager {
     }
     private var flight: Flight?
 
-    public init(ttl: TimeInterval = 60, check: @escaping Check = { Probe.check($0) }) {
+    public init(ttl: TimeInterval = 60, check: Check? = nil) {
         self.ttl = ttl
         self.check = check
     }
@@ -82,6 +90,10 @@ public actor TransportManager {
 
     /// Ordered evidence-backed hints. Never use a cached address after consent is withdrawn.
     public func run(_ hints: [Endpoint], existing: Endpoint? = nil, manual: Endpoint? = nil) async -> [Outcome] {
+        await run(hints, existing: existing, manual: manual, trace: ProbeTrace())
+    }
+
+    func run(_ hints: [Endpoint], existing: Endpoint?, manual: Endpoint?, trace: ProbeTrace) async -> [Outcome] {
         guard active else { return [.inactive] }
         guard !Task.isCancelled else { return [.cancelled] }
         var order = [Endpoint]()
@@ -100,7 +112,7 @@ public actor TransportManager {
             guard pending.endpoints == order else { return [.busy] }
             current = pending
         } else {
-            current = Flight(order, check)
+            current = Flight(order, check ?? { Probe.check($0, trace: trace) })
             flight = current
         }
         let values = await current.task.value

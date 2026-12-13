@@ -12,6 +12,40 @@ private let stream = Int32(SOCK_STREAM.rawValue)
 private let sendFlags = Int32(MSG_NOSIGNAL)
 #endif
 
+/// Per attempt, never shared between endpoints. Only fixed labels and counts are stored.
+final class ProbeTrace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries = [String]()
+    var summary: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.joined(separator: " ")
+    }
+
+    fileprivate func mark(_ entry: String, replacing prefix: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let prefix, entries.last?.hasPrefix(prefix) == true { entries.removeLast() }
+        entries.append(entry)
+    }
+
+    static func name(_ code: Int32) -> String {
+        switch code {
+        case ECONNRESET: return "ECONNRESET"
+        case EPIPE: return "EPIPE"
+        case ECONNREFUSED: return "ECONNREFUSED"
+        case ENOTCONN: return "ENOTCONN"
+        case ETIMEDOUT: return "ETIMEDOUT"
+        case EHOSTUNREACH: return "EHOSTUNREACH"
+        case ENETUNREACH: return "ENETUNREACH"
+        case EPERM: return "EPERM"
+        case EACCES: return "EACCES"
+        case EBADF: return "EBADF"
+        default: return "errno"
+        }
+    }
+}
+
 /// A single read-only type check. No identity, pairing or service operations.
 public enum Probe {
     static let limit = 65536
@@ -60,22 +94,40 @@ public enum Probe {
 
     /// Called off the UI thread. Use one absolute budget per phase, including partial I/O.
     public static func check(_ endpoint: Endpoint, timeout: TimeInterval = 3) -> Outcome {
-        guard timeout > 0, timeout <= 3 else { return .configuration }
+        check(endpoint, timeout: timeout, trace: ProbeTrace())
+    }
+
+    static func check(_ endpoint: Endpoint, timeout: TimeInterval = 3, trace: ProbeTrace,
+                      writeLimit: Int = .max) -> Outcome {
+        let outcome = exchange(endpoint, timeout: timeout, trace: trace, writeLimit: writeLimit)
+        trace.mark("close=\(outcome.rawValue)")
+        return outcome
+    }
+
+    private static func exchange(_ endpoint: Endpoint, timeout: TimeInterval, trace: ProbeTrace,
+                                 writeLimit: Int) -> Outcome {
+        guard timeout > 0, timeout <= 3, writeLimit > 0 else { return .configuration }
+        var connected = false
+        func failure(_ code: Int32) -> Outcome {
+            trace.mark("\(ProbeTrace.name(code))(\(code))")
+            return connected ? .interrupted : connectionError(code)
+        }
+        trace.mark("connect=start")
         let fd = socket(AF_INET, stream, 0)
-        guard fd >= 0 else { return connectionError(errno) }
-        defer { _ = close(fd) }
-        guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return .configuration }
+        guard fd >= 0 else { return failure(errno) }
+        defer { if close(fd) < 0 { trace.mark("closeErrno=\(errno)") } }
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return failure(errno) }
         var address = sockaddr_in()
         #if canImport(Darwin)
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         var one: Int32 = 1
-        guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else { return .configuration }
+        guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else { return failure(errno) }
         #endif
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = endpoint.port.bigEndian
         inet_pton(AF_INET, endpoint.host, &address.sin_addr)
         var deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var connected = false
         func wait(_ event: Int32) throws {
             var item = pollfd(fd: fd, events: Int16(event), revents: 0)
             while true {
@@ -83,56 +135,91 @@ public enum Probe {
                 let left = deadline - ProcessInfo.processInfo.systemUptime
                 guard left > 0 else { throw connected ? Outcome.responseTimeout : Outcome.connectTimeout }
                 let status = poll(&item, 1, min(25, Int32(left * 1000) + 1))
-                if status > 0 { return }
-                if status < 0 && errno != EINTR { throw connected ? Outcome.interrupted : connectionError(errno) }
+                if status > 0 {
+                    if Task.isCancelled { throw Outcome.cancelled }
+                    if item.revents & Int16(POLLNVAL) != 0 { throw failure(EBADF) }
+                    // HUP can coexist with buffered data. Drain it before treating recv == 0 as EOF.
+                    if item.revents & Int16(event | Int32(POLLHUP) | Int32(POLLERR)) != 0 { return }
+                }
+                if status < 0 {
+                    let code = errno
+                    if code != EINTR { throw failure(code) }
+                }
             }
         }
-        func readExactly(_ size: Int) throws -> Data {
+        func readExactly(_ size: Int, stage: String) throws -> Data {
+            trace.mark("\(stage)=0/\(size)")
             var bytes = [UInt8](repeating: 0, count: size)
             var cursor = 0
             while cursor < size {
                 try wait(Int32(POLLIN))
-                let n = bytes.withUnsafeMutableBytes { recv(fd, $0.baseAddress!.advanced(by: cursor), size - cursor, 0) }
-                if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-                guard n > 0 else { throw Outcome.interrupted }
+                let (n, code) = bytes.withUnsafeMutableBytes { buffer in
+                    let n = recv(fd, buffer.baseAddress!.advanced(by: cursor), size - cursor, 0)
+                    return (n, n < 0 ? errno : 0)
+                }
+                if n < 0 {
+                    if code == EINTR || code == EAGAIN || code == EWOULDBLOCK { continue }
+                    throw failure(code)
+                }
+                if n == 0 {
+                    trace.mark("EOF")
+                    throw Outcome.interrupted
+                }
                 cursor += n
+                trace.mark("\(stage)=\(cursor)/\(size)", replacing: stage + "=")
             }
             return Data(bytes)
         }
         do {
             if Task.isCancelled { return .cancelled }
-            let result = withUnsafePointer(to: &address) { pointer in
+            let (result, connectCode) = withUnsafePointer(to: &address) { pointer in
                 pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    let rc = connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    return (rc, rc < 0 ? errno : 0)
                 }
             }
             if result != 0 {
-                guard errno == EINPROGRESS else { return connectionError(errno) }
+                guard connectCode == EINPROGRESS || connectCode == EINTR else { return failure(connectCode) }
                 try wait(Int32(POLLOUT))
                 var error: Int32 = 0
                 var size = socklen_t(MemoryLayout<Int32>.size)
-                guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) == 0 else { return connectionError(errno) }
-                if error != 0 { return connectionError(error) }
+                guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) == 0 else { return failure(errno) }
+                if error != 0 { return failure(error) }
             }
             connected = true
+            trace.mark("connect=ok")
             deadline = ProcessInfo.processInfo.systemUptime + timeout
             let body = try PropertyListSerialization.data(fromPropertyList: ["Request":"QueryType","Label":"TransportLab"], format: .xml, options: 0)
             var count = UInt32(body.count).bigEndian
             let frame = withUnsafeBytes(of: &count) { Data($0) } + body
+            trace.mark("xml=\(body.count)")
             var sent = 0
+            trace.mark("sent=0/\(frame.count)")
             while sent < frame.count {
                 try wait(Int32(POLLOUT))
-                let n = frame.withUnsafeBytes { send(fd, $0.baseAddress!.advanced(by: sent), frame.count - sent, sendFlags) }
-                if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-                guard n > 0 else { return .interrupted }
+                let (n, code) = frame.withUnsafeBytes { buffer in
+                    let n = send(fd, buffer.baseAddress!.advanced(by: sent), min(writeLimit, frame.count - sent), sendFlags)
+                    return (n, n < 0 ? errno : 0)
+                }
+                if n < 0 {
+                    if code == EINTR || code == EAGAIN || code == EWOULDBLOCK { continue }
+                    return failure(code)
+                }
+                guard n > 0 else { trace.mark("zeroWrite"); return .interrupted }
+                if sent == 0 && n < frame.count { trace.mark("partialWrite") }
                 sent += n
+                trace.mark("sent=\(sent)/\(frame.count)", replacing: "sent=")
             }
-            let length = try readExactly(4).reduce(0) { $0 * 256 + Int($1) }
-            guard length > 0 else { return .invalid }
-            guard length <= limit else { return .oversized }
-            return decode(try readExactly(length))
+            let length = try readExactly(4, stage: "header").reduce(0) { $0 * 256 + Int($1) }
+            guard length > 0 else { trace.mark("length=0"); return .invalid }
+            guard length <= limit else { trace.mark("length=overLimit"); return .oversized }
+            let data = try readExactly(length, stage: "body")
+            if Task.isCancelled { return .cancelled }
+            let parsed = decode(data)
+            trace.mark("parse=\(parsed.rawValue)")
+            return parsed
         } catch let error as Outcome { return error }
-        catch { return .invalid }
+        catch { trace.mark("xml=failed"); return .invalid }
     }
 }
 

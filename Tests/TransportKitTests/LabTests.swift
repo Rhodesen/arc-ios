@@ -182,17 +182,47 @@ final class LabTests: XCTestCase {
         }
     }
 
+    func testDuplicatePathAndSocketDiagnostics() {
+        var changes = PathChanges<Int>()
+        XCTAssertFalse(changes.update(1))
+        XCTAssertFalse(changes.update(1))
+        XCTAssertTrue(changes.update(2))
+        XCTAssertFalse(changes.update(2))
+        XCTAssertEqual(ProbeTrace.name(EPIPE), "EPIPE")
+        XCTAssertEqual(ProbeTrace.name(ECONNRESET), "ECONNRESET")
+    }
+
     func testLocalFixture() async throws {
         guard let port = ProcessInfo.processInfo.environment["LAB_FIXTURE"] else { throw XCTSkip("Run Tests/local.py") }
         let e = try XCTUnwrap(Endpoint(a.host, port))
-        for expected in [Outcome.matched,.matched,.invalid,.oversized,.interrupted,.responseTimeout,.cancelled,.refused] {
-            let task = Task.detached { Probe.check(e, timeout: 0.3) }
+        let cases: [(Outcome,String)] = [
+            (.interrupted, "close=interrupted"), (.interrupted, "header=0/4 EOF"),
+            (.interrupted, "ECONNRESET"), (.interrupted, "header=2/4 EOF"),
+            (.matched, "parse=matched"), (.matched, "parse=matched"),
+            (.invalid, "parse=invalid"), (.oversized, "close=oversized"),
+            (.interrupted, "body=5/"), (.responseTimeout, "header=0/4"),
+            (.cancelled, "close=cancelled"), (.refused, "ECONNREFUSED")
+        ]
+        for (expected, marker) in cases {
+            let trace = ProbeTrace()
+            let task = Task.detached {
+                Probe.check(e, timeout: 1, trace: trace, writeLimit: expected == .matched ? 7 : Int.max)
+            }
             if expected == .cancelled {
-                try await Task.sleep(nanoseconds: 70_000_000)
+                for _ in 0..<100 where !trace.summary.contains("header=0/4") {
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                }
                 task.cancel()
             }
             let got = await task.value
-            XCTAssertEqual(got, expected)
+            XCTAssertEqual(got, expected, trace.summary)
+            XCTAssertTrue(trace.summary.contains(marker), trace.summary)
+            XCTAssertFalse(trace.summary.contains(e.host))
+            XCTAssertFalse(trace.summary.contains("TransportLab"))
+            if got == .matched {
+                XCTAssertTrue(trace.summary.contains("partialWrite"))
+                XCTAssertTrue(trace.summary.contains("header=4/4"))
+            }
         }
     }
 }

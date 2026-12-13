@@ -17,7 +17,9 @@ final class LabApp: UIResponder, UIApplicationDelegate {
 final class LabController: UIViewController {
     private let manager = TransportManager()
     private let monitor = NWPathMonitor()
-    private var observed = false
+    private var paths = PathChanges<NWPath>()
+    private var activeTrace: ProbeTrace?
+    private enum StopSource: String { case user, path, editing, background, resume }
     private var generation = 0
     private var pendingChange: Task<Void, Never>?
     private var busy = false
@@ -54,7 +56,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab"
+        title.text = "Arca Transport Lab · D1"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -97,8 +99,8 @@ final class LabController: UIViewController {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
-        monitor.pathUpdateHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.pathUpdated() }
+        monitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async { self?.pathUpdated(path) }
         }
         monitor.start(queue: DispatchQueue(label: "LabPath"))
     }
@@ -113,11 +115,14 @@ final class LabController: UIViewController {
         stack.addArrangedSubview(b)
     }
 
-    private func record(_ result: Outcome, milliseconds: Int = 0) {
+    private func record(_ result: Outcome, milliseconds: Int = 0, trace: ProbeTrace? = nil, source: StopSource? = nil) {
         let line = result.report(milliseconds: milliseconds)
         status.text = line + (result == .matched ? " · QueryType 匹配 com.apple.mobile.lockdown，未认证" : " · 未验证协议")
         if result != .matched { failure.text = "最近失败 · " + result.advice }
-        history = Array((history + [line]).suffix(12))
+        let detail = trace?.summary ?? ""
+        let stop = source.map { " cancel=" + $0.rawValue } ?? ""
+        let entry = "D1 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
 
@@ -126,6 +131,8 @@ final class LabController: UIViewController {
         view.endEditing(true)
         guard let host = target.text, !host.isEmpty else { return record(.noEndpoint) }
         guard let endpoint = Endpoint(host, port.text ?? "") else { return record(.configuration) }
+        let trace = ProbeTrace()
+        activeTrace = trace
         busy = true
         generation += 1
         let ticket = generation
@@ -135,16 +142,19 @@ final class LabController: UIViewController {
         Task {
             await pendingChange?.value
             guard ticket == generation else { return }
-            let results = await manager.run([], existing: existing, manual: endpoint)
+            let results = await manager.run([], existing: existing, manual: endpoint, trace: trace)
             guard ticket == generation else { return }
+            activeTrace = nil
             busy = false
             let result = results.last ?? .noEndpoint
             lastGood = result == .matched ? endpoint : nil
-            record(result, milliseconds: Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+            record(result, milliseconds: Int((ProcessInfo.processInfo.systemUptime - start) * 1000), trace: trace)
         }
     }
 
-    private func reset(_ reason: Outcome, active: Bool? = nil) {
+    private func reset(_ reason: Outcome, source: StopSource, active: Bool? = nil) {
+        if busy { record(reason, trace: activeTrace, source: source) }
+        activeTrace = nil
         generation += 1
         lastGood = nil
         busy = false
@@ -157,32 +167,30 @@ final class LabController: UIViewController {
     }
 
     @objc private func edited() {
-        reset(.changed)
+        reset(.changed, source: .editing)
         status.text = "输入已变更 · 等待测试"
     }
 
-    private func pathUpdated() {
-        defer { observed = true }
-        guard observed else { return }
-        reset(.changed)
+    private func pathUpdated(_ path: NWPath) {
+        guard paths.update(path) else { return }
+        reset(.changed, source: .path)
         status.text = "网络变化 · 确认目标仍属于本人后点 Retry"
     }
 
     @objc private func pause() {
         cover.isHidden = false
-        reset(.changed, active: false)
+        reset(.changed, source: .background, active: false)
         status.text = "已暂停 · 返回后请重新测试"
     }
 
     @objc private func resume() {
         cover.isHidden = true
-        reset(.changed, active: true)
+        reset(.changed, source: .resume, active: true)
     }
 
     @objc private func cancel() {
         guard busy else { return }
-        reset(.cancelled)
-        record(.cancelled)
+        reset(.cancelled, source: .user)
     }
 
     @objc private func clear() {
@@ -207,7 +215,7 @@ private extension Outcome {
         case .refused: return "连接被拒绝，核对端口"
         case .connectTimeout: return "连接超时，核对路径"
         case .responseTimeout: return "已连接，等待协议响应超时"
-        case .interrupted: return "响应中断，请重试"
+        case .interrupted: return "连接中断，请复制下方阶段诊断"
         case .invalid, .oversized: return "响应无效或超限，核对协议"
         case .permission: return "系统拒绝访问，请检查权限"
         case .pairing: return "对端返回配对相关错误，停止测试"
