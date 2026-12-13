@@ -3,19 +3,10 @@ import XCTest
 final class PickerTests: XCTestCase {
     @MainActor func testRealSelection() throws {
         let app = XCUIApplication()
-        // Give each document an independent Files transaction and completion.
-        for file in ["Example.txt","Sample.plist"] {
-            app.launchArguments = ["seed"]
-            app.launchEnvironment = ["SAMPLE_NAME":file]
-            app.launch()
-            let save = app.buttons["Save"].firstMatch
-            guard save.waitForExistence(timeout:20), save.isEnabled else { return XCTFail("Save not available") }
-            save.tap()
-            guard app.staticTexts["Export completed"].waitForExistence(timeout:20) else { return XCTFail("Files export failed") }
-            app.terminate()
-        }
-        app.launchEnvironment = [:]
-        app.launchArguments = []
+        let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
+        source.launch()
+        guard source.staticTexts["Fixtures ready"].waitForExistence(timeout:15) else { return XCTFail("Source failed") }
+        source.terminate()
         app.launch()
         for name in ["Sample.plist","Sample.plist","Example.txt","Example.txt"] {
             let button = app.buttons["Import"]
@@ -24,7 +15,7 @@ final class PickerTests: XCTestCase {
             button.tap()
             let item = app.descendants(matching:.any).matching(
                 NSPredicate(format:"label BEGINSWITH %@", name.components(separatedBy:".")[0])).firstMatch
-            for label in ["Continue","Browse","On My iPhone"] {
+            for label in ["FixtureSource","Continue","Browse","On My iPhone","FixtureSource"] {
                 if item.waitForExistence(timeout:4) { break }
                 let next = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",label)).firstMatch
                 if next.exists && next.isHittable { next.tap() }
