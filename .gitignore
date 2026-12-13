@@ -24,3 +24,10 @@ Secrets/
 .env
 .env.*
 *.log
+*.conf
+*.ovpn
+*.wireguard
+*.kdbx
+*.har
+*.pairingfile
+*.xcuserdatad
