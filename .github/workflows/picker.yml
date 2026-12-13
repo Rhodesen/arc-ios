@@ -30,7 +30,7 @@ jobs:
           xcodebuild test -project TransportLab.xcodeproj -scheme Picker -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             > "$RUNNER_TEMP/picker.log" 2>&1 || {
-              grep -E 'error:|failed|Picker labels|Fixture enabled|After tap|Status |Testing failed' "$RUNNER_TEMP/picker.log" | tail -25
+              grep -E 'error:|failed|Picker labels|Fixture enabled|After tap|Status |Testing failed|StaticText,|Cell,|Button,' "$RUNNER_TEMP/picker.log" | tail -45
               exit 1
             }
           grep -E 'Fixture enabled|Test Case|TEST SUCCEEDED' "$RUNNER_TEMP/picker.log"
