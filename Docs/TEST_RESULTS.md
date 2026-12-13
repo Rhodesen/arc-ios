@@ -27,3 +27,5 @@ Linux x86_64，外置 Swift 6.1.2，Python 标准库。无 Xcode、xcodebuild、
 - NET-T08、PROXY-T04：模拟失效、过期、后台和并发取消，旧结果丢弃，恢复后可重新测试。无真实切网。
 - NET-T09、10：IPv4 和端口边界、固定枚举导出通过，界面复制待验。
 - NET-T03、04、11、12，PROXY-T02、03 和所有真实路径均 UNVERIFIED。WG-T01–05、07–10 缺设备和授权测试路径。WG-T06 自建服务绑定不适用，未实现监听，只有错误映射测试。无真实密钥或代理配置。未生成 IPA。
+
+P02-B 准备：Linux swiftc -frontend -parse 检查 Swift 语法，plutil 检查 project.pbxproj 格式。无 Apple 类型检查或链接证据。公开推送暂停，未运行 macOS Actions。提供本机无签名模拟器构建脚本，未在 Mac 执行。

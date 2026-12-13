@@ -1,0 +1,48 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+ A00000000000000000000001 = {isa = PBXProject; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000005); };
+ A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000006, A00000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, A00000000000000000000004); sourceTree = "<group>"; };
+ A00000000000000000000004 = {isa = PBXGroup; children = (B00000000000000000000004); name = Products; sourceTree = "<group>"; };
+ A00000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000008; buildPhases = (A00000000000000000000009, A0000000000000000000000A); buildRules = (); dependencies = (); name = TransportLab; productName = TransportLab; productReference = B00000000000000000000004; productType = "com.apple.product-type.application"; };
+ A00000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+ A00000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
+ A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000001, C00000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A00000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D00000000000000000000001, D00000000000000000000002, D00000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+ A0000000000000000000000A = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ B00000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lab.swift; sourceTree = "<group>"; };
+ B00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Modules/TransportKit/Transport.swift; sourceTree = "<group>"; };
+ B00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../Modules/TransportKit/Probe.swift; sourceTree = "<group>"; };
+ B00000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = TransportLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ D00000000000000000000001 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
+ D00000000000000000000002 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
+ D00000000000000000000003 = {isa = PBXBuildFile; fileRef = B00000000000000000000003; };
+ C00000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_CFBundleDisplayName = "Arca Transport Lab";
+    INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Test only the device endpoint you explicitly select.";
+    INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+    CURRENT_PROJECT_VERSION = 1;
+    MARKETING_VERSION = 0.1;
+    PRODUCT_BUNDLE_IDENTIFIER = org.example.ArcaTransportLab;
+    PRODUCT_NAME = TransportLab;
+    TARGETED_DEVICE_FAMILY = "1,2";
+ }; name = Debug; };
+ C00000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_CFBundleDisplayName = "Arca Transport Lab";
+    INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Test only the device endpoint you explicitly select.";
+    INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+    CURRENT_PROJECT_VERSION = 1;
+    MARKETING_VERSION = 0.1;
+    PRODUCT_BUNDLE_IDENTIFIER = org.example.ArcaTransportLab;
+    PRODUCT_NAME = TransportLab;
+    TARGETED_DEVICE_FAMILY = "1,2";
+ }; name = Release; };
+ }; rootObject = A00000000000000000000001; }
