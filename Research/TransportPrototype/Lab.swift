@@ -56,7 +56,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D1"
+        title.text = "Arca Transport Lab · D2"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -121,7 +121,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D1 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D2 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -215,6 +215,8 @@ private extension Outcome {
         case .refused: return "连接被拒绝，核对端口"
         case .connectTimeout: return "连接超时，核对路径"
         case .responseTimeout: return "已连接，等待协议响应超时"
+        case .closedBeforeRequest: return "请求发送前连接已关闭，核对设备目标与回环路径"
+        case .emptyReply: return "本地写入后未收到响应，无法判断是否需要配对"
         case .interrupted: return "连接中断，请复制下方阶段诊断"
         case .invalid, .oversized: return "响应无效或超限，核对协议"
         case .permission: return "系统拒绝访问，请检查权限"

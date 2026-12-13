@@ -50,3 +50,9 @@ VPN 管理隧道生命周期，虚拟接口承接被路由的包，回环地址�
 [LocalDevVPN 默认值](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/LocalDevVPN/Constants.swift#L15-L16)中对端与本端接口不同。S1 包装层第 173 行允许覆盖对端，S7 的 minimuxer 端口适用于传统 Lockdown。S7 代理的路由证据只用于选择目标，RSD 路径未必提供同一服务。
 
 [QueryType](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/lockdown.c#L355-L395)在上游发起配对会话前调用。[帧实现](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/property_list_service.c#L124-L246)印证四字节大端长度、XML 请求、XML 或二进制 plist 应答。在该传统路径上未见类型查询需要额外封装。P02 保留 64 KiB 上限与平面字符串字典，补充二进制响应，仅接受匹配类型且没有错误或失败的结果。不同 iOS 版本的路由、会话前应答和服务可用性仍需实测。拒绝不代表必须配对。
+
+### D2 针对首帧 EOF 复核
+
+当前固定源码中，[SideStore 的端口分支](https://github.com/SideStore/SideStore/blob/613382511840fe3a8bcbb604eeb16edee492ce8e/SideStore/Core/DeviceApi/MinimuxerWrapper.swift#L175-L191)与 S5 网关按配对类型选择不同服务。SideInstaller [Engine](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/ios-app/Engine.swift#L341-L350) 和 [DeviceConnection](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/ios-app/DeviceConnection.swift#L349-L375) 在记录齐备时从 iOS 26.4 起优先远程配对。[上游观察](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/NOTES.md#L1072-L1085)为重置，不能等同本次 EOF；未确认用户版本。LocalDevVPN S2 做包回送，不能保证服务。其他代理可在上游连接失败时关闭客户端流，未证实本次由代理触发。
+
+libimobiledevice 在类型查询后处理版本与会话，Label 是客户端标签。ProtocolVersion 属 Pair 请求（idevice S5 第 509–516 行）。idevice 的 connect 只构造传统客户端，业务会话另建。与 S5 一致的帧无需另加配对字段。TCP 两次写与整帧写均不保证分包边界。若实际工作的路径是远程配对，须评审 P02/P03 边界，不把该端口当传统查询入口，不读取配对记录。

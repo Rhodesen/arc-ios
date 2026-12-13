@@ -163,7 +163,7 @@ public enum Probe {
                 }
                 if n == 0 {
                     trace.mark("EOF")
-                    throw Outcome.interrupted
+                    throw stage == "header" && cursor == 0 ? Outcome.emptyReply : Outcome.interrupted
                 }
                 cursor += n
                 trace.mark("\(stage)=\(cursor)/\(size)", replacing: stage + "=")
@@ -188,6 +188,38 @@ public enum Probe {
             }
             connected = true
             trace.mark("connect=ok")
+            // D2: keep the same request and endpoint. Observe whether the stream
+            // closes before any application data is sent. Never consume a greeting.
+            let until = ProcessInfo.processInfo.systemUptime + min(0.150, timeout)
+            var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            while true {
+                if Task.isCancelled { return .cancelled }
+                let left = until - ProcessInfo.processInfo.systemUptime
+                if left <= 0 { break }
+                let ready = poll(&item, 1, min(25, Int32(left * 1000) + 1))
+                if ready < 0 {
+                    let code = errno
+                    if code == EINTR { continue }
+                    trace.mark("beforeSend=error")
+                    return failure(code)
+                }
+                if ready == 0 { continue }
+                var byte: UInt8 = 0
+                let n = recv(fd, &byte, 1, Int32(MSG_PEEK))
+                if n == 0 {
+                    trace.mark("beforeSend=EOF")
+                    return .closedBeforeRequest
+                }
+                if n < 0 {
+                    let code = errno
+                    if code == EINTR || code == EAGAIN || code == EWOULDBLOCK { continue }
+                    trace.mark("beforeSend=error")
+                    return failure(code)
+                }
+                trace.mark("beforeSend=unexpectedData")
+                return .invalid
+            }
+            trace.mark("beforeSend=quiet")
             deadline = ProcessInfo.processInfo.systemUptime + timeout
             let body = try PropertyListSerialization.data(fromPropertyList: ["Request":"QueryType","Label":"TransportLab"], format: .xml, options: 0)
             var count = UInt32(body.count).bigEndian

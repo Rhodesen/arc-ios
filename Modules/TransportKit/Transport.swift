@@ -23,12 +23,13 @@ public struct Endpoint: Sendable, Hashable {
 
 public enum Outcome: String, Error, CaseIterable, Sendable {
     case noEndpoint, configuration, unreachable, connectTimeout, refused, permission, unsupported
+    case closedBeforeRequest, emptyReply
     case invalid, oversized, interrupted, responseTimeout, pairing, matched
     case loopbackStopped, peerUnavailable, portBusy, changed, cancelled, inactive, busy
     public var level: Int? {
         switch self {
         case .matched: return 3
-        case .invalid, .oversized, .interrupted, .responseTimeout, .pairing: return 2
+        case .closedBeforeRequest, .emptyReply, .invalid, .oversized, .interrupted, .responseTimeout, .pairing: return 2
         case .unreachable, .refused, .connectTimeout: return 0
         default: return nil
         }

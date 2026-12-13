@@ -1,6 +1,7 @@
 """Run a bounded synthetic service on localhost, never on a LAN interface."""
 import os
 import plistlib
+import select
 import socket
 import struct
 import subprocess
@@ -13,18 +14,26 @@ def frame(data):
 def serve(listener):
     valid = frame(plistlib.dumps({"Type": "com.apple.mobile.lockdown"}))
     binary = frame(plistlib.dumps({"Request": "QueryType", "Type": "com.apple.mobile.lockdown"}, fmt=plistlib.FMT_BINARY))
-    replies = ["early", "eof", "reset", valid[:2], valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]
+    replies = ["greeting", "early", "eof", frame(plistlib.dumps({"Error": "InvalidHostID"})), "reset", valid[:2], valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]
     for index, reply in enumerate(replies):
         with listener.accept()[0] as client:
             if index == len(replies) - 1:
                 listener.close()  # Stop accepting before the last client cancels.
             client.settimeout(2)
+            if reply == "greeting":
+                client.sendall(valid)
+                continue
             if reply == "early":
                 continue
             with client.makefile("rb") as reader:
                 size, = struct.unpack(">I", reader.read(4))
                 assert 0 < size <= 4096
-                assert plistlib.loads(reader.read(size)) == {"Request": "QueryType", "Label": "TransportLab"}
+                body = reader.read(size)
+                assert len(body) == size and body.startswith(b"<?xml")
+                assert plistlib.loads(body) == {"Request": "QueryType", "Label": "TransportLab"}
+                if reply == valid:
+                    # An early FIN or extra request bytes make this socket readable.
+                    assert not select.select([client], [], [], 0.03)[0]
                 if reply == "eof":
                     continue
                 if reply == "reset":

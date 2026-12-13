@@ -196,7 +196,9 @@ final class LabTests: XCTestCase {
         guard let port = ProcessInfo.processInfo.environment["LAB_FIXTURE"] else { throw XCTSkip("Run Tests/local.py") }
         let e = try XCTUnwrap(Endpoint(a.host, port))
         let cases: [(Outcome,String)] = [
-            (.interrupted, "close=interrupted"), (.interrupted, "header=0/4 EOF"),
+            (.invalid, "beforeSend=unexpectedData"),
+            (.closedBeforeRequest, "beforeSend=EOF"), (.emptyReply, "header=0/4 EOF"),
+            (.pairing, "parse=pairing"),
             (.interrupted, "ECONNRESET"), (.interrupted, "header=2/4 EOF"),
             (.matched, "parse=matched"), (.matched, "parse=matched"),
             (.invalid, "parse=invalid"), (.oversized, "close=oversized"),
@@ -219,6 +221,14 @@ final class LabTests: XCTestCase {
             XCTAssertTrue(trace.summary.contains(marker), trace.summary)
             XCTAssertFalse(trace.summary.contains(e.host))
             XCTAssertFalse(trace.summary.contains("TransportLab"))
+            if got == .closedBeforeRequest {
+                XCTAssertFalse(trace.summary.contains("sent="))
+            }
+            if got == .emptyReply {
+                XCTAssertEqual(got.level, 2)
+                XCTAssertTrue(trace.summary.contains("sent="))
+                XCTAssertFalse(trace.summary.contains("parse="))
+            }
             if got == .matched {
                 XCTAssertTrue(trace.summary.contains("partialWrite"))
                 XCTAssertTrue(trace.summary.contains("header=4/4"))

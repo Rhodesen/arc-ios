@@ -59,3 +59,5 @@ P02 云构建准备：Linux 复跑 11 项 XCTest，工作流通过 actionlint，
 P02-C 首次用户真机反馈：原型可启动，重复 L2 interrupted（4–8 ms），L3 未通过。无阶段数据，无法确定中断源。S1、S5 固定源码及 idevice 49e95846 的 idevice/src/lib.rs 363–374、615–618 确认 XML 请求和四字节大端帧。上游会话分支不能证明本机无配对查询可用。Linux D1 测试 12 项通过，覆盖服务端提前关闭、读完请求后关闭、RST、分段、限长写入和重复路径事件。
 
 D1 aab2551：[macOS 运行](https://github.com/Rhodesen/arc-ios/actions/runs/49093607611) 12 项 XCTest 通过，模拟 EOF 与 RST 可区分。arm64 未签名 IPA 构建号 2，下载复核 67370 字节，SHA-256 44050d0604c2fd3b9ae1874880033f3035a217b5301fe3be9a64f274f7c6b912。手机根因未定。
+
+D1 用户反馈：相同代理下 SideStore 正常，Arca 四次 7–9 ms 均在本地写入完成后 header=0/4 EOF。只确认 L2，无响应可解析，无法定位是代理还是设备关闭。未见提前 shutdown，close 在 exchange 退出时执行。D2 仅增加发送前 150 ms 观察窗口区分提前关闭与写入后空响应，拒绝主动发来的内容，未改请求和 L3 判定。该时长计入总耗时。
