@@ -5,7 +5,7 @@ permissions:
 jobs:
   picker:
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,15 +39,30 @@ jobs:
                   folder = metadata.parent / 'File Provider Storage'
                   folder.mkdir(exist_ok=True)
                   (folder / 'ArcaFixture.plist').write_bytes(plistlib.dumps({'fixture': True}))
+                  (folder / 'BetaFixture.xml').write_bytes(plistlib.dumps({'fixture': True}))
                   print('Fixture ready')
                   break
           else:
               sys.exit('Local Files group unavailable')
           PYTHON
+          xcrun simctl spawn "$device" log stream --level debug --style compact --predicate 'eventMessage CONTAINS "PickerLab" OR ((process CONTAINS "Document" OR subsystem CONTAINS "FileProvider") AND (eventMessage CONTAINS[c] "select" OR eventMessage CONTAINS[c] "denied" OR eventMessage CONTAINS[c] "ignore" OR eventMessage CONTAINS[c] "failed"))' > "$RUNNER_TEMP/events" 2>/dev/null &
+          stream=$!
+          code=0
           xcodebuild test -project TransportLab.xcodeproj -scheme Picker -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            > "$RUNNER_TEMP/picker.log" 2>&1 || {
-              grep -E 'error:|failed|Picker labels|Fixture enabled|After tap|Status |Testing failed|StaticText,|Cell,|Button,' "$RUNNER_TEMP/picker.log" | tail -45
-              exit 1
-            }
-          grep -E 'Fixture enabled|Test Case|TEST SUCCEEDED' "$RUNNER_TEMP/picker.log"
+            > "$RUNNER_TEMP/picker.log" 2>&1 || code=$?
+          kill "$stream" || true
+          grep -E 'error:|PickerLab|Test Case' "$RUNNER_TEMP/picker.log" | tail -40 || true
+          python3 - "$RUNNER_TEMP/events" <<'PYTHON'
+          import re,sys,collections
+          counts=collections.Counter()
+          for line in open(sys.argv[1],errors='ignore'):
+              if 'PickerLab callback' in line:
+                  counts['callback']+=1
+              for word in ['denied','ignored','selection','didselect','not allowed','unsupported','disabled','blocked','invalidated','cancelled','failed']:
+                  if word in line.lower(): counts[word]+=1
+              for error in re.findall(r'Domain=([a-zA-Z.]+) Code=(-?[0-9]+)',line):
+                  counts[error]+=1
+          print('PickerLab event counts',counts.most_common(25))
+          PYTHON
+          exit "$code"
