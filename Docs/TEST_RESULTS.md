@@ -9,3 +9,4 @@
 - git diff --cached --check、git fsck --full 通过。9 个忽略样例命中，共享工程文件及 Package.resolved 均未忽略。git status -sb 显示 main 干净，git remote 为空。
 
 - 已验证替换前的完整备份。原 main 为 bfff6163e3581dd2ce625c208928bfcb9fb10ab3。公开提交使用 GitHub 隐私邮箱。
+- 公开仓库 Rhodesen/arc-ios 的 main 已通过普通推送更新至 390df10，远程与本地哈希一致。当前树仅含 16 个 P00 文件，其他分支未改动。
