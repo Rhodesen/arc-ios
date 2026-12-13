@@ -20,12 +20,15 @@ final class PickerTests: XCTestCase {
             button.tap()
             let item = app.descendants(matching:.any).matching(
                 NSPredicate(format:"label BEGINSWITH %@", name.components(separatedBy:".")[0])).firstMatch
-            for label in ["FixtureSource","Continue","Browse","On My iPhone","FixtureSource"] {
-                if item.waitForExistence(timeout:4) { break }
+            let browse = app.buttons["Browse"].firstMatch
+            _ = browse.waitForExistence(timeout:35)
+            for label in ["FixtureSource","Continue","Browse","On My iPhone","FixtureSource","Browse","On My iPhone","FixtureSource"] {
+                if item.waitForExistence(timeout:4) && item.isHittable { break }
                 let next = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",label)).firstMatch
                 if next.exists && next.isHittable { next.tap() }
             }
             guard item.waitForExistence(timeout:12), item.isHittable, item.isEnabled else {
+                print("PickerLab buttons",app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
                 print("PickerLab missing", app.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
                 return XCTFail("Fixture not selectable")
             }
