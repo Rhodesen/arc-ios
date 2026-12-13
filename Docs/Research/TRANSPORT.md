@@ -1,0 +1,37 @@
+# 通用回环证据 · 2026-12-13
+
+下列编号供矩阵及测试引用。源码行为 SOURCE_VERIFIED，推论和 Arca 真机效果 UNVERIFIED。完整 SHA、版本与许可见[上游索引](../DEPENDENCIES.md)。
+
+## S1 · SideStore 的边界
+
+[官方准备说明](https://github.com/SideStore/SideStore-Docs/blob/bda94bf29c2a785a28a24b10d61127249325fa8b/docs/installation/prerequisites.mdx)采用电脑上的 iloader 与 LocalDevVPN。[发布快照 0.7.0-alpha](https://github.com/SideStore/SideStore/blob/6032424a0e56c1c319762e786099bdd9186a238b/SideStore/Core/DeviceApi/MinimuxerWrapper.swift#L123-L179)存在本地 VPN 与远端模式，固定 minimuxer 为 98c3c79982f813878e922ab42f9545314a700f0c。[开发分支包装层](https://github.com/SideStore/SideStore/blob/613382511840fe3a8bcbb604eeb16edee492ce8e/SideStore/Core/DeviceApi/MinimuxerWrapper.swift#L160-L261)绑定配置并传入配对资料，固定子模块 f7799c4，与本次 minimuxer 样本一致。
+
+[连接管理](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/Sources/Services/DeviceConnectionManager.swift#L102-L244)从隧道信息推导候选，支持覆盖地址与 TCP 探测。TCP 只能筛选，不能证明配对。minimuxer 在此版本负责路径与设备网关编排，不能用旧版 Rust 架构概括。上游推荐某应用与源码允许配置其他路径可以同时成立。
+
+## S2 · 本机包流与替代条件
+
+[LocalDevVPN 工程版本](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/Build.xcconfig)、[扩展权限](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/TunnelProv/TunnelProv.entitlements)、[包处理](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/TunnelProv/PacketTunnelProvider.swift#L54-L96)显示 Packet Tunnel 给虚拟接口设置 IPv4 路由，选中的流量进入 packetFlow，交换 IPv4 源与目的地址后写回系统。该处理循环未见远端转发。不能据此声称整个客户端永不联网。[StosVPN](https://github.com/SideStore/StosVPN/blob/010bc141e6c2303b218924686f830e3249c66842/TunnelProv/PacketTunnelProvider.swift#L29-L59)条件替换设备与虚拟地址再回写，算法有别。[版本](https://github.com/SideStore/StosVPN/blob/010bc141e6c2303b218924686f830e3249c66842/Build.xcconfig)取自工程，均未核实商店二进制一致性。
+
+VPN 管理隧道生命周期，虚拟接口承接被路由的包，回环地址只指向本机网络栈，代理承担具体转发。普通 localhost 监听并不保证系统服务可达。上述处理支持纯本地数据面的假设，未证实首次配置、离线重启或 IPv6。只要替代路径能在授权范围内通过同样协议、身份与目标服务检查，就无需指定品牌或内置 VPN。没有证据要求统一固定子网。
+
+## S3 · 历史 WireGuard
+
+[0.3.1 发布](https://github.com/SideStore/SideStore/releases/tag/0.3.1)的 SideStore.conf 仅检查路由存在与端点属本机，未保存密钥。[当时启动入口](https://github.com/SideStore/SideStore/blob/c30afd042ec8f5c2e716adc0bf538827ec8ad242/AltStore/AppDelegate.swift#L118)调用本机 em_proxy。[WireGuard Apple](https://github.com/WireGuard/wireguard-apple/blob/2fec12a6e1f6e3460b6ee483aa00ad29cddadab1/Sources/WireGuardKit/PacketTunnelSettingsGenerator.swift#L165)按 AllowedIPs 建立路由。[em_proxy](https://github.com/jkcoxson/em_proxy/blob/f7104143278a907305103de848dadbb4189fa7ea/src/lib.rs#L127-L174)收 UDP、解封装、交换内部 IPv4 地址、再封装送回。组合模型为应用流量 → 隧道路由 → 本机 WireGuard 对端 → 反射 → 隧道回注 → 本机服务。未确认当年二进制的 em_proxy 精确构建。通用 WireGuard 客户端缺少对应本地对端时没有这种保证，P02 不移植旧代理。
+
+## S4 · Tailscale
+
+[官方术语](https://tailscale.com/kb/1155/terminology-and-concepts)区分协调服务器和数据通道，[DERP 实现](https://github.com/tailscale/tailscale/blob/903eec7d3ffe8de9152dd2ac0e68803ecc119c2b/wgengine/magicsock/derp.go#L790)表明中继是可能路径，直连不等于无控制面。[社区 tsnet 节点](https://github.com/gw31415/sidestore-tailscale/blob/441673cc17bde80370061da43ac9e6be0297b9d1/cmd/sidestore-reflector/main.go#L68-L93)和[反射逻辑](https://github.com/gw31415/sidestore-tailscale/blob/441673cc17bde80370061da43ac9e6be0297b9d1/internal/reflecttun/packet.go#L1-L46)依赖另一个可达节点，且源码警告缺乏逐设备限制。[另一实现](https://github.com/shiqi917/sidestore-vpn-tailscale/blob/94cf7c15d37cec8ee3709464894c2225c58e17b0/src/main.rs#L37-L65)用 TUN 处理指定地址。[第三个样本](https://github.com/AnthonY-Dole/sidestore-tailscale-reflector/blob/72e9ed06c1e9d553ea205f299c930c0cc3b78f9b/src/main.c#L160-L193)也有反射处理。均为社区方案，非官方集成证据。反射器与 DERP 职责不同，前者完成回送，后者仅中继。自管节点仍是外部依赖。未证明单机官方客户端可完成回环，排除为核心前提。
+
+## S5 · 协议与可信度
+
+[libimobiledevice](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/lockdown.c#L358-L395)提供 QueryType，调用方在[会话前](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/lockdown.c#L647-L776)核对类型，再开始会话。[idevice 提供器](https://github.com/jkcoxson/idevice/blob/49e95846aede47a819177fcd51fcfbf92f1087a1/idevice/src/provider.rs#L41-L66)抽象连接和配对数据，[协议层](https://github.com/jkcoxson/idevice/blob/49e95846aede47a819177fcd51fcfbf92f1087a1/idevice/src/services/lockdown.rs#L247-L370)区分会话与服务启动。两者是设备客户端实现，均不能创造可达路由。
+
+[网关](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/DeviceGateway/idevice/IdeviceGateway.swift#L173-L288)包含传统 Lockdown 和远程配对隧道分支。[状态读取](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/DeviceGateway/idevice/IdeviceGateway.swift#L652-L685)可需配对会话，[安装代理](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/DeviceGateway/idevice/IdeviceGateway.swift#L770-L779)有不同连接入口。P02 仅验证无敏感输入的类型应答，匹配也可能被仿冒。已认证会话、服务授权、安装和续签分别留待 P03 以后。各服务是否额外要求解锁、开发者模式或开发者映像未逐系统核实，不以单一条件概括。
+
+## S6 · iOS、账户与发现
+
+[Apple 能力表](https://developer.apple.com/support/app-capabilities/)的 Network extensions 行勾选 ADP、ADEP，免费 Apple Developer 列为空。因此不将自建 Packet Tunnel 列为个人团队方案。付费资格仍需匹配签名配置和用户授权。使用现有路径的普通客户端不申请隧道扩展，免费签名实际运行待 T11。
+
+[Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)涵盖 iOS 14 起本地网络隐私、出站 TCP 与 Bonjour。该文区分 Wi-Fi、以太网与 VPN，按实际目标和路由判断，不能将所有超时都归为拒权。涉及局域网时准备用途说明，Bonjour 浏览需声明类型，P02 不使用广播或浏览。[NWPathMonitor](https://developer.apple.com/documentation/network/nwpathmonitor)仅提示变化，[NWConnection](https://developer.apple.com/documentation/network/nwconnection)只连明确目标，不能从路径状态取得可信设备地址。
+
+[上游安装说明](https://github.com/SideStore/SideStore-Docs/blob/bda94bf29c2a785a28a24b10d61127249325fa8b/docs/installation/install.mdx)对 15、16–17 和 18+ 分组，16 起包含开发者模式步骤，18+ 信任流程需另测。S5 中 17 前后的分支差异属于实现证据，不能推出所有 17+ 服务强制同一隧道。Arca 最低版本未定。

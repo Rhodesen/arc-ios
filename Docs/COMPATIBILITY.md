@@ -1,13 +1,24 @@
-# 兼容性基线
+# 通信候选矩阵 · 2026-12-13
 
-最低 iOS 未定。iPhone、iPad、模拟器及免费和付费账户均未测。下表全部 UNVERIFIED。
+证据编号见[研究](Research/TRANSPORT.md)。所有行均适用以下共同字段，未实测项均为 UNVERIFIED。
 
-候选路径 | 待核实
----|---
-无特定 VPN 的现有路径 | 系统限制、实际协议响应
-WireGuard | 配置条件与路径可达性
-Tailscale | 控制服务依赖、断网行为
-LocalDevVPN | 系统适配及切换行为
-其他回环软件 | 版本来源、权限与误判风险
+- 真机 iPhone 与 iPad 分开，按 15.x、16.x、17.x、18+ 寻找可用样本，记录确切系统构建和工具版本。免费个人团队优先，付费团队对照。均未确认兼容，未确定最低系统。
+- Arca 只请求普通网络连接，局域网隐私按 S6。外部隧道授权归提供方。协议类型查询计划不带配对文件，是否获答未知。可信会话另需适用配对材料。首次 Xcode 部署需 Mac，后续配对是否能免电脑未知。表中“电脑”只指额外路径配置。
+- 源码证实只覆盖上游处理方式。表中“未知”包含不能由产品说明确定的权限、离线和首次配置条件。商店版本取本次页面快照，未确认客户端源码或再分发许可。
 
-后续每次实测独立记录设备型号、系统构建号、工具版本、网络条件、前后台状态、预期与实际响应、耗时、证据索引。不得跨版本外推。
+方式 | 外部 VPN / 特殊能力 | 外部服务器 / 完全本地可能性 | 额外电脑 | 证据与限制 | 真机要求
+---|---|---|---|---|---
+已有授权路径 | 不限定 / 视提供者 | 未知 / 理论可行 | 未知 | S1、S5，需明确端点 | T01、02、05、08
+手动端点 | 不限定 / 按路由 | 未知 / 需核实归属 | 未知 | S6，地址本身不证明本机 | T07、09
+LocalDevVPN | 是 / Packet Tunnel | 回送逻辑无需 / 候选 | 官方路径配置未要求 | S2 源码，IPv4 | T03、11、12
+StosVPN | 是 / Packet Tunnel | 回送逻辑无需 / 候选 | 未知 | S2 源码，地址处理不同 | T04、12
+历史 WireGuard | 是 / 隧道和本地对端 | 历史路径可本地 / 当前未知 | 未知 | S3 源码，普通配置不足 | T04 仅现成授权环境
+Tailscale 社区方案 | 是 / 覆盖网及反射 | 协调与外部节点，可能中继 / 不满足 | 需另备节点 | S4 源码，节点信任风险 | 不作离线正例
+[Shadowrocket 2.2.93](https://apps.apple.com/us/app/shadowrocket/id932747118) | 代理客户端 / 未知 | 规则决定 / 未知 | 未知 | 规则转发，未证明反射 | T04、06
+[Surge 6.0.1](https://apps.apple.com/us/app/surge-5/id1442620678) | 外部客户端 / 未知 | 依策略 / 未知 | 未知 | [WireGuard 策略](https://manual.nssurge.com/policies/wireguard.html)不能证明本机对端 | T04、06
+[Stash 5.1.0](https://apps.apple.com/us/app/stash-rule-based-proxy/id1596063349) | 外部客户端 / 未知 | 未知 / 未知 | 未知 | 版本记录提及 WireGuard，反射未知 | T04、06
+[Loon 3.5.4](https://apps.apple.com/us/app/loon/id1373567447) | 外部客户端 / 未知 | 未知 / 未知 | 未知 | 产品列出 WireGuard，包回送未知 | T04、06
+[Quantumult X 样例](https://github.com/crossutility/Quantumult-X/blob/093faf010a40c275f33b5b10d4ab6375c54efbbb/sample.conf) | 外部客户端 / 未知 | 依规则 / 未知 | 未知 | HTTP 健康检查不证明协议，客户端版本未知 | T04、06
+其他等效路径 | 未知 / 未知 | 未知 / 未知 | 未知 | 必须有授权的明确端点 | T02、04、12
+
+[SideStore 讨论 #368](https://github.com/SideStore/SideStore/issues/368)涉及代理规则与失败反馈，缺少一致测试条件，不据此判定支持或不支持。T 编号对应 TEST_PLAN 中 NET-T 用例。

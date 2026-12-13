@@ -1,11 +1,30 @@
-# 依赖登记
+# 上游证据索引 · 2026-12-13
 
-当前零引入。项目最终许可证待定。下列仅为研究对象，版本、许可、安全与维护状态均 UNVERIFIED。
+未引入依赖。通过 GitHub API 读取仓库、默认分支提交、releases/latest、必要时首个 tag、许可入口。各行 archived=false，日期为默认分支最近提交日，不能据此保证维护承诺。版本列为 API 发布快照，非兼容推荐。无发布时列 tag 或仅 HEAD。源码结论使用固定 HEAD，除非另注。点击项目打开固定树，许可链接指向该树的文件。
 
-对象 | 待核对范围
----|---
-SideStore | 通信边界、认证服务依赖及子项目许可
-LiveContainer | 容器边界、运行限制及再分发义务
-WireGuard、Tailscale、LocalDevVPN | 外部路径兼容性，区分客户端、协议与可分发库
+项目 | 分支及日期 | 研究提交 | 发布或标签及对应提交 | 根许可初筛
+---|---|---|---|---
+[altstoreio/AltStore](https://github.com/altstoreio/AltStore/tree/56854e66fef2eac32dad88dcbad1dc131d430e60) | marketplace 2026-07-14 | 56854e66fef2eac32dad88dcbad1dc131d430e60 | v2.3 04311c072d3f587a93335235d324a9fafca8ecf9 | [AGPL-3.0](https://github.com/altstoreio/AltStore/blob/56854e66fef2eac32dad88dcbad1dc131d430e60/LICENSE)
+[claration/feather](https://github.com/claration/feather/tree/dcd33d8483120d6c59cf20add4993e9920c39226) | main 2026-12-12 | dcd33d8483120d6c59cf20add4993e9920c39226 | v2.10.1 34fbda12c01f22bcec41c1ccd4c87e50b9e51e70 | [GPL-3.0](https://github.com/claration/feather/blob/dcd33d8483120d6c59cf20add4993e9920c39226/LICENSE)
+[LiveContainer/LiveContainer](https://github.com/LiveContainer/LiveContainer/tree/5e25b29094b47cce3112de078d5cf63ac363bb8d) | main 2026-12-05 | 5e25b29094b47cce3112de078d5cf63ac363bb8d | 3.8.0 e370a92dfc03ce109ebce00ed4a7cfc64ad1c801 | [AGPL-3.0](https://github.com/LiveContainer/LiveContainer/blob/5e25b29094b47cce3112de078d5cf63ac363bb8d/LICENSE)
+[jkcoxson/LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN/tree/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d) | main 2026-12-10 | 7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d | 仅 HEAD，工程 1.4.0 | [自定义](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/LICENSE)
+[FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller/tree/ea834582793324b6e8feb265667f41ca6c1e62d6) | main 2026-12-10 | ea834582793324b6e8feb265667f41ca6c1e62d6 | v2.5.0 e68ed7667c6cb4ef09fc5a1e82df02405e87206e | [自定义](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/LICENSE.md)
+[SideStore/SideStore-Docs](https://github.com/SideStore/SideStore-Docs/tree/bda94bf29c2a785a28a24b10d61127249325fa8b) | main 2026-11-30 | bda94bf29c2a785a28a24b10d61127249325fa8b | 仅 HEAD | [AGPL-3.0](https://github.com/SideStore/SideStore-Docs/blob/bda94bf29c2a785a28a24b10d61127249325fa8b/LICENSE)
+[SideStore/SideStore](https://github.com/SideStore/SideStore/tree/613382511840fe3a8bcbb604eeb16edee492ce8e) | develop 2026-12-06 | 613382511840fe3a8bcbb604eeb16edee492ce8e | 0.7.0-alpha 6032424a0e56c1c319762e786099bdd9186a238b | [AGPL-3.0](https://github.com/SideStore/SideStore/blob/613382511840fe3a8bcbb604eeb16edee492ce8e/LICENSE)
+[SideStore/StosVPN](https://github.com/SideStore/StosVPN/tree/010bc141e6c2303b218924686f830e3249c66842) | main 2026-03-31 | 010bc141e6c2303b218924686f830e3249c66842 | 仅 HEAD，工程 1.2.1 | [自定义](https://github.com/SideStore/StosVPN/blob/010bc141e6c2303b218924686f830e3249c66842/LICENSE)
+[jkcoxson/em_proxy](https://github.com/jkcoxson/em_proxy/tree/f7104143278a907305103de848dadbb4189fa7ea) | master 2024-12-31 | f7104143278a907305103de848dadbb4189fa7ea | 仅 HEAD | [AGPL-3.0](https://github.com/jkcoxson/em_proxy/blob/f7104143278a907305103de848dadbb4189fa7ea/LICENSE)
+[jkcoxson/idevice](https://github.com/jkcoxson/idevice/tree/49e95846aede47a819177fcd51fcfbf92f1087a1) | master 2026-12-02 | 49e95846aede47a819177fcd51fcfbf92f1087a1 | v0.1.68 d32c8189c51c2789496b0768039419c3705498c3 | [MIT](https://github.com/jkcoxson/idevice/blob/49e95846aede47a819177fcd51fcfbf92f1087a1/LICENSE.txt)
+[libimobiledevice/libimobiledevice](https://github.com/libimobiledevice/libimobiledevice/tree/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6) | master 2026-12-08 | 0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6 | 1.4.0 149f7623c672c1fa73122c7119a12bfc0012f2ac | [LGPL-2.1](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/COPYING)
+[SideStore/minimuxer](https://github.com/SideStore/minimuxer/tree/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb) | develop 2026-12-05 | f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb | tag build-idevice-pls 38584fa0769c2a2aeb92067a62ac65f5a169e69a | [AGPL-3.0](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/LICENSE)
+[AnthonY-Dole/sidestore-tailscale-reflector](https://github.com/AnthonY-Dole/sidestore-tailscale-reflector/tree/72e9ed06c1e9d553ea205f299c930c0cc3b78f9b) | main 2026-11-15 | 72e9ed06c1e9d553ea205f299c930c0cc3b78f9b | tag v0.1.0 12ac8d01b30ca4829ce031b48b71dce60d6783e7 | [MIT](https://github.com/AnthonY-Dole/sidestore-tailscale-reflector/blob/72e9ed06c1e9d553ea205f299c930c0cc3b78f9b/LICENSE)
+[gw31415/sidestore-tailscale](https://github.com/gw31415/sidestore-tailscale/tree/441673cc17bde80370061da43ac9e6be0297b9d1) | main 2026-09-14 | 441673cc17bde80370061da43ac9e6be0297b9d1 | 仅 HEAD | 未找到，禁止复制
+[shiqi917/sidestore-vpn-tailscale](https://github.com/shiqi917/sidestore-vpn-tailscale/tree/94cf7c15d37cec8ee3709464894c2225c58e17b0) | main 2026-10-02 | 94cf7c15d37cec8ee3709464894c2225c58e17b0 | 仅 HEAD | [Unlicense](https://github.com/shiqi917/sidestore-vpn-tailscale/blob/94cf7c15d37cec8ee3709464894c2225c58e17b0/LICENSE)
+[tailscale/tailscale](https://github.com/tailscale/tailscale/tree/903eec7d3ffe8de9152dd2ac0e68803ecc119c2b) | main 2026-12-13 | 903eec7d3ffe8de9152dd2ac0e68803ecc119c2b | v1.106.5 9427c4b5d01e9f0374794cfa58dd3afd987f617a | [BSD-3-Clause](https://github.com/tailscale/tailscale/blob/903eec7d3ffe8de9152dd2ac0e68803ecc119c2b/LICENSE)
+[WireGuard/wireguard-apple](https://github.com/WireGuard/wireguard-apple/tree/2fec12a6e1f6e3460b6ee483aa00ad29cddadab1) | master 2023-02-15 | 2fec12a6e1f6e3460b6ee483aa00ad29cddadab1 | tag 1.0.16-27 2fec12a6e1f6e3460b6ee483aa00ad29cddadab1 | [MIT](https://github.com/WireGuard/wireguard-apple/blob/2fec12a6e1f6e3460b6ee483aa00ad29cddadab1/COPYING)
 
-优先系统框架。引入前记录必要性、替代方案、来源、固定版本与提交、传递依赖、许可证原文和义务、维护活动及安全公告。审查未通过不得复制或接入。升级保留锁文件、回归结果与回退版本。
+## 复用决策
+
+- 优先独立设计，使用系统 Network。idevice 的 MIT 使其成为后续适配候选，保留版权和许可，先审 FFI、全部传递依赖和发行物。WireGuard Apple MIT 与 Tailscale BSD-3-Clause 也有通知义务，后者禁止借名背书。均无内置必要。
+- libimobiledevice 的 LGPL 须复核逐文件版本、修改公开、重新链接与 iOS 分发条件。SideStore、minimuxer、em_proxy、AltStore、LiveContainer 的 AGPL 和 Feather 的 GPL 暂限参考，需评估衍生作品、对应源码、网络交互条款适用性与商店限制。AltStore 仅作产品对照，Feather 属后续签名研究，LiveContainer 归 P10，本阶段未审运行逻辑。
+- LocalDevVPN 与 StosVPN 的 LICENSE 要求保留通知、显著署名及说明衍生关系，限制近似品牌下整项再发布。LocalDevVPN 另有 LICENSE-old，历史版本单查。SideInstaller §§2–3 限非商业、源代码分发和官方发行物再分发，仅参考。FrizzleM 为同名候选，未确认属于 SideStore 官方。
+- 三个社区反射器分别按表中许可处理，无许可不得复制。商店客户端仅互操作评估。所有版本引入前重查固定提交、许可原文、维护和安全公告，锁定依赖并记录升级回退方案。项目许可证仍待定。
