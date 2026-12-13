@@ -3,13 +3,18 @@ import XCTest
 final class PickerTests: XCTestCase {
     @MainActor func testRealSelection() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["seed"]
-        app.launch()
-        let save = app.buttons["Save"].firstMatch
-        guard save.waitForExistence(timeout:20), save.isEnabled else { return XCTFail("Save not available") }
-        save.tap()
-        guard app.staticTexts["Export completed"].waitForExistence(timeout:20) else { return XCTFail("Files export failed") }
-        app.terminate()
+        // Give each document an independent Files transaction and completion.
+        for file in ["Example.txt","Sample.plist"] {
+            app.launchArguments = ["seed"]
+            app.launchEnvironment = ["SAMPLE_NAME":file]
+            app.launch()
+            let save = app.buttons["Save"].firstMatch
+            guard save.waitForExistence(timeout:20), save.isEnabled else { return XCTFail("Save not available") }
+            save.tap()
+            guard app.staticTexts["Export completed"].waitForExistence(timeout:20) else { return XCTFail("Files export failed") }
+            app.terminate()
+        }
+        app.launchEnvironment = [:]
         app.launchArguments = []
         app.launch()
         for name in ["Sample.plist","Example.txt","Sample.plist"] {
