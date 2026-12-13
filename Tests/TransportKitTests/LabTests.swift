@@ -122,6 +122,31 @@ final class LabTests: XCTestCase {
         XCTAssertEqual(refused,[.pairing])
     }
 
+    func testExportOnlyIncludesFixedFields() {
+        let line = Outcome.matched.report(milliseconds: 35)
+        XCTAssertEqual(line, "L3 matched · 35 ms")
+        XCTAssertEqual(Outcome.invalid.report(milliseconds: 3), "L2 invalid · 3 ms")
+        for item in Outcome.allCases {
+            let log = item.report(milliseconds: 1)
+            XCTAssertFalse(log.contains(a.host))
+            XCTAssertFalse(log.contains("com.apple.mobile.lockdown"))
+        }
+    }
+
+    func testBinaryTypeReply() throws {
+        func binary(_ value: [String:Any]) throws -> Data {
+            try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+        }
+        let name = "com.apple.mobile.lockdown"
+        let response = try binary(["Request":"QueryType", "Type":name])
+        XCTAssertEqual(Probe.decode(response), .matched)
+        XCTAssertEqual(Probe.decode(response.dropLast()), .invalid)
+        XCTAssertEqual(try Probe.decode(binary(["Type":name, "Request":"other"])), .invalid)
+        XCTAssertEqual(try Probe.decode(binary(["Type":name, "Error":"InvalidHostID"])), .pairing)
+        XCTAssertEqual(try Probe.decode(binary(["Type":name, "extra":[1]])), .invalid)
+        XCTAssertEqual(try Probe.decode(binary(["Type":name, "Result":"Failure"])), .invalid)
+    }
+
     func testCorruptFrames() throws {
         let xml = "<plist><dict><key>Type</key><string>com.apple.mobile.lockdown</string></dict></plist>"
         for bad in [xml + "junk", xml + xml, "<!ENTITY x> " + xml,
@@ -133,7 +158,7 @@ final class LabTests: XCTestCase {
     func testLocalFixture() async throws {
         guard let port = ProcessInfo.processInfo.environment["LAB_FIXTURE"] else { throw XCTSkip("Run Tests/local.py") }
         let e = try XCTUnwrap(Endpoint(a.host, port))
-        for expected in [Outcome.matched,.invalid,.oversized,.interrupted,.responseTimeout,.cancelled,.refused] {
+        for expected in [Outcome.matched,.matched,.invalid,.oversized,.interrupted,.responseTimeout,.cancelled,.refused] {
             let task = Task.detached { Probe.check(e, timeout: 0.3) }
             if expected == .cancelled {
                 try await Task.sleep(nanoseconds: 70_000_000)

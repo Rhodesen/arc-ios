@@ -17,6 +17,16 @@ public enum Probe {
     static let limit = 65536
     static func decode(_ data: Data) -> Outcome {
         guard data.count <= limit else { return .oversized }
+        if data.starts(with: "bplist00".utf8) {
+            // Limit the object table before decoding an untrusted binary plist.
+            guard data.count >= 40 else { return .invalid }
+            let trailer = data.suffix(32)
+            let objects = trailer.dropFirst(8).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            guard (3...33).contains(objects),
+                  let fields = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String:String],
+                  fields.count <= 16 else { return .invalid }
+            return validate(fields)
+        }
         guard let text = String(data: data, encoding: .utf8),
               !text.contains("<!ENTITY"), !text.contains("\0"),
               text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("</plist>") else { return .invalid }
@@ -25,11 +35,14 @@ public enum Probe {
         parser.delegate = shape
         parser.shouldResolveExternalEntities = false
         guard parser.parse(), parser.parserError == nil, shape.done else { return .invalid }
-        let dict = shape.fields
+        return validate(shape.fields)
+    }
+
+    private static func validate(_ dict: [String:String]) -> Outcome {
         if let error = dict["Error"], ["InvalidHostID", "PairingDialogResponsePending"].contains(error) {
             return .pairing
         }
-        guard dict["Error"] == nil, dict["Type"] == "com.apple.mobile.lockdown",
+        guard dict["Error"] == nil, dict["Result"] == nil || dict["Result"] == "Success", dict["Type"] == "com.apple.mobile.lockdown",
               dict["Request"] == nil || dict["Request"] == "QueryType" else { return .invalid }
         return .matched
     }

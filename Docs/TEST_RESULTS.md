@@ -29,3 +29,22 @@ Linux x86_64，外置 Swift 6.1.2，Python 标准库。无 Xcode、xcodebuild、
 - NET-T03、04、11、12，PROXY-T02、03 和所有真实路径均 UNVERIFIED。WG-T01–05、07–10 缺设备和授权测试路径。WG-T06 自建服务绑定不适用，未实现监听，只有错误映射测试。无真实密钥或代理配置。未生成 IPA。
 
 P02-B 准备：Linux swiftc -frontend -parse 检查 Swift 语法，plutil 检查 project.pbxproj 格式。无 Apple 类型检查或链接证据。公开推送暂停，未运行 macOS Actions。提供本机无签名模拟器构建脚本，未在 Mac 执行。
+
+## P02-B/C 回环专项 · Linux x86_64，Swift 6.1.2
+
+先测得二进制类型与配对应答均被拒绝，补充解析后 python3 Tests/local.py 共 11 项 XCTest 通过，零失败零跳过。以下本机证据不代替真机。无 Xcode，手动 macos-15 工作流因暂停推送未执行，无 IPA。
+
+用例 | 预期与实况 | 状态
+---|---|---
+LOOP-T01 | 空候选与本机拒绝均按预期失败，真实无路径待测 | UNIT_TEST_PASSED
+LOOP-T02 | LocalDevVPN 真机 L3，缺设备 | BLOCKED
+LOOP-T03 | 日常代理真机 L3，缺设备 | BLOCKED
+LOOP-T04 | 有效路径模拟优先通过，未操作 VPN，真机待验 | UNIT_TEST_PASSED
+LOOP-T05 | HTTP、截断、错误类型、超长和失败字典未判成功 | UNIT_TEST_PASSED
+LOOP-T06 | 自定义回环地址及随机测试端口完成 XML 和二进制往返 | UNIT_TEST_PASSED
+LOOP-T07 | 模拟失效，丢弃旧结果，重试通过，真实路径监控待测 | UNIT_TEST_PASSED
+LOOP-T08 | 固定字段导出测试通过，手机剪贴板及真实诊断未测 | UNVERIFIED
+LOOP-T09 | 个人团队签名运行，缺 Apple 环境 | BLOCKED
+LOOP-T10 | 原 9 项与新增 2 项全部通过 | UNIT_TEST_PASSED
+
+actionlint 1.7.12、bash 语法、工程 plist 与 Swift 前端语法检查通过。没有 iOS 类型检查、链接或运行证据。

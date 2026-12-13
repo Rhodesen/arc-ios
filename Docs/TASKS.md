@@ -13,6 +13,6 @@ P01-02 | DONE | 对两项上游记录固定版本、许可、技术边界和未�
 P01-03 | DONE | 给出路径判定表和真机正反例，逐条列出预期结果及停止条件
 P01-04 | DONE | USER_ACCEPTED
 P01-05 | BLOCKED | 已授权公开同步，历史隐私事件待处理
-P02-A | REVIEW | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
-P02-B | BLOCKED | 需要 Xcode 实际构建和运行诊断界面，记录 WireGuard 服务边界
-P02-C | BLOCKED | 真机验证 NET、PROXY 和 WG，记录签名、前后台及断网条件
+P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
+P02-B | BLOCKED | 需要 Xcode 实际构建和运行诊断界面，验证共享路径及手动构建
+P02-C | BLOCKED | 按 LOOP 验证基准、日常代理及免费签名

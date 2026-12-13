@@ -1,5 +1,5 @@
-# P02-A REVIEW
+# P02-B/C · BLOCKED
 
-P00、P01 USER_ACCEPTED。公开推送因既有历史隐私风险暂停，未改写历史。P02-A 在 Linux 通过本地测试，P02-B 缺 Apple 工具链，P02-C 缺设备。没有 Arca 真机结论。下一步验证 iOS 宿主，禁止进入 P03。
+P02-A 基础逻辑初步 USER_ACCEPTED。11 项 Linux 主机测试通过。保留公开仓库，历史隐私处置待单独授权，禁止推送或改写历史。手动 Actions 仅本地准备，尚无 Apple 构建或真机结果。
 
-P02-B 已准备 UIKit 源码和 Xcode 工程，未构建。参考 [测试卡](Research/TRANSPORT_PROTOTYPE.md)。本地原型只接收单个确认的设备目标，网络变化需重新确认。WireGuard 仅通过已有路径测试，未内置 peer。
+下一步按[测试卡](Research/TRANSPORT_PROTOTYPE.md)在 Mac 验证 Xcode 工程，先 LocalDevVPN 再一种日常代理，均用同一查询。以 LOOP-T01–10 为当前范围，独立回送服务及原 WG 专项暂缓。不得进入 P03。

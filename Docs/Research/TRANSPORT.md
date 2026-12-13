@@ -44,3 +44,9 @@ VPN 管理隧道生命周期，虚拟接口承接被路由的包，回环地址�
 - [jkcoxson/minimuxer](https://github.com/jkcoxson/minimuxer/blob/6ae94902a90c67bfea1a1ebacd4cda8bb576e943/src/lib.rs)是独立 Rust 快照，不能替代 S1 已核对的 SideStore 子模块。[子模块协议常量](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/Common/MinimuxerConstants.swift#L12)为传统 Lockdown 端口提供依据。类型查询按 S5，不探测其他服务。
 
 现有路径优先。仅有普通 WireGuard 客户端且无匹配 peer 时缺少回送环节。P02-A 不具备证明需自建 peer 的设备证据。先在现有授权路径做 WG-T01–05。若证实缺口且通过库审查，另行设计仅回环监听、可停止的服务。端口冲突先验证原路径，不抢占，不把任何超时推断为端口被占。公开兼容密钥不能保密或认证用户，不导入密钥。应用不实现密码学。
+
+## P02-B 定点复核
+
+[LocalDevVPN 默认值](https://github.com/jkcoxson/LocalDevVPN/blob/7b4ebe74c42ec05a02f91b44c62c42b1cfd9240d/LocalDevVPN/Constants.swift#L15-L16)中对端与本端接口不同。S1 包装层第 173 行允许覆盖对端，S7 的 minimuxer 端口适用于传统 Lockdown。S7 代理的路由证据只用于选择目标，RSD 路径未必提供同一服务。
+
+[QueryType](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/lockdown.c#L355-L395)在上游发起配对会话前调用。[帧实现](https://github.com/libimobiledevice/libimobiledevice/blob/0d84d1cccc8704cc1038aa63fb8658ff19dbfaa6/src/property_list_service.c#L124-L246)印证四字节大端长度、XML 请求、XML 或二进制 plist 应答。在该传统路径上未见类型查询需要额外封装。P02 保留 64 KiB 上限与平面字符串字典，补充二进制响应，仅接受匹配类型且没有错误或失败的结果。不同 iOS 版本的路由、会话前应答和服务可用性仍需实测。拒绝不代表必须配对。

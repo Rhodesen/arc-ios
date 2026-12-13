@@ -34,6 +34,7 @@ public enum Outcome: String, Error, CaseIterable, Sendable {
         }
     }
     public var diagnostic: String { (level.map { "L\($0)" } ?? "unknown") + " " + rawValue }
+    public func report(milliseconds: Int) -> String { "\(diagnostic) · \(milliseconds) ms" }
 }
 
 public actor TransportManager {

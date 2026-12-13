@@ -59,7 +59,7 @@ final class LabController: UIViewController {
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
         let note = UILabel()
-        note.text = "只输入本人已确认的设备目标。下方地址仅本机显示。L3 不验证设备身份。"
+        note.text = "默认候选 · 10.7.0.1，端口 62078。仅在确认是本机 Device IP 后测试。自定义地址请直接修改下方输入框。L3 不验证身份。"
         note.numberOfLines = 0
         stack.addArrangedSubview(note)
         for field in [target, port] {
@@ -70,6 +70,9 @@ final class LabController: UIViewController {
             field.addTarget(self, action: #selector(edited), for: .editingChanged)
             stack.addArrangedSubview(field)
         }
+        target.text = "10.7.0.1"
+        target.accessibilityLabel = "Device IPv4"
+        port.accessibilityLabel = "Port"
         port.text = "62078"
         status.text = "等待测试 · 尚无协议结果"
         failure.text = "最近失败 · 无"
@@ -111,8 +114,8 @@ final class LabController: UIViewController {
     }
 
     private func record(_ result: Outcome, milliseconds: Int = 0) {
-        let line = "\(result.diagnostic) · \(milliseconds) ms"
-        status.text = line + (result == .matched ? " · 类型匹配，未认证" : " · 未验证协议")
+        let line = result.report(milliseconds: milliseconds)
+        status.text = line + (result == .matched ? " · QueryType 匹配 com.apple.mobile.lockdown，未认证" : " · 未验证协议")
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         history = Array((history + [line]).suffix(12))
         log.text = history.joined(separator: "\n")

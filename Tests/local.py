@@ -12,7 +12,8 @@ def frame(data):
 
 def serve(listener):
     valid = frame(plistlib.dumps({"Type": "com.apple.mobile.lockdown"}))
-    for reply in [valid, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]:
+    binary = frame(plistlib.dumps({"Request": "QueryType", "Type": "com.apple.mobile.lockdown"}, fmt=plistlib.FMT_BINARY))
+    for reply in [valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]:
         with listener.accept()[0] as client:
             client.settimeout(2)
             with client.makefile("rb") as reader:

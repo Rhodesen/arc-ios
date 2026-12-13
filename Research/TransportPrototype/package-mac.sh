@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+out=${1:-"$PWD/TransportLab.ipa"}
+[[ "$out" == /* && ! -e "$out" ]] || { echo "Choose a new absolute output path"; exit 1; }
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+xcodebuild -quiet -project TransportLab.xcodeproj -target TransportLab \
+  -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+  COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+  GCC_GENERATE_DEBUGGING_SYMBOLS=NO OBJROOT="$work/obj" \
+  SYMROOT="$work/products" CONFIGURATION_BUILD_DIR="$work/app" build
+app="$work/app/TransportLab.app"
+plutil -lint "$app/Info.plist"
+[[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" == iPhoneOS ]]
+[[ -x "$app/TransportLab" && ! -d "$app/_CodeSignature" ]]
+lipo -verify_arch arm64 "$app/TransportLab"
+if find "$app" \( -iname '*.mobileprovision' -o -iname '*.p12' -o -iname '*.key' -o -iname '*.conf' -o -iname '*.log' -o -iname '*.pem' \) -print -quit | grep -q .; then
+  echo "Unexpected private file in app"; exit 1
+fi
+if LC_ALL=C grep -aEq '/Users/[^/]+/|/home/[^/]+/|BEGIN .*PRIVATE KEY|github_pat_' "$app/TransportLab"; then
+  echo "Sensitive marker in executable"; exit 1
+fi
+cd "$work"
+mkdir Payload
+mv "$app" Payload/
+zip -q -r -X unsigned.ipa Payload
+unzip -tq unsigned.ipa
+mv unsigned.ipa "$out"
