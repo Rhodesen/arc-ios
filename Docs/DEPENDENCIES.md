@@ -28,3 +28,7 @@
 - libimobiledevice 的 LGPL 须复核逐文件版本、修改公开、重新链接与 iOS 分发条件。SideStore、minimuxer、em_proxy、AltStore、LiveContainer 的 AGPL 和 Feather 的 GPL 暂限参考，需评估衍生作品、对应源码、网络交互条款适用性与商店限制。AltStore 仅作产品对照，Feather 属后续签名研究，LiveContainer 归 P10，本阶段未审运行逻辑。
 - LocalDevVPN 与 StosVPN 的 LICENSE 要求保留通知、显著署名及说明衍生关系，限制近似品牌下整项再发布。LocalDevVPN 另有 LICENSE-old，历史版本单查。SideInstaller §§2–3 限非商业、源代码分发和官方发行物再分发，仅参考。FrizzleM 为同名候选，未确认属于 SideStore 官方。
 - 三个社区反射器分别按表中许可处理，无许可不得复制。商店客户端仅互操作评估。所有版本引入前重查固定提交、许可原文、维护和安全公告，锁定依赖并记录升级回退方案。项目许可证仍待定。
+
+## P02
+
+SwiftPM 无第三方包，使用系统 Foundation、XMLParser 与 Darwin/Glibc 套接字，Linux 测试夹具仅 Python 标准库。S7 所列 jkcoxson/minimuxer 为 AGPL-3.0，SideInstaller v2.5.0 已复核自定义许可，仅参考。S3 的 BoringTun 可作为后续审查对象，版本、许可链、维护、体积、FFI 与免费签名均未完成审查，禁止接入。

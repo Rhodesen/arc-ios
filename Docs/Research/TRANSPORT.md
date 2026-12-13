@@ -35,3 +35,12 @@ VPN 管理隧道生命周期，虚拟接口承接被路由的包，回环地址�
 [Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)涵盖 iOS 14 起本地网络隐私、出站 TCP 与 Bonjour。该文区分 Wi-Fi、以太网与 VPN，按实际目标和路由判断，不能将所有超时都归为拒权。涉及局域网时准备用途说明，Bonjour 浏览需声明类型，P02 不使用广播或浏览。[NWPathMonitor](https://developer.apple.com/documentation/network/nwpathmonitor)仅提示变化，[NWConnection](https://developer.apple.com/documentation/network/nwconnection)只连明确目标，不能从路径状态取得可信设备地址。
 
 [上游安装说明](https://github.com/SideStore/SideStore-Docs/blob/bda94bf29c2a785a28a24b10d61127249325fa8b/docs/installation/install.mdx)对 15、16–17 和 18+ 分组，16 起包含开发者模式步骤，18+ 信任流程需另测。S5 中 17 前后的分支差异属于实现证据，不能推出所有 17+ 服务强制同一隧道。Arca 最低版本未定。
+
+## S7 · P02 定向复核（2026-12-13）
+
+- S2 固定提交的 LocalDevVPN PacketTunnelProvider 第 49–65 行分别配置接口和 peer。设备目标用提供方明确标为 Device IP 的值，不能把本端接口地址当对端。SideInstaller [更新记录](https://github.com/FrizzleM/SideInstaller/blob/e68ed7667c6cb4ef09fc5a1e82df02405e87206e/CHANGELOG.md#L8-L21)报告下架，未核实各地区商店现状。仅对已安装用户安排对照。
+- SideInstaller [v2.4.2 NetworkStatus](https://github.com/FrizzleM/SideInstaller/blob/bd0b51513f16bcb1d7236c0b5668ba19cd91b2d6/ios-app/NetworkStatus.swift#L68-L179)按目标和路由来源缓存探测，区分全隧道与定向路由，295 行检查本机地址。[变更说明](https://github.com/FrizzleM/SideInstaller/blob/e68ed7667c6cb4ef09fc5a1e82df02405e87206e/CHANGELOG.md#L625-L638)提及 Shadowrocket、ClashMi 直连规则。源码将连接拒绝也算有响应，不能作为 L2 或 L3 依据。直连规则只选路，TUN 是否回注取决于提供者。Arca 不用品牌、默认路由或接口存在作门禁。
+- [v2.5.0 Swift 编排](https://github.com/FrizzleM/SideInstaller/blob/e68ed7667c6cb4ef09fc5a1e82df02405e87206e/ios-app/Loopback.swift#L83-L204)调用回送检测，观察前后台并按活动调整服务。[Rust peer](https://github.com/FrizzleM/SideInstaller/blob/e68ed7667c6cb4ef09fc5a1e82df02405e87206e/rust-core/src/wireguard.rs#L420-L568)在本地处理 WireGuard 包，交换内部地址，绑定失败记录状态并重试。客户端管理配置，隧道运输，peer 回送，设备客户端检查协议。与 S3 的 EMProxy 属同一分工，不能据此保证特定配置互通。[维护者说明](https://github.com/FrizzleM/SideInstaller/blob/e68ed7667c6cb4ef09fc5a1e82df02405e87206e/NOTES.md#L1738)及[使用页](https://sideinstaller.net/loopback.html)作辅助材料。上游关于飞行模式、后台与 iOS 27 配对的观察不能外推为本应用类型查询结果。
+- [jkcoxson/minimuxer](https://github.com/jkcoxson/minimuxer/blob/6ae94902a90c67bfea1a1ebacd4cda8bb576e943/src/lib.rs)是独立 Rust 快照，不能替代 S1 已核对的 SideStore 子模块。[子模块协议常量](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/Common/MinimuxerConstants.swift#L12)为传统 Lockdown 端口提供依据。类型查询按 S5，不探测其他服务。
+
+现有路径优先。仅有普通 WireGuard 客户端且无匹配 peer 时缺少回送环节。P02-A 不具备证明需自建 peer 的设备证据。先在现有授权路径做 WG-T01–05。若证实缺口且通过库审查，另行设计仅回环监听、可停止的服务。端口冲突先验证原路径，不抢占，不把任何超时推断为端口被占。公开兼容密钥不能保密或认证用户，不导入密钥。应用不实现密码学。
