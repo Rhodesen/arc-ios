@@ -47,3 +47,26 @@ final class FixtureExport: UIViewController, UIDocumentPickerDelegate {
     }
 }
 SWIFT
+
+# Independent post-selection test: same callback, app-local URL. No system pick assertion.
+src = File.read(path)
+marker = 'present(picker, animated:true) {'
+abort 'Missing picker presentation' unless src.include?(marker)
+src.sub!(marker, <<~SWIFT)
+    if let sample = ProcessInfo.processInfo.environment["LOCAL_FIXTURE"] {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(sample + ".plist")
+        do {
+            switch sample {
+            case "missing": break
+            case "malformed": try Data("broken".utf8).write(to:url)
+            default:
+                let record: [String:Any] = sample == "unknown" ? ["fixture":true] : ["identifier":"synthetic","private_key":Data(count:32),"public_key":Data(count:32)]
+                try PropertyListSerialization.data(fromPropertyList:record,format:.binary,options:0).write(to:url)
+            }
+            documentPicker(picker, didPickDocumentsAt:[url])
+        } catch { step("fixture creation failed") }
+        return
+    }
+    present(picker, animated:true) {
+SWIFT
+File.write(path,src)

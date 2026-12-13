@@ -1,6 +1,24 @@
 import XCTest
 
 final class PickerTests: XCTestCase {
+    @MainActor func testAfterCallback() {
+        let app = XCUIApplication()
+        for (input, expected) in [("missing","文件不可用"), ("malformed","无法解析"),
+                                  ("unknown","未识别配对结构"), ("valid","保存并回读成功"),
+                                  ("valid","保存并回读成功")] {
+            app.launchEnvironment = ["LOCAL_FIXTURE":input]
+            app.launch()
+            defer { app.terminate() }
+            let button = app.buttons["本地导入配对文件"]
+            guard button.waitForExistence(timeout:12) else { XCTFail("Missing button"); continue }
+            button.tap()
+            let ok = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",expected)).firstMatch.waitForExistence(timeout:10)
+            let trace = app.staticTexts["ImportTrace"]
+            print("PickerLab isolated",input,ok,trace.exists ? trace.label.replacingOccurrences(of:"\n",with:" / ") : "no trace")
+            XCTAssertTrue(ok, input)
+        }
+    }
+
     @MainActor func testSelection() {
         let app = XCUIApplication()
         app.launchArguments = ["seed"]
