@@ -1,4 +1,5 @@
 import Security
+import UniformTypeIdentifiers
 import UIKit
 import Network
 
@@ -58,7 +59,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D3"
+        title.text = "Arca Transport Lab · D4"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -90,7 +91,11 @@ final class LabController: UIViewController {
         pairing.numberOfLines = 0
         stack.addArrangedSubview(pairing)
         refreshRecord()
-        button("本地导入配对文件", #selector(importRecord))
+        let hint = UILabel()
+        hint.numberOfLines = 0
+        hint.text = "仅从“我的 iPhone”选择。选择有效文件将替换已存副本，原件不变。"
+        stack.addArrangedSubview(hint)
+        button("本地导入配对文件", #selector(openLocalPicker))
         button("删除本地副本", #selector(deleteRecord))
         let scope = UILabel()
         scope.numberOfLines = 0
@@ -132,7 +137,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D3 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D4 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -268,15 +273,28 @@ extension LabController: UIDocumentPickerDelegate {
         }
     }
 
-    @objc private func importRecord() {
-        let alert = UIAlertController(title:"本机导入", message:"仅选择“我的 iPhone”中的文件。识别后将替换钥匙串内的旧副本，不删除原件。", preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"取消", style:.cancel))
-        alert.addAction(UIAlertAction(title:"选择文件", style:.default) { [weak self] _ in
-            let picker = UIDocumentPickerViewController(documentTypes:["public.data"], in:.open)
-            picker.delegate = self
-            self?.present(picker, animated:true)
-        })
-        present(alert, animated:true)
+    @objc private func openLocalPicker() {
+        view.endEditing(true)
+        guard presentedViewController == nil, view.window != nil else {
+            pairing.text = "窗口正在切换，请稍后再点导入"
+            return
+        }
+        pairing.text = "正在打开系统文件选择器…"
+        let picker: UIDocumentPickerViewController
+        if #available(iOS 14, *) {
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: false)
+        } else {
+            picker = UIDocumentPickerViewController(documentTypes: ["public.data"], in: .open)
+        }
+        picker.delegate = self
+        picker.modalPresentationStyle = .fullScreen
+        present(picker, animated: true) { [weak self] in
+            self?.refreshRecord()
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        refreshRecord()
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

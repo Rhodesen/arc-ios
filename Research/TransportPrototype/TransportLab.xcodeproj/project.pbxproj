@@ -31,7 +31,7 @@
     INFOPLIST_KEY_CFBundleDisplayName = "Arca Transport Lab";
     INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Test only the device endpoint you explicitly select.";
     INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-    CURRENT_PROJECT_VERSION = 4;
+    CURRENT_PROJECT_VERSION = 5;
     MARKETING_VERSION = 0.1;
     PRODUCT_BUNDLE_IDENTIFIER = org.example.ArcaTransportLab;
     PRODUCT_NAME = TransportLab;
@@ -45,7 +45,7 @@
     INFOPLIST_KEY_CFBundleDisplayName = "Arca Transport Lab";
     INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Test only the device endpoint you explicitly select.";
     INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-    CURRENT_PROJECT_VERSION = 4;
+    CURRENT_PROJECT_VERSION = 5;
     MARKETING_VERSION = 0.1;
     PRODUCT_BUNDLE_IDENTIFIER = org.example.ArcaTransportLab;
     PRODUCT_NAME = TransportLab;
