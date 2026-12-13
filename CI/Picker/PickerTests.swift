@@ -40,6 +40,9 @@ final class PickerTests: XCTestCase {
             #if PARSE
             expected += name == "Example.txt" ? " · 无法解析 XML 或二进制 plist" : " · RPPairing"
             #endif
+            #if STORE
+            if name == "Sample.plist" { expected += " · verified" }
+            #endif
             let result = app.staticTexts[expected]
             let ok = result.waitForExistence(timeout:15) && result.isHittable && !item.exists
             print("PickerLab verified",expected,ok)

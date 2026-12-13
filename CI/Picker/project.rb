@@ -26,10 +26,17 @@ stage = ENV.fetch('STAGE','parse')
   target.add_file_references([project.main_group.new_file('Samples.swift')])
   target.build_configurations.each do |config|
     config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'PARSE' unless stage == 'baseline'
+    config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'PARSE STORE' if stage == 'storage'
   end
 end
 unless stage == 'baseline'
   app.add_file_references([project.main_group.new_file('../../Modules/TransportKit/RecordKind.swift')])
+end
+if stage == 'storage'
+  src = File.read('../../Research/TransportPrototype/Lab.swift')
+  storage = src[src.index('private enum LocalRecord {')..].sub('private enum LocalRecord', 'enum LocalRecord')
+  File.write('Store.swift', "import Foundation\nimport Security\n" + storage)
+  app.add_file_references([project.main_group.new_file('Store.swift')])
 end
 project.save
 scheme = Xcodeproj::XCScheme.new

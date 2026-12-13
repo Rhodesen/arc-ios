@@ -45,6 +45,10 @@ final class MinimalController: UIViewController, UIDocumentPickerDelegate {
                 let decoded = try ImportFile.decode(bytes)
                 guard let kind = RecordKind.recognize(decoded.fields) else { label.text = "Unknown record"; return }
                 label.text?.append(" · " + kind.rawValue)
+                #if STORE
+                try LocalRecord.save(bytes)
+                label.text?.append(" · verified")
+                #endif
             } catch let error as ImportFailure { label.text?.append(" · " + error.rawValue) }
             #endif
         } catch { label.text = "Read failed" }
