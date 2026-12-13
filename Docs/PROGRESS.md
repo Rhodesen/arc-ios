@@ -1,3 +1,5 @@
-# P02-B/C
+# P02-B BUILD_PASSED · P02-C 等待真机
 
-P02-A 初步验收通过。已授权并完成两个公开分支的历史身份脱敏。备份只保留在独立私有目录，禁止上传旧分支。P02-B 以 GitHub Actions 真机目标构建和未签名 IPA 验证为准。P02-C 等待用户 iPhone 实测，见[测试卡](Research/TRANSPORT_PROTOTYPE.md)。禁止进入 P03。
+已完成公开分支身份脱敏和同步。备份仅本地隔离保存，禁止上传旧历史。GitHub Actions 已构建[未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49092530771/artifacts/16667162596)，下载有效期至 2026-12-20 09:26 UTC。过期后可手动重建。
+
+按[测试卡](Research/TRANSPORT_PROTOTYPE.md)签名安装，先核对 LocalDevVPN，再核对日常代理。手机运行与 L3 仍 UNVERIFIED，等待用户结果。不得进入 P03。

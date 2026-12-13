@@ -12,7 +12,7 @@ P01-01 | DONE | 对每种候选路径登记前置条件、远程需求和来源�
 P01-02 | DONE | 对两项上游记录固定版本、许可、技术边界和未解问题
 P01-03 | DONE | 给出路径判定表和真机正反例，逐条列出预期结果及停止条件
 P01-04 | DONE | USER_ACCEPTED
-P01-05 | IN_PROGRESS | 历史身份已脱敏，核对公开同步
+P01-05 | DONE | 已验证公开同步及历史身份脱敏
 P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
-P02-B | BLOCKED | Actions 编译真机目标并校验未签名 IPA
+P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
 P02-C | BLOCKED | 按 LOOP 验证基准、日常代理及免费签名

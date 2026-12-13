@@ -51,3 +51,5 @@ actionlint 1.7.12、bash 语法、工程 plist 与 Swift 前端语法检查通�
 
 P02 云构建准备：Linux 复跑 11 项 XCTest，工作流通过 actionlint，打包脚本通过 bash 语法检查。实际 Apple 构建与手机验证分别记录。
 首次回归出现测试服务关闭时序竞态，最后一次预期拒绝实际中断。改为接收最后一个测试连接后立即关闭监听。连续三轮各 11 项通过。
+
+2026-12-13：首次云构建修正 lipo 参数顺序，第二次消除生命周期测试固定延时竞态。[第三次运行](https://github.com/Rhodesen/arc-ios/actions/runs/49092530771)使用 macos-15、Xcode 16.4、iOS SDK 18.5，提交 8dfeffa，XCTest 11 项全部通过，真机目标 BUILD_PASSED。runner 校验 Payload、Info.plist、arm64 iOS Mach-O、无签名、文件白名单和隐私标记后上传 Arca-TransportLab-P02.ipa，57836 字节，SHA-256 dfb6193212bab5126d873c78b2e0148d8bc872614b404b1203a22a73913ee773。GitHub API 确认产物存在，云工作区下载受限，未二次解压。尚无设备测试结论。
