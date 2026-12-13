@@ -27,6 +27,23 @@ jobs:
           import sys,json
           runtimes=json.load(sys.stdin)["devices"]
           print(next(d["udid"] for k in reversed(sorted(runtimes)) if "iOS-" in k for d in runtimes[k] if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          python3 - "$device" <<'PYTHON'
+          import sys, pathlib, plistlib
+          groups = pathlib.Path.home() / 'Library/Developer/CoreSimulator/Devices' / sys.argv[1] / 'data/Containers/Shared/AppGroup'
+          for metadata in groups.glob('*/.com.apple.mobile_container_manager.metadata.plist'):
+              group = plistlib.loads(metadata.read_bytes()).get('MCMMetadataIdentifier', '')
+              if 'fileprovider' in group.lower():
+                  print("Simulator group", group)
+              if group.lower() == 'group.com.apple.fileprovider.localstorage':
+                  folder = metadata.parent / 'File Provider Storage'
+                  folder.mkdir(exist_ok=True)
+                  (folder / 'ArcaFixture.plist').write_bytes(plistlib.dumps({'fixture': True}))
+                  print('Fixture ready')
+                  break
+          else:
+              sys.exit('Local Files group unavailable')
+          PYTHON
           xcodebuild test -project TransportLab.xcodeproj -scheme Picker -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             > "$RUNNER_TEMP/picker.log" 2>&1 || {

@@ -9,7 +9,7 @@ final class PickerTests: XCTestCase {
         button.tap()
         let item = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "ArcaFixture")).firstMatch
-        for name in ["Continue", "Browse", "On My iPhone", "Arca Transport Lab", "TransportLab"] {
+        for name in ["Continue", "Browse", "On My iPhone"] {
             if item.waitForExistence(timeout: 5) { break }
             let next = app.descendants(matching: .any).matching(
                 NSPredicate(format: "label == %@", name)).firstMatch
