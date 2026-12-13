@@ -4,11 +4,16 @@ final class PickerTests: XCTestCase {
     @MainActor func testRealSelection() throws {
         let app = XCUIApplication()
         let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
-        source.launch()
-        guard source.staticTexts["Fixtures ready"].waitForExistence(timeout:15) else { return XCTFail("Source failed") }
-        source.terminate()
-        app.launch()
+        var previous = ""
         for name in ["Sample.plist","Sample.plist","Example.txt","Example.txt"] {
+            if name != previous {
+                source.launchArguments = [name]
+                source.launch()
+                guard source.staticTexts["Fixtures ready"].waitForExistence(timeout:15) else { return XCTFail("Source failed") }
+                source.terminate()
+                if previous.isEmpty { app.launch() } else { app.activate() }
+                previous = name
+            }
             let button = app.buttons["Import"]
             guard button.waitForExistence(timeout:12), button.isHittable else { return XCTFail("Missing import") }
             sleep(2)

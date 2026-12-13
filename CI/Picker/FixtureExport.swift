@@ -15,7 +15,12 @@ final class FixtureSource: UIResponder, UIApplicationDelegate {
         do {
             let docs = try FileManager.default.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
             for (name,value) in [("Example.txt","ControlSampleABC"),("Sample.plist","ArcaSampleBytes!")] {
-                try Data(value.utf8).write(to:docs.appendingPathComponent(name))
+                let url = docs.appendingPathComponent(name)
+                if ProcessInfo.processInfo.arguments.contains(name) {
+                    try Data(value.utf8).write(to:url, options:.atomic)
+                } else if FileManager.default.fileExists(atPath:url.path) {
+                    try FileManager.default.removeItem(at:url)
+                }
             }
             status.text = "Fixtures ready"
         } catch { status.text = "Export failed" }
