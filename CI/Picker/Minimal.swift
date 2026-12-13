@@ -37,6 +37,14 @@ final class MinimalController: UIViewController, UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls:[URL]) {
         guard let url = urls.first else { label.text = "No URL"; return }
         do {
+            let fm = FileManager.default
+            let dir = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+            let temp = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+            guard dir == temp || dir.hasPrefix(temp + "/") else { label.text = "Outside temporary storage"; return }
+            defer {
+                do { if fm.fileExists(atPath:url.path) { try fm.removeItem(at:url) } }
+                catch { label.text = "Copy cleanup failed" }
+            }
             let bytes = try Data(contentsOf:url)
             let match = bytes == Samples.data(url.lastPathComponent) ? "match" : "mismatch"
             label.text = "didPickDocumentsAt · \(url.lastPathComponent) · \(bytes.count) bytes · \(match)"
@@ -51,6 +59,6 @@ final class MinimalController: UIViewController, UIDocumentPickerDelegate {
                 #endif
             } catch let error as ImportFailure { label.text?.append(" · " + error.rawValue) }
             #endif
-        } catch { label.text = "Read failed" }
+        } catch { label.text = "Read failed · " + String((error as NSError).code) }
     }
 }
