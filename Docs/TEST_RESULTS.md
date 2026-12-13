@@ -71,3 +71,5 @@ D3 dc756dd [Actions](https://github.com/Rhodesen/arc-ios/actions/runs/4912316433
 D4 Swift 语法检查和 Linux 14 项回归通过，未覆盖 iOS 弹窗交互。
 
 D5 Linux 14 项回归通过，选择器交互未验证。
+
+D6 Linux 14 项回归通过。未覆盖系统选择器。

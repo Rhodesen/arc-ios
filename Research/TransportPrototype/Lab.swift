@@ -59,7 +59,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D5"
+        title.text = "Arca Transport Lab · D6"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -93,7 +93,7 @@ final class LabController: UIViewController {
         refreshRecord()
         let hint = UILabel()
         hint.numberOfLines = 0
-        hint.text = "请选择“我的 iPhone”中的 .plist，导入后替换旧副本。"
+        hint.text = "请选择“我的 iPhone”中的 .plist 或 .xml，导入后替换旧副本。"
         stack.addArrangedSubview(hint)
         button("本地导入配对文件", #selector(openLocalPicker))
         button("删除本地副本", #selector(deleteRecord))
@@ -137,7 +137,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D5 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D6 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -279,27 +279,30 @@ extension LabController: UIDocumentPickerDelegate {
             pairing.text = "窗口正在切换，请稍后再点导入"
             return
         }
-        pairing.text = "正在打开系统文件选择器…"
         let picker: UIDocumentPickerViewController
         if #available(iOS 14, *) {
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList], asCopy: false)
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList, .xml])
         } else {
-            picker = UIDocumentPickerViewController(documentTypes: ["com.apple.property-list"], in: .open)
+            picker = UIDocumentPickerViewController(documentTypes: ["com.apple.property-list", "public.xml"], in: .open)
         }
         picker.delegate = self
-        picker.modalPresentationStyle = .fullScreen
-        present(picker, animated: true) { [weak self] in
-            self?.refreshRecord()
-        }
+        picker.shouldShowFileExtensions = true
+        picker.allowsMultipleSelection = false
+        pairing.text = "等待系统返回所选文件"
+        present(picker, animated: true)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        controller.dismiss(animated: true)
         refreshRecord()
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first, url.isFileURL, url.pathExtension.lowercased() == "plist" else {
-            pairing.text = "请选择本机 .plist 文件"
+        pairing.text = "已收到选择，正在读取"
+        controller.dismiss(animated: true)
+        guard let url = urls.first, url.isFileURL,
+              ["plist", "xml"].contains(url.pathExtension.lowercased()) else {
+            pairing.text = "已收到选择，请使用本机 .plist 或 .xml 文件"
             return
         }
         let scoped = url.startAccessingSecurityScopedResource()
