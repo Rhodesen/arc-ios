@@ -6,6 +6,31 @@ private actor Counter {
     func add(_ e: Endpoint) { seen.append(e) }
 }
 
+private actor ProbeGate {
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    func pause() async {
+        guard !released else { return }
+        await withCheckedContinuation { continuation in
+            waiting = continuation
+            started?.resume()
+            started = nil
+        }
+    }
+
+    func waitForProbe() async {
+        if waiting == nil { await withCheckedContinuation { started = $0 } }
+    }
+
+    func release() {
+        released = true
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 final class LabTests: XCTestCase {
     let a = Endpoint("127.0.0.1", "1")!
     let b = Endpoint("127.0.0.1", "2")!
@@ -70,13 +95,15 @@ final class LabTests: XCTestCase {
     }
 
     func testLifecycle() async {
+        let gate = ProbeGate()
         let lab = TransportManager { _ in
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            await gate.pause()
             return .matched
         }
         let pending = Task { await lab.run([a]) }
-        try? await Task.sleep(nanoseconds: 10_000_000)
+        await gate.waitForProbe()
         await lab.invalidate()
+        await gate.release()
         let r = await pending.value
         XCTAssertEqual(r, [.changed])
         await lab.setActive(false)
