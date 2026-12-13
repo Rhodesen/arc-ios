@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   picker:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -15,6 +15,7 @@ jobs:
           set -eo pipefail
           cd CI/Picker
           xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
           if ! ruby -rxcodeproj -e "exit" 2>/dev/null; then
             gem install --user-install --no-document xcodeproj -v 1.27.0
           fi
@@ -25,6 +26,7 @@ jobs:
           print(next(d["udid"] for k in reversed(sorted(runtimes)) if "iOS-" in k for d in runtimes[k] if d["name"].startswith("iPhone")))')
           xcrun simctl list devices available | grep "$device" | cut -d"(" -f1
           xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl spawn "$device" sw_vers -productVersion || true
           xcrun simctl spawn "$device" log stream --level debug --style compact --predicate 'eventMessage CONTAINS "PickerLab" OR ((process CONTAINS "Document" OR subsystem CONTAINS "FileProvider") AND (eventMessage CONTAINS[c] "select" OR eventMessage CONTAINS[c] "denied" OR eventMessage CONTAINS[c] "ignore" OR eventMessage CONTAINS[c] "failed"))' > "$RUNNER_TEMP/events" 2>/dev/null &
           stream=$!
           code=0
