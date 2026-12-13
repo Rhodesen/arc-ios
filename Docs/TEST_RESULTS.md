@@ -57,3 +57,5 @@ P02 云构建准备：Linux 复跑 11 项 XCTest，工作流通过 actionlint，
 公开仓库清理复核：移除旧分支、17 条旧构建和 22 个旧产物。保留 3 条 Arca 运行记录与 1 个未过期产物。已复验本地 IPA，哈希与云端构建记录相同。
 
 P02-C 首次用户真机反馈：原型可启动，重复 L2 interrupted（4–8 ms），L3 未通过。无阶段数据，无法确定中断源。S1、S5 固定源码及 idevice 49e95846 的 idevice/src/lib.rs 363–374、615–618 确认 XML 请求和四字节大端帧。上游会话分支不能证明本机无配对查询可用。Linux D1 测试 12 项通过，覆盖服务端提前关闭、读完请求后关闭、RST、分段、限长写入和重复路径事件。
+
+D1 aab2551：[macOS 运行](https://github.com/Rhodesen/arc-ios/actions/runs/49093607611) 12 项 XCTest 通过，模拟 EOF 与 RST 可区分。arm64 未签名 IPA 构建号 2，下载复核 67370 字节，SHA-256 44050d0604c2fd3b9ae1874880033f3035a217b5301fe3be9a64f274f7c6b912。手机根因未定。
