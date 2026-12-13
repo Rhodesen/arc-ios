@@ -22,3 +22,5 @@ Git 历史、源码、夹具、文档、截图、日志、报告、Issues、Acti
 D3 仅通过系统文件选择器读取本机记录，限制 128 KiB，拒绝已识别的 iCloud 项目。文件提供方可能自行同步，务必选“我的 iPhone”。钥匙串仅本机解锁时可读，关闭同步。卸载前删除副本。文件、路径和字段不进入连接、日志或 CI。
 
 D7 按 [Apple 文档](https://developer.apple.com/documentation/uikit/uidocumentpickerviewcontroller/init(foropeningcontenttypes:ascopy:)) 请求导入临时副本，仅清理应用临时目录内普通文件。选取前请使用“我的 iPhone”。系统复制发生在应用检查大小之前，异常退出可能残留临时文件。
+
+D8 请求原地访问一个用户明确确认的文件，不创建导入副本。安全作用域按授权结果释放，协调只读，最大 128 KiB。主界面只显示步骤、格式和字节数，不含文件名、内容、标识及原始异常，不合入网络日志。
