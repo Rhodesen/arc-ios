@@ -1,0 +1,36 @@
+name: Simulator plist selection
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  picker:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated picker test
+        run: |
+          set -eo pipefail
+          mkdir -p "$RUNNER_TEMP/Picker/Research"
+          cp -R Modules "$RUNNER_TEMP/Picker/"
+          cp -R Research/TransportPrototype "$RUNNER_TEMP/Picker/Research/"
+          cp CI/Picker/* "$RUNNER_TEMP/Picker/Research/TransportPrototype/"
+          cd "$RUNNER_TEMP/Picker/Research/TransportPrototype"
+          xcodebuild -version
+          if ! ruby -rxcodeproj -e "exit" 2>/dev/null; then
+            gem install --user-install --no-document xcodeproj -v 1.27.0
+          fi
+          ruby project.rb
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import sys,json
+          runtimes=json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for k in reversed(sorted(runtimes)) if "iOS-" in k for d in runtimes[k] if d["name"].startswith("iPhone")))')
+          xcodebuild test -project TransportLab.xcodeproj -scheme Picker -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            > "$RUNNER_TEMP/picker.log" 2>&1 || {
+              grep -E 'error:|failed|Picker labels|Fixture enabled|After tap|Status |Testing failed' "$RUNNER_TEMP/picker.log" | tail -25
+              exit 1
+            }
+          grep -E 'Fixture enabled|Test Case|TEST SUCCEEDED' "$RUNNER_TEMP/picker.log"
