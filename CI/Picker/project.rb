@@ -24,7 +24,16 @@ src.sub!('window.rootViewController = LabController()', <<~SWIFT)
 SWIFT
 src.sub!('asCopy: true', 'asCopy: !ProcessInfo.processInfo.arguments.contains("D6")')
 src.sub!('pairing.text = "已收到选择，正在读取"', 'NSLog("PickerLab callback"); pairing.text = "已收到选择，正在读取"')
-File.write('Lab.swift', src + <<~SWIFT)
+src.sub!('private let manager', 'private let pickerProxy = PickerControl(); private let manager')
+src.sub!('picker.allowsMultipleSelection = false', <<~SWIFT)
+  let flags = ProcessInfo.processInfo.arguments
+  if flags.contains("plain") {
+      picker.delegate = pickerProxy
+  } else if !flags.contains("default") {
+      picker.allowsMultipleSelection = false
+  }
+SWIFT
+File.write('Lab.swift' , src + <<~SWIFT)
 
 final class PickerControl: UIViewController, UIDocumentPickerDelegate {
     let button = UIButton(type: .system)

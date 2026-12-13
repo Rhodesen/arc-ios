@@ -2,14 +2,14 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor func testSelectionMatrix() {
-        for mode in ["D7","D6","control","xml","broad"] {
+        for mode in ["control","D7","default","plain","D7again","control2"] {
             let app = XCUIApplication()
-            app.launchArguments = mode.hasPrefix("D") ? [mode] : ["control",mode]
+            app.launchArguments = mode.hasPrefix("control") ? ["control",mode] : [mode]
             app.launch()
             let button = app.buttons["本地导入配对文件"]
             guard button.waitForExistence(timeout: 12) else { XCTFail("Missing import button"); continue }
             button.tap()
-            let name = mode == "xml" ? "BetaFixture" : "ArcaFixture"
+            let name = "ArcaFixture"
             let item = app.descendants(matching: .any).matching(
                 NSPredicate(format: "label CONTAINS %@", name)).firstMatch
             for label in ["Continue", "Browse", "On My iPhone"] {
@@ -19,6 +19,7 @@ final class PickerTests: XCTestCase {
             }
             guard item.waitForExistence(timeout: 8) else { XCTFail("Missing fixture " + mode); continue }
             print("PickerLab",mode,item.elementType.rawValue,item.frame,item.isEnabled,item.isHittable)
+            sleep(2)
             item.tap()
             sleep(3)
             if item.exists && item.isHittable {
