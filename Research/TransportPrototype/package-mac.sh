@@ -16,7 +16,7 @@ app="$work/app/TransportLab.app"
 plutil -lint "$app/Info.plist"
 [[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" == iPhoneOS ]]
 [[ -x "$app/TransportLab" && ! -d "$app/_CodeSignature" ]]
-lipo -verify_arch arm64 "$app/TransportLab"
+lipo "$app/TransportLab" -verify_arch arm64
 if find "$app" \( -iname '*.mobileprovision' -o -iname '*.p12' -o -iname '*.key' -o -iname '*.conf' -o -iname '*.log' -o -iname '*.pem' \) -print -quit | grep -q .; then
   echo "Unexpected private file in app"; exit 1
 fi
