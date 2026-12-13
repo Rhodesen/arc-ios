@@ -1,5 +1,3 @@
-# P02-B/C · BLOCKED
+# P02-B/C
 
-P02-A 基础逻辑初步 USER_ACCEPTED。11 项 Linux 主机测试通过。保留公开仓库，历史隐私处置待单独授权，禁止推送或改写历史。手动 Actions 仅本地准备，尚无 Apple 构建或真机结果。
-
-下一步按[测试卡](Research/TRANSPORT_PROTOTYPE.md)在 Mac 验证 Xcode 工程，先 LocalDevVPN 再一种日常代理，均用同一查询。以 LOOP-T01–10 为当前范围，独立回送服务及原 WG 专项暂缓。不得进入 P03。
+P02-A 初步验收通过。已授权并完成两个公开分支的历史身份脱敏。备份只保留在独立私有目录，禁止上传旧分支。P02-B 以 GitHub Actions 真机目标构建和未签名 IPA 验证为准。P02-C 等待用户 iPhone 实测，见[测试卡](Research/TRANSPORT_PROTOTYPE.md)。禁止进入 P03。

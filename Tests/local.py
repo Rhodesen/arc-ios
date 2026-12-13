@@ -13,8 +13,11 @@ def frame(data):
 def serve(listener):
     valid = frame(plistlib.dumps({"Type": "com.apple.mobile.lockdown"}))
     binary = frame(plistlib.dumps({"Request": "QueryType", "Type": "com.apple.mobile.lockdown"}, fmt=plistlib.FMT_BINARY))
-    for reply in [valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]:
+    replies = [valid, binary, frame(b"HTTP/1.1 200"), struct.pack(">I", 65537), valid[:9], None, None]
+    for index, reply in enumerate(replies):
         with listener.accept()[0] as client:
+            if index == len(replies) - 1:
+                listener.close()  # Stop accepting before the last client cancels.
             client.settimeout(2)
             with client.makefile("rb") as reader:
                 size, = struct.unpack(">I", reader.read(4))

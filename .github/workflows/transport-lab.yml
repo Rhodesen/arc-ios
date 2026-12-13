@@ -1,29 +1,58 @@
 name: Transport Lab unsigned iOS
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'Modules/TransportKit/**'
+      - 'Tests/**'
+      - 'Research/TransportPrototype/**'
+      - '.github/workflows/transport-lab.yml'
+      - '!**/*.md'
+      - '!**/*.markdown'
 permissions:
   contents: read
 concurrency:
-  group: transport-lab
-  cancel-in-progress: false
+  group: transport-lab-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify Xcode and compile TransportKit for iPhone
+      - id: toolchain
+        name: Verify Xcode and compile TransportKit for iPhone
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -typecheck -target arm64-apple-ios"$(xcrun --sdk iphoneos --show-sdk-version)" Modules/TransportKit/*.swift
-      - name: Build and inspect unsigned device bundle
-        run: bash Research/TransportPrototype/package-mac.sh "$RUNNER_TEMP/TransportLab.ipa"
+      - name: Run TransportKit XCTest and local TCP fixtures
+        id: tests
+        run: python3 Tests/local.py
+      - id: package
+        name: Build and inspect unsigned device bundle
+        run: bash Research/TransportPrototype/package-mac.sh "$RUNNER_TEMP/Arca-TransportLab-P02.ipa"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: TransportLab-unsigned
-          path: ${{ runner.temp }}/TransportLab.ipa
-          retention-days: 3
+          name: Arca-TransportLab-P02-unsigned
+          path: ${{ runner.temp }}/Arca-TransportLab-P02.ipa
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Keep failure summary alongside Actions step logs
+        if: failure()
+        env:
+          TOOLS: ${{ steps.toolchain.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+        run: |
+          {
+            echo "Toolchain $TOOLS / XCTest $TESTS / IPA $PACKAGE"
+            xcodebuild -version || true
+            xcrun --sdk iphoneos --show-sdk-version || true
+          } >> "$GITHUB_STEP_SUMMARY"

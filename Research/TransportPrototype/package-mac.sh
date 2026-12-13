@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-out=${1:-"$PWD/TransportLab.ipa"}
+out=${1:-"$PWD/Arca-TransportLab-P02.ipa"}
 [[ "$out" == /* && ! -e "$out" ]] || { echo "Choose a new absolute output path"; exit 1; }
 cd "$(dirname "$0")"
+validator="$PWD/check-ipa.py"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 xcodebuild -quiet -project TransportLab.xcodeproj -target TransportLab \
@@ -27,4 +28,5 @@ mkdir Payload
 mv "$app" Payload/
 zip -q -r -X unsigned.ipa Payload
 unzip -tq unsigned.ipa
+python3 "$validator" unsigned.ipa
 mv unsigned.ipa "$out"

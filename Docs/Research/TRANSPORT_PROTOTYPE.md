@@ -1,17 +1,6 @@
-# Arca Transport Lab · P02 测试卡
+# Arca Transport Lab · iPhone 测试卡
 
-本地源码快照。iOS 构建待验证，无 IPA。无需更换、卸载自签工具或现有代理。不要发送账户、地址、配置、设备标识或截图。
-
-## 在 Mac 上安装
-
-1. 解压完整源码 ZIP，保留 Modules 和 Research 的相对位置。安装并首次打开 Xcode，按提示安装 iOS 平台。双击 Research → TransportPrototype → TransportLab.xcodeproj。顶部选择 TransportLab。工程沿用 Xcode 的平台设置，不确定产品最低版本。
-2. 可先选择模拟器，点击三角形 Run 检查界面。命令行可选运行 Research/TransportPrototype/verify-mac.sh 做无签名模拟器构建。模拟器不能证明手机路径可用。
-3. 用数据线连接自己的 iPhone，在手机确认信任。在 Xcode 设置的 Accounts 或 Apple Accounts 中自行登录。点击左侧蓝色工程图标，选择 TARGETS 下的 TransportLab → Signing & Capabilities，开启自动签名，Team 选自己的 Personal Team。若标识冲突，仅在本地副本将 Bundle Identifier 改成不含姓名的随机唯一值。
-4. 顶部设备选 iPhone，点 Run。若系统要求，在手机设置 → 隐私与安全性 → 开发者模式中按提示启用并重启。仅信任自己的开发者签名。若构建失败，停止，记录脱敏错误类别。不要提交签名设置或完整构建日志。
-
-## 备选构建
-
-在 Mac 的项目根目录执行 bash Research/TransportPrototype/package-mac.sh，可尝试构建未签名 TransportLab.ipa。它不能直接安装，需用自己的现有签名工具签署。优先用上面的 Xcode Run。手动工作流仅在获准推送并进入默认分支后才可从 Actions → Transport Lab unsigned iOS → Run workflow 运行。成功后在 Artifacts 下载 TransportLab-unsigned，解压取得 IPA。当前没有已验证的 IPA。
+在 iPhone 浏览器登录 GitHub，从成功的 Transport Lab unsigned iOS 构建页面下载 Arca-TransportLab-P02-unsigned。用「文件」解压 ZIP，取出 Arca-TransportLab-P02.ipa。此文件未签名，需导入已有自签工具自行签名安装。无需 Mac，不要上传签名材料。
 
 ## 手机上操作
 

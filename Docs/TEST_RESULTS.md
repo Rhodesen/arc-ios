@@ -48,3 +48,6 @@ LOOP-T09 | 个人团队签名运行，缺 Apple 环境 | BLOCKED
 LOOP-T10 | 原 9 项与新增 2 项全部通过 | UNIT_TEST_PASSED
 
 actionlint 1.7.12、bash 语法、工程 plist 与 Swift 前端语法检查通过。没有 iOS 类型检查、链接或运行证据。
+
+P02 云构建准备：Linux 复跑 11 项 XCTest，工作流通过 actionlint，打包脚本通过 bash 语法检查。实际 Apple 构建与手机验证分别记录。
+首次回归出现测试服务关闭时序竞态，最后一次预期拒绝实际中断。改为接收最后一个测试连接后立即关闭监听。连续三轮各 11 项通过。
