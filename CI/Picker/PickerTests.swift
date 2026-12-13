@@ -12,7 +12,7 @@ final class PickerTests: XCTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
-        for name in ["Example.txt","Sample.plist"] {
+        for name in ["Sample.plist","Example.txt","Sample.plist"] {
             let button = app.buttons["Import"]
             guard button.waitForExistence(timeout:12), button.isHittable else { return XCTFail("Missing import") }
             button.tap()
@@ -28,7 +28,12 @@ final class PickerTests: XCTestCase {
                 return XCTFail("Fixture not selectable")
             }
             print("PickerLab selecting",item.label,item.frame)
-            item.tap()
+            // Wait until the grid has stopped moving and hit the icon, not the label.
+            let initial = item.frame
+            sleep(2)
+            XCTAssertEqual(initial, item.frame)
+            print("PickerLab tap", Date().timeIntervalSince1970)
+            item.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.30)).tap()
             let result = app.staticTexts["didPickDocumentsAt · " + name + " · 16 bytes · match"]
             let ok = result.waitForExistence(timeout:15) && result.isHittable && !item.exists
             print("PickerLab verified",name,ok)
