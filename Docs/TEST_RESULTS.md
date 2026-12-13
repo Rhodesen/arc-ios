@@ -61,3 +61,5 @@ P02-C 首次用户真机反馈：原型可启动，重复 L2 interrupted（4–8
 D1 aab2551：[macOS 运行](https://github.com/Rhodesen/arc-ios/actions/runs/49093607611) 12 项 XCTest 通过，模拟 EOF 与 RST 可区分。arm64 未签名 IPA 构建号 2，下载复核 67370 字节，SHA-256 44050d0604c2fd3b9ae1874880033f3035a217b5301fe3be9a64f274f7c6b912。手机根因未定。
 
 D1 用户反馈：相同代理下 SideStore 正常，Arca 四次 7–9 ms 均在本地写入完成后 header=0/4 EOF。只确认 L2，无响应可解析，无法定位是代理还是设备关闭。未见提前 shutdown，close 在 exchange 退出时执行。D2 仅增加发送前 150 ms 观察窗口区分提前关闭与写入后空响应，拒绝主动发来的内容，未改请求和 L3 判定。该时长计入总耗时。
+
+D2 7d466ce：[Actions](https://github.com/Rhodesen/arc-ios/actions/runs/49094310408) macOS 及 Linux 各 12 项通过。合成 TCP 服务提前关闭、先发数据、读完请求再关、半帧、重置、显式配对错误与匹配应答已区分。下载复核 arm64 未签名 IPA 68326 字节，构建号 3。L3 真机未通过。

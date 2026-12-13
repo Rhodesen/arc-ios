@@ -1,5 +1,3 @@
 # P02-C · TESTING
 
-初版手机实测 L2 interrupted。D1（构建号 2）已通过 Linux、macOS 主机测试与 iPhone 目标构建。[下载未签名 IPA 压缩包](https://github.com/Rhodesen/arc-ios/actions/runs/49093607611/artifacts/16666948724)，有效至 2026-12-20 09:38 UTC。
-
-等待同一已授权路径三轮 D1 脱敏诊断，先判定发送、长度、正文、解析或取消阶段。L3 尚未真机验证，不进入 P03。
+D1 四次 L2 首字节前 EOF，同代理 SideStore 正常，实际协议模式未知。[D2 构建号 3](https://github.com/Rhodesen/arc-ios/actions/runs/49094310408/artifacts/16667139110) 等待同路径复测。关注 beforeSend 与 header，并只核对 SideStore 的 Active Protocol 名称。若两者协议不同，先与用户确认远程配对验证边界，不进入 P03。
