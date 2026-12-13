@@ -29,3 +29,37 @@ final class RecordTests: XCTestCase {
         }
     }
 }
+
+extension RecordTests {
+    func testLocalBytesAndMissingFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try ImportFile.read(url))
+        let data = try encode(remote)
+        try data.write(to: url)
+        defer { do { try FileManager.default.removeItem(at:url) } catch { XCTFail("cleanup") } }
+        XCTAssertEqual(try ImportFile.read(url), data)
+        try Data(repeating: 0, count: RecordKind.limit+1).write(to:url)
+        XCTAssertThrowsError(try ImportFile.read(url))
+        try Data().write(to:url)
+        XCTAssertThrowsError(try ImportFile.read(url))
+    }
+    func testCloudPolicy() throws {
+        XCTAssertThrowsError(try ImportFile.checkCloud(ubiquitous:true, downloaded:false))
+        XCTAssertNoThrow(try ImportFile.checkCloud(ubiquitous:true, downloaded:true))
+        XCTAssertNoThrow(try ImportFile.checkCloud(ubiquitous:false, downloaded:false))
+    }
+    func testProcessingAndStorage() throws {
+        var saved = 0
+        func run(_ data:Data) throws {
+            try ImportFile.process(data, report:{ _ in }, save:{ _ in saved += 1 })
+        }
+        XCTAssertThrowsError(try run(Data("invalid".utf8)))
+        XCTAssertThrowsError(try run(encode(["fixture":true])))
+        XCTAssertEqual(saved,0)
+        let input = try encode(remote)
+        XCTAssertThrowsError(try ImportFile.process(input, report:{ _ in }, save:{ _ in throw ImportFailure.storage }))
+        try run(input)
+        try run(input)
+        XCTAssertEqual(saved,2)
+    }
+}

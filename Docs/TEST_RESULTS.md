@@ -82,3 +82,5 @@ PAIR-02f 模拟器，临时工程，合成 plist 无配对字段。
 - [第一轮](https://github.com/Rhodesen/arc-ios/actions/runs/49147296375) 先测 D7 及原地打开均停留，之后最小页两次 plist 回调成功，xml 停留。
 - [第二轮](https://github.com/Rhodesen/arc-ios/actions/runs/49149007907) 最小页先测停留。D7、默认选择设置、再次 D7 都显示「已读取 plist，未识别配对格式」，末次最小页也返回。日志 returned 布尔值只检查最小页按钮，Arca 读取依据状态文字。第二轮点击前另等 2 秒。每种模式重新启动应用。
 - 两轮均有 NSFileProviderErrorDomain -1005（NoSuchItem），仅统计总数，无法归因具体文件。均有失败，未证实真机同因。不能据此认定重启一定有效。
+
+D8 Linux Swift 17 项通过。含本地文件、空文件、缺失、超限、合成格式、非法输入、模拟写入失败、重复导入和云端下载状态策略。真实 iCloud 未测。

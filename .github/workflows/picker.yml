@@ -39,7 +39,7 @@ jobs:
                   folder = metadata.parent / 'File Provider Storage'
                   folder.mkdir(exist_ok=True)
                   (folder / 'ArcaFixture.plist').write_bytes(plistlib.dumps({'fixture': True}))
-                  (folder / 'BetaFixture.xml').write_bytes(plistlib.dumps({'fixture': True}))
+                  (folder / 'BetaFixture.plist').write_bytes(plistlib.dumps({'identifier':'synthetic', 'private_key':bytes(32), 'public_key':bytes(32)}))
                   print('Fixture ready')
                   break
           else:
