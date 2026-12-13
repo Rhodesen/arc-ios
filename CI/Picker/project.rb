@@ -15,10 +15,11 @@ test.build_configurations.each do |config|
 end
 source = project.new_target(:application,'FixtureSource',:ios,'16.0')
 source.add_file_references([project.main_group.new_file('FixtureExport.swift')])
+Xcodeproj::Plist.write_to_path({'UIFileSharingEnabled'=>true,'LSSupportsOpeningDocumentsInPlace'=>true}, 'FixtureInfo.plist')
 source.build_configurations.each do |config|
   config.build_settings.merge!('PRODUCT_NAME'=>'FixtureSource','PRODUCT_BUNDLE_IDENTIFIER'=>'org.example.FixtureSource',
     'GENERATE_INFOPLIST_FILE'=>'YES','INFOPLIST_KEY_UILaunchScreen_Generation'=>'YES','SWIFT_VERSION'=>'5.0',
-    'INFOPLIST_KEY_UIFileSharingEnabled'=>'YES','INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace'=>'YES')
+    'INFOPLIST_FILE'=>'FixtureInfo.plist')
 end
 project.save
 scheme = Xcodeproj::XCScheme.new
