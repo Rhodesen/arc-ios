@@ -65,3 +65,5 @@ D1 用户反馈：相同代理下 SideStore 正常，Arca 四次 7–9 ms 均在
 D2 7d466ce：[Actions](https://github.com/Rhodesen/arc-ios/actions/runs/49094310408) macOS 及 Linux 各 12 项通过。合成 TCP 服务提前关闭、先发数据、读完请求再关、半帧、重置、显式配对错误与匹配应答已区分。下载复核 arm64 未签名 IPA 68326 字节，构建号 3。L3 真机未通过。
 
 D2 用户真机 4/4 发送前 EOF，未达 L3。D3 Linux Swift 6.1.2，Tests/local.py 执行 14 项 XCTest，0 失败，含两项合成结构测试。钥匙串、真实文件及设备认证 UNVERIFIED。
+
+D3 dc756dd [Actions](https://github.com/Rhodesen/arc-ios/actions/runs/49123164338) Xcode 16.4，14 项通过。下载复检未签名 arm64 iPhone IPA 81434 字节，SHA-256 0344649f4cae6e7e6329eedcd9c510fab506cb35a5c3ae08944663d4ba30e6a6。
