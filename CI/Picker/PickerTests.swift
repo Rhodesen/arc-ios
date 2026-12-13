@@ -36,9 +36,13 @@ final class PickerTests: XCTestCase {
             XCTAssertEqual(initial, item.frame)
             print("PickerLab tap", Date().timeIntervalSince1970)
             item.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.30)).tap()
-            let result = app.staticTexts["didPickDocumentsAt · " + name + " · 16 bytes · match"]
+            var expected = "didPickDocumentsAt · " + name + " · " + String(Samples.data(name).count) + " bytes · match"
+            #if PARSE
+            expected += name == "Example.txt" ? " · 无法解析 XML 或二进制 plist" : " · RPPairing"
+            #endif
+            let result = app.staticTexts[expected]
             let ok = result.waitForExistence(timeout:15) && result.isHittable && !item.exists
-            print("PickerLab verified",name,ok)
+            print("PickerLab verified",expected,ok)
             if !ok {
                 print("PickerLab visible", app.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
                 print("PickerLab actions", app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })

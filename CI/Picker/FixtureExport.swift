@@ -14,10 +14,10 @@ final class FixtureSource: UIResponder, UIApplicationDelegate {
         screen.view.addSubview(status)
         do {
             let docs = try FileManager.default.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-            for (name,value) in [("Example.txt","ControlSampleABC"),("Sample.plist","ArcaSampleBytes!")] {
+            for name in ["Example.txt","Sample.plist"] {
                 let url = docs.appendingPathComponent(name)
                 if ProcessInfo.processInfo.arguments.contains(name) {
-                    try Data(value.utf8).write(to:url, options:.atomic)
+                    try Samples.data(name).write(to:url, options:.atomic)
                 } else if FileManager.default.fileExists(atPath:url.path) {
                     try FileManager.default.removeItem(at:url)
                 }

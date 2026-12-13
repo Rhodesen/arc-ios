@@ -21,6 +21,16 @@ source.build_configurations.each do |config|
     'GENERATE_INFOPLIST_FILE'=>'YES','INFOPLIST_KEY_UILaunchScreen_Generation'=>'YES','SWIFT_VERSION'=>'5.0',
     'INFOPLIST_FILE'=>'FixtureInfo.plist')
 end
+stage = ENV.fetch('STAGE','parse')
+[app, test, source].each do |target|
+  target.add_file_references([project.main_group.new_file('Samples.swift')])
+  target.build_configurations.each do |config|
+    config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'PARSE' unless stage == 'baseline'
+  end
+end
+unless stage == 'baseline'
+  app.add_file_references([project.main_group.new_file('../../Modules/TransportKit/RecordKind.swift')])
+end
 project.save
 scheme = Xcodeproj::XCScheme.new
 scheme.add_build_target(app)

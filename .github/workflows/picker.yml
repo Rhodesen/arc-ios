@@ -1,5 +1,13 @@
 name: Simulator plist selection
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        default: parse
+        options: [baseline, parse]
+env:
+  STAGE: ${{ inputs.stage }}
 permissions:
   contents: read
 jobs:
@@ -26,7 +34,7 @@ jobs:
           print(next(d["udid"] for k in reversed(sorted(runtimes)) if "iOS-" in k for d in runtimes[k] if d["name"].startswith("iPhone")))')
           xcrun simctl list devices available | grep "$device" | cut -d"(" -f1
           xcrun simctl bootstatus "$device" -b > /dev/null
-          xcrun simctl getenv "$device" SIMULATOR_RUNTIME_VERSION || true
+
           xcodebuild -quiet -project Picker.xcodeproj -scheme FixtureSource -sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/fixture" build
           bundle="$RUNNER_TEMP/fixture/Build/Products/Debug-iphonesimulator/FixtureSource.app"
           plutil -extract UIFileSharingEnabled raw "$bundle/Info.plist"

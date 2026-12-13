@@ -38,8 +38,15 @@ final class MinimalController: UIViewController, UIDocumentPickerDelegate {
         guard let url = urls.first else { label.text = "No URL"; return }
         do {
             let bytes = try Data(contentsOf:url)
-            let match = bytes == Data((url.lastPathComponent == "Example.txt" ? "ControlSampleABC" : "ArcaSampleBytes!").utf8) ? "match" : "mismatch"
+            let match = bytes == Samples.data(url.lastPathComponent) ? "match" : "mismatch"
             label.text = "didPickDocumentsAt · \(url.lastPathComponent) · \(bytes.count) bytes · \(match)"
+            #if PARSE
+            do {
+                let decoded = try ImportFile.decode(bytes)
+                guard let kind = RecordKind.recognize(decoded.fields) else { label.text = "Unknown record"; return }
+                label.text?.append(" · " + kind.rawValue)
+            } catch let error as ImportFailure { label.text?.append(" · " + error.rawValue) }
+            #endif
         } catch { label.text = "Read failed" }
     }
 }
