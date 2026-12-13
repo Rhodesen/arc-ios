@@ -32,3 +32,5 @@
 ## P02
 
 SwiftPM 无第三方包，使用系统 Foundation、XMLParser 与 Darwin/Glibc 套接字，Linux 测试夹具仅 Python 标准库。S7 所列 jkcoxson/minimuxer 为 AGPL-3.0，SideInstaller v2.5.0 已复核自定义许可，仅参考。S3 的 BoringTun 可作为后续审查对象，版本、许可链、维护、体积、FFI 与免费签名均未完成审查，禁止接入。
+
+D3 结构参考 [minimuxer](https://github.com/SideStore/minimuxer/tree/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb) Common/PairingFile.swift 与 [idevice_pair](https://github.com/jkcoxson/idevice_pair/tree/fc18e590b54c3a152b060cb54cf84d36627baf36) src/backend/pairing.rs。字段无法可靠标识生成工具和版本。idevice 0.1.68（MIT）仅隔离编译评估，未链接、未复用源码。传递依赖许可复核未完成。

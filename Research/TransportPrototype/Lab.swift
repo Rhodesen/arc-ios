@@ -1,3 +1,4 @@
+import Security
 import UIKit
 import Network
 
@@ -27,6 +28,7 @@ final class LabController: UIViewController {
     private var history = [String]()
     private let target = UITextField()
     private let port = UITextField()
+    private let pairing = UILabel()
     private let status = UILabel()
     private let failure = UILabel()
     private let log = UILabel()
@@ -56,7 +58,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D2"
+        title.text = "Arca Transport Lab · D3"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -85,6 +87,15 @@ final class LabController: UIViewController {
         }
         stack.addArrangedSubview(status)
         stack.addArrangedSubview(failure)
+        pairing.numberOfLines = 0
+        stack.addArrangedSubview(pairing)
+        refreshRecord()
+        button("本地导入配对文件", #selector(importRecord))
+        button("删除本地副本", #selector(deleteRecord))
+        let scope = UILabel()
+        scope.numberOfLines = 0
+        scope.text = "仅识别文件结构，版本与来源未知。下方连接测试不使用配对文件。卸载前请删除钥匙串副本。"
+        stack.addArrangedSubview(scope)
         button("Test connection", #selector(runTest))
         button("Cancel", #selector(cancel))
         button("Retry", #selector(runTest))
@@ -121,7 +132,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D2 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D3 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -232,5 +243,76 @@ private extension Outcome {
         case .portBusy: return "端口占用，请核对已有服务"
         case .matched: return "类型匹配"
         }
+    }
+}
+
+extension LabController: UIDocumentPickerDelegate {
+    private var recordQuery: [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"Arca.TransportLab.local",
+         kSecAttrAccount as String:"record",
+         kSecAttrSynchronizable as String:false]
+    }
+
+    private func refreshRecord() {
+        var query = recordQuery
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let result = SecItemCopyMatching(query as CFDictionary, &item)
+        if result == errSecItemNotFound {
+            pairing.text = "未导入 · 未认证"
+        } else if result == errSecSuccess, let bytes = item as? Data, let kind = RecordKind.inspect(bytes) {
+            pairing.text = "本机保存 · " + kind.rawValue + " · 未认证"
+        } else {
+            pairing.text = "本机记录不可读 · 未认证"
+        }
+    }
+
+    @objc private func importRecord() {
+        let alert = UIAlertController(title:"本机导入", message:"仅选择“我的 iPhone”中的文件。识别后将替换钥匙串内的旧副本，不删除原件。", preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"取消", style:.cancel))
+        alert.addAction(UIAlertAction(title:"选择文件", style:.default) { [weak self] _ in
+            let picker = UIDocumentPickerViewController(documentTypes:["public.data"], in:.open)
+            picker.delegate = self
+            self?.present(picker, animated:true)
+        })
+        present(alert, animated:true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first, url.isFileURL else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        pairing.text = "未导入新文件 · 请检查本机文件、大小与格式"
+        guard let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isUbiquitousItemKey,.fileSizeKey]),
+              info.isRegularFile == true, info.isUbiquitousItem != true,
+              let size = info.fileSize, size > 0, size <= RecordKind.limit,
+              let file = try? FileHandle(forReadingFrom:url) else { return }
+        defer { try? file.close() }
+        guard let bytes = try? file.read(upToCount:RecordKind.limit + 1),
+              bytes.count == size, RecordKind.inspect(bytes) != nil else { return }
+        let attributes: [String:Any] = [kSecValueData as String:bytes,
+            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        var result = SecItemUpdate(recordQuery as CFDictionary, attributes as CFDictionary)
+        if result == errSecItemNotFound {
+            result = SecItemAdd(recordQuery.merging(attributes){_,new in new} as CFDictionary,nil)
+        }
+        guard result == errSecSuccess else {
+            pairing.text = "钥匙串保存失败 · 未导入新文件"
+            return
+        }
+        refreshRecord()
+    }
+
+    @objc private func deleteRecord() {
+        let alert = UIAlertController(title:"删除钥匙串副本？", message:"原文件不受影响。", preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"取消",style:.cancel))
+        alert.addAction(UIAlertAction(title:"删除",style:.destructive) { [weak self] _ in
+            guard let self else { return }
+            let status = SecItemDelete(self.recordQuery as CFDictionary)
+            if status == errSecSuccess || status == errSecItemNotFound { self.refreshRecord() }
+            else { self.pairing.text = "删除失败，请解锁后重试" }
+        })
+        present(alert,animated:true)
     }
 }

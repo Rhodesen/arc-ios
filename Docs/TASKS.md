@@ -15,4 +15,5 @@ P01-04 | DONE | USER_ACCEPTED
 P01-05 | DONE | 已验证公开同步及历史身份脱敏
 P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
 P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
-P02-C | TESTING | 真机 L2 中断，D1 阶段诊断复测，仍需 L3 证据
+P02-C | TESTING | D2 发送前 EOF，等待真实协议响应
+P03-A | IN_PROGRESS | 与 P02-C 联合验收，文件识别与保存待真机，身份与只读服务未验证
