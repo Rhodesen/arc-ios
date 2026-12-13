@@ -3,6 +3,20 @@ import XCTest
 final class PickerTests: XCTestCase {
     @MainActor func testSelection() {
         let app = XCUIApplication()
+        app.launchArguments = ["seed"]
+        app.launch()
+        let save = app.buttons["Save"].firstMatch
+        if !save.waitForExistence(timeout:12) {
+            let local = app.staticTexts["On My iPhone"].firstMatch
+            if local.exists && local.isHittable { local.tap() }
+        }
+        print("PickerLab export",app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
+        guard save.waitForExistence(timeout:8) && save.isEnabled else { return XCTFail("Save unavailable") }
+        save.tap()
+        guard app.staticTexts["Export completed"].waitForExistence(timeout:15) else { return XCTFail("No export receipt") }
+        print("PickerLab export completed")
+        app.terminate()
+        app.launchArguments = []
         let cases = [("Cancel","已取消"), ("ArcaFixture","未识别配对结构"),
                      ("BetaFixture","保存并回读成功"), ("BetaFixture","保存并回读成功")]
         for (name, expected) in cases {
