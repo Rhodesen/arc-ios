@@ -1,0 +1,45 @@
+import UIKit
+import UniformTypeIdentifiers
+
+@main
+final class MinimalApp: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey:Any]?) -> Bool {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = ProcessInfo.processInfo.arguments.contains("seed") ? FixtureExport() : MinimalController()
+        self.window = window
+        window.makeKeyAndVisible()
+        return true
+    }
+}
+
+final class MinimalController: UIViewController, UIDocumentPickerDelegate {
+    private let label = UILabel()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let button = UIButton(type:.system)
+        button.frame = CGRect(x:20,y:120,width:200,height:60)
+        button.setTitle("Import",for:.normal)
+        button.addTarget(self,action:#selector(choose),for:.touchUpInside)
+        label.frame = CGRect(x:20,y:200,width:300,height:140)
+        label.numberOfLines = 0
+        view.addSubview(button)
+        view.addSubview(label)
+    }
+    @objc private func choose() {
+        label.text = "Waiting"
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:[UTType.item],asCopy:true)
+        picker.delegate = self
+        present(picker,animated:true)
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { label.text = "Cancelled" }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls:[URL]) {
+        guard let url = urls.first else { label.text = "No URL"; return }
+        do {
+            let bytes = try Data(contentsOf:url)
+            let match = bytes == Data("ArcaSampleBytes!".utf8) ? "match" : "mismatch"
+            label.text = "didPickDocumentsAt · \(url.lastPathComponent) · \(bytes.count) bytes · \(match)"
+        } catch { label.text = "Read failed" }
+    }
+}
