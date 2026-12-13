@@ -9,7 +9,8 @@ final class FixtureExport: UIViewController, UIDocumentPickerDelegate {
         status.frame = view.bounds
         view.addSubview(status)
         do {
-            let names = ["Example.txt","Sample.plist"].filter { $0 == ProcessInfo.processInfo.environment["SAMPLE_NAME"] }
+            guard let name = ProcessInfo.processInfo.environment["SAMPLE_NAME"], ["Example.txt","Sample.plist"].contains(name) else { status.text = "Unknown sample"; return }
+            let names: [String] = [name]
             let urls = try names.map { name -> URL in
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
                 try Data("ArcaSampleBytes!".utf8).write(to:url)
