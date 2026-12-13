@@ -48,6 +48,10 @@ jobs:
                   # Count only allowlisted events, never emit raw system log fields.
                   words = re.findall(r"\b(?:failed|fetch|copy|read|item|file|resolve|url|bookmark|select|import|open|domain|sandbox|error|denied|missing|not|found|provider|identifier|thumbnail|materialize|location|directory|metadata|no|such|content|download|disabled|access|selection|didselect|cancel|extension|stale|invalid|local|storage|NSFileProviderErrorDomain|NSFileProviderResolverErrorDomain|1005|1012)\b", line,re.I)
                   signatures[" ".join(words[:18])] += 1
+              if "Code=-1005" in line or "failed to resolve" in line.lower():
+                  summary = re.sub(r'(/[^ ]+|[0-9a-fA-F-]{8,}|[a-zA-Z0-9+/=]{35,}|[^ ]*@[^ ]*)','_',line)
+                  if sum(signatures.values()) < 25:
+                      print("PickerLab OS", summary[:500].strip())
               for error in re.findall(r'Domain=([a-zA-Z.]+) Code=(-?[0-9]+)',line):
                   counts[error]+=1
           for event,n in signatures.most_common(10): print('PickerLab signal',n,event)

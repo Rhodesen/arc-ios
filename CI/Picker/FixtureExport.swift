@@ -13,7 +13,7 @@ final class FixtureExport: UIViewController, UIDocumentPickerDelegate {
             let names: [String] = [name]
             let urls = try names.map { name -> URL in
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-                try Data("ArcaSampleBytes!".utf8).write(to:url)
+                try Data((name == "Example.txt" ? "ControlSampleABC" : "ArcaSampleBytes!").utf8).write(to:url)
                 return url
             }
             let picker = UIDocumentPickerViewController(forExporting:urls,asCopy:true)
