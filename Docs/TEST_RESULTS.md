@@ -77,3 +77,8 @@ D6 Linux 14 项回归通过。未覆盖系统选择器。
 PAIR-02d [实测](https://github.com/Rhodesen/arc-ios/actions/runs/49144703112) Xcode 16.4 模拟器，D6 未修改。217 字节合成 plist 可点击，点击后 6 秒未出现预期格式提示，仍显示等待系统返回和原文件列表。失败位置在可观察的读取结果之前。未证明真机同因。
 
 D7 Linux 14 项回归通过，临时目录边界另测普通文件、符号链接、目录及外部路径。未验证 iOS 选择交互。
+
+PAIR-02f 模拟器，临时工程，合成 plist 无配对字段。
+- [第一轮](https://github.com/Rhodesen/arc-ios/actions/runs/49147296375) 先测 D7 及原地打开均停留，之后最小页两次 plist 回调成功，xml 停留。
+- [第二轮](https://github.com/Rhodesen/arc-ios/actions/runs/49149007907) 最小页先测停留。D7、默认选择设置、再次 D7 都显示「已读取 plist，未识别配对格式」，末次最小页也返回。日志 returned 布尔值只检查最小页按钮，Arca 读取依据状态文字。第二轮点击前另等 2 秒。每种模式重新启动应用。
+- 两轮均有 NSFileProviderErrorDomain -1005（NoSuchItem），仅统计总数，无法归因具体文件。均有失败，未证实真机同因。不能据此认定重启一定有效。
