@@ -73,3 +73,5 @@ D4 Swift 语法检查和 Linux 14 项回归通过，未覆盖 iOS 弹窗交互�
 D5 Linux 14 项回归通过，选择器交互未验证。
 
 D6 Linux 14 项回归通过。未覆盖系统选择器。
+
+PAIR-02d [实测](https://github.com/Rhodesen/arc-ios/actions/runs/49144703112) Xcode 16.4 模拟器，D6 未修改。217 字节合成 plist 可点击，点击后 6 秒未出现预期格式提示，仍显示等待系统返回和原文件列表。失败位置在可观察的读取结果之前。未证明真机同因。
