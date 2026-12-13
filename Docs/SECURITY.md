@@ -20,3 +20,5 @@ Git 历史、源码、夹具、文档、截图、日志、报告、Issues、Acti
 秘密仅放本地安全存储（如 Keychain），不靠忽略规则保密。提交身份优先仓库级 GitHub noreply，不改全局。提交和推送前核对远程、作者和提交者、暂存文件、完整增量、历史风险、秘密模式及二进制清单。发现泄露立即停止推送，仅报范围和类别，等待处置授权。不得强推或擅改历史。
 
 D3 仅通过系统文件选择器读取本机记录，限制 128 KiB，拒绝已识别的 iCloud 项目。文件提供方可能自行同步，务必选“我的 iPhone”。钥匙串仅本机解锁时可读，关闭同步。卸载前删除副本。文件、路径和字段不进入连接、日志或 CI。
+
+D7 按 [Apple 文档](https://developer.apple.com/documentation/uikit/uidocumentpickerviewcontroller/init(foropeningcontenttypes:ascopy:)) 请求导入临时副本，仅清理应用临时目录内普通文件。选取前请使用“我的 iPhone”。系统复制发生在应用检查大小之前，异常退出可能残留临时文件。

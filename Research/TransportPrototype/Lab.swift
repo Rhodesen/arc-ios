@@ -59,7 +59,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D6"
+        title.text = "Arca Transport Lab · D7"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -137,7 +137,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D6 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D7 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -281,12 +281,11 @@ extension LabController: UIDocumentPickerDelegate {
         }
         let picker: UIDocumentPickerViewController
         if #available(iOS 14, *) {
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList, .xml])
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList, .xml], asCopy: true)
         } else {
-            picker = UIDocumentPickerViewController(documentTypes: ["com.apple.property-list", "public.xml"], in: .open)
+            picker = UIDocumentPickerViewController(documentTypes: ["com.apple.property-list", "public.xml"], in: .import)
         }
         picker.delegate = self
-        picker.shouldShowFileExtensions = true
         picker.allowsMultipleSelection = false
         pairing.text = "等待系统返回所选文件"
         present(picker, animated: true)
@@ -300,13 +299,32 @@ extension LabController: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         pairing.text = "已收到选择，正在读取"
         controller.dismiss(animated: true)
-        guard let url = urls.first, url.isFileURL,
-              ["plist", "xml"].contains(url.pathExtension.lowercased()) else {
-            pairing.text = "已收到选择，请使用本机 .plist 或 .xml 文件"
+        guard let url = urls.first, url.isFileURL else {
+            pairing.text = "未收到本地文件"
             return
         }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Only remove an imported, regular file inside this process's temporary directory.
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        guard parent == temp || parent.path.hasPrefix(temp.path + "/"),
+              let metadata = try? fm.attributesOfItem(atPath: url.path),
+              metadata[.type] as? FileAttributeType == .typeRegular else {
+            pairing.text = "未收到系统临时副本，原文件未改动"
+            return
+        }
+        defer {
+            do { try fm.removeItem(at: url) }
+            catch {
+                if fm.fileExists(atPath: url.path) {
+                    pairing.text = "临时副本清理失败，请退出应用"
+                }
+            }
+        }
+        guard ["plist", "xml"].contains(url.pathExtension.lowercased()) else {
+            pairing.text = "请选择本机 .plist 或 .xml 文件"
+            return
+        }
         guard let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isUbiquitousItemKey]),
               info.isRegularFile == true, info.isUbiquitousItem != true else {
             pairing.text = "无法访问，请先存到“我的 iPhone”"
