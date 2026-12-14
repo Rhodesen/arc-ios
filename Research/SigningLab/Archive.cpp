@@ -10,7 +10,7 @@ namespace fs=std::filesystem;
 static bool safe(const string &s){
     if(s.empty()||s.size()>700||s[0]=='/'||s.find("//")!=string::npos||count(s.begin(),s.end(),'/')>32)return false;
     for(unsigned char c:s)if(c<32||c==127||c=='\\'||c==':'||c=='%')return false;
-    for(auto &part:fs::path(s))if(part==".."||part=="."||part.string().size()>240)return false;
+    for(const auto &part:fs::path(s))if(part==".."||part=="."||part.string().size()>240)return false;
     return true;
 }
 int p5_unpack(const char* input,const char* root) try {
@@ -52,7 +52,7 @@ int p5_pack(const char* root,const char* output,const char*) try {
     auto close=[](void* z){zipClose(z,nullptr);};
     unique_ptr<void,decltype(close)> file(zipOpen64(output,APPEND_STATUS_CREATE),close);
     if(!file)return 0;
-    for(auto &entry:fs::recursive_directory_iterator(fs::path(root)/"Payload")){
+    for(const auto &entry:fs::recursive_directory_iterator(fs::path(root)/"Payload")){
         if(entry.is_symlink())return 0;
         if(entry.is_directory())continue;
         if(!entry.is_regular_file())return 0;

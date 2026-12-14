@@ -42,6 +42,7 @@ final class SigningPanel:UIViewController, UIDocumentPickerDelegate {
     let label=UILabel(), buttons=UIStackView()
     var work:URL?
     var working=false
+    weak var exportPicker:UIDocumentPickerViewController?
     let queue=DispatchQueue(label:"arca.sign.local")
     let sample=Bundle.main.url(forResource:"Probe",withExtension:"fixture")
     override func viewDidLoad(){
@@ -98,7 +99,7 @@ final class SigningPanel:UIViewController, UIDocumentPickerDelegate {
     }
     func documentPickerWasCancelled(_ controller:UIDocumentPickerViewController){label.text="已取消";reset()}
     func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]){
-        if controller.documentPickerMode == .exportToService || controller.documentPickerMode == .moveToService {
+        if controller === exportPicker {
             label.text="已导出。未执行安装。"
             reset()
         }else if let url=urls.first {prepare(url)}
@@ -176,6 +177,7 @@ final class SigningPanel:UIViewController, UIDocumentPickerDelegate {
                         self.label.text="签名和输出校验通过。未安装、未验证运行。"
                         self.add("保存签名 IPA"){[weak self] in
                             let picker=UIDocumentPickerViewController(forExporting:[output],asCopy:true)
+                            self?.exportPicker=picker
                             picker.delegate=self
                             self?.present(picker,animated:true)
                         }
