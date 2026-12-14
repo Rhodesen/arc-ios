@@ -1,0 +1,31 @@
+name: P05 signing lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: macos-15
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build unsigned iPhone lab and owned signing fixture
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          git init --quiet "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
+          bash Research/SigningLab/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Arca-P05
+          retention-days: 14
+          if-no-files-found: error
+          path: Arca-P05.ipa
