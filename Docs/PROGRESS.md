@@ -40,3 +40,5 @@ D13 应用 27c80f3 已构建复检。模拟器独立恢复检查 3/3，文件选
 D13 正式验收，d13-device-verified → 27c80f3。用户确认 Surge、LocalDevVPN、切换、重启恢复、配对与只读查询均通过，详见 TEST_RESULTS。冻结 TransportKit 及 TransportPrototype 含配对、隧道、RSD。批准 P04，先验证 P04-A，仅允许本地计算与必要 Apple 服务。
 
 P04-A 扩展选型见 [调用链矩阵](Research/AUTH_OPTIONS.md)。SideInstaller 上游报告开发者令牌拒绝，未找到满足所有门禁的替代方案。维持实验隔离，未进入 P04-B。
+
+9ebcc29 · D00–D02 已独立启动。D01 模拟 Library 与可选 Apple 静态资源校验包已构建，见 TEST_RESULTS。P04-A 真实认证仍 BLOCKED，见 SECURITY 的实验和分发边界。未接入 isideload，无账户输入。D13 保持冻结。

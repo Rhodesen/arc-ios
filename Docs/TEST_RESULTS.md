@@ -159,3 +159,7 @@ Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/�
 [Actions 49341219705](https://github.com/Rhodesen/arc-ios/actions/runs/49341219705) · 506ee33 · Xcode 16.4 / SDK 18.5。未签名 iPhone arm64 与模拟器构建通过。模拟器首次下载官方包、两库摘要校验、客户端构造、终止后禁用下载复用、同长度损坏副本拒绝均通过。未执行库、未测 Apple 初始化、生成、登录或团队查询。APK v2 签名由独立 Linux 检查验证，应用使用固定摘要。无 IPA 发布。
 
 P04-A 扩展选型仅源码与公开资料复核，见 [证据](Research/AUTH_OPTIONS.md)。未构建、未登录、未执行真机操作，不新增兼容性通过项。
+
+### D01 / P04-A3 · 9ebcc29
+
+[Actions 49350211513](https://github.com/Rhodesen/arc-ios/actions/runs/49350211513) Xcode 16.4，未签名 arm64 与模拟器构建通过。Linux 与 macOS 各 24 项合成分类断言通过。模拟器调用控件动作验证单项、批量、菜单配置存在及详情导航，非物理触控或长按。截图确认三个原生应用独立 Refresh、Refresh all、无三点。下载 ZIP 与 GitHub SHA-256 一致。复检 Info.plist、MIT 许可及目录，无描述文件、运行库、认证引擎。此次未触发下载按钮，免费签名安装、iOS 27.0.1、长按手势及设备校验待验。没有真实认证或 HTTP 401、-80046 实测。
