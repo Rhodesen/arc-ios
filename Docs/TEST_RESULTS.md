@@ -157,3 +157,5 @@ Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/�
 ### P04-A2
 
 [Actions 49341219705](https://github.com/Rhodesen/arc-ios/actions/runs/49341219705) · 506ee33 · Xcode 16.4 / SDK 18.5。未签名 iPhone arm64 与模拟器构建通过。模拟器首次下载官方包、两库摘要校验、客户端构造、终止后禁用下载复用、同长度损坏副本拒绝均通过。未执行库、未测 Apple 初始化、生成、登录或团队查询。APK v2 签名由独立 Linux 检查验证，应用使用固定摘要。无 IPA 发布。
+
+P04-A 扩展选型仅源码与公开资料复核，见 [证据](Research/AUTH_OPTIONS.md)。未构建、未登录、未执行真机操作，不新增兼容性通过项。

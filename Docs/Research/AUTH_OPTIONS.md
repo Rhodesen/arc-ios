@@ -1,0 +1,32 @@
+# P04-A · 扩展选型 2026-12-14
+
+**未选定生产实现。** 表内仅表示存在源码路径。所有项目在非越狱 iOS 27.0.1、无 JIT、免费签名、仅 Apple 网络下从新账户登录至团队授权及自动续签均为 UNVERIFIED。未调用认证服务。
+
+## LCSign 与 Zeus
+
+[LCSign 官网](https://www.sign.lc/) 标注 huamidev，页脚 v1.0-7。站点可访问，无法从页脚确定客户端最新构建或维护频率。[协议](https://www.sign.lc/agreement) 保留原创内容权利，第三方组件单独许可。[隐私政策](https://www.sign.lc/privacy) 声明不读取 Apple ID。产品页展示导入 P12 和描述文件、匹配、签名打包和安装。未定位可核验的官方客户端源码，不能断言签名内核、是否有其他登录入口或许可证兼容性。排除同名克隆、软件源及 LiveContainer。Zeus 未唯一定位到有源码的目标项目，全部能力未验证。
+
+## 调用链矩阵
+
+证／标／描分别指证书申请、App ID 注册和描述文件获取。三项实现不证明 Apple 已授权。横线表示该调用链未证明。
+
+项目与许可 | 登录与数据来源 | 开发者授权及证／标／描 | 签名与续签
+---|---|---|---
+SideStore AGPLv3 | [nightly cd26085](https://github.com/SideStore/SideStore/blob/cd260851ae99bf1fc946b123db24e89c8cd21dc6/SideStore/Core/Anisette/AnisetteProvider.swift#L13)、[LiveContainer 分支](https://github.com/LiveContainer/SideStore/blob/6c257acf15ef95a47759aaf4ff73819d5305d03a/SideStore/Core/Anisette/AnisetteProvider.swift#L13) 分流本地和远程。[本地入口](https://github.com/SideStore/SideStore/blob/cd260851ae99bf1fc946b123db24e89c8cd21dc6/SideStore/Core/Anisette/OnDeviceAnisetteManager.swift#L67) 使用 AnisetteKit | SideSign [认证](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/Authentication.swift) → [团队](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/Teams.swift) → [证](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/Certificates.swift)／[标](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/AppIDs.swift)／[描](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/Profiles.swift) | 有[刷新流程](https://github.com/SideStore/SideStore/blob/cd260851ae99bf1fc946b123db24e89c8cd21dc6/SideStore/Core/Operations/PipelineOperations/RefreshAppOperation.swift#L24)。定时后台成功未验证
+[Kazusign](https://github.com/kazu815/Kazusign/blob/ff785706929787a500941d42a65c19e234ae9afb/SideStore/Core/Anisette/AnisetteProvider.swift#L13) AGPLv3 | 本地失败自动回退远程，排除 | 不将远程成功算入本地 | —
+SideInstaller 定制许可 | [远端 V3](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/rust-core/src/apple_session.rs#L261) + Apple 登录 | [证书会话](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/rust-core/src/lib.rs#L418)，依赖 isideload，未逐项复验 | [Rust 桥接](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/rust-core/src/lib.rs#L1)，自动续签待证
+[isideload](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/builder.rs#L82) MIT | 可注入提供方，默认远端 V3。[iLoader](https://github.com/nab138/iloader/blob/06efcb151b84f7f6a6afd9d64f66a2b3b6274164/src-tauri/src/account.rs#L194) MIT 同样依赖远端 | [证](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev/certificates.rs#L150)／[标](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev/app_ids.rs#L60)／[描](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev/app_ids.rs#L154) | [签名](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/sideload/sign.rs#L95)，需宿主调度
+AltSign 独立许可未确认 | [登录与双重认证](https://github.com/rileytestut/AltSign/blob/790b9ccdaf2cec831689395c527e80f1f2838041/AltSign/Sources/ALTAppleAPI+Authentication.swift#L29) 需要外部数据 | 参见 [AltStore 对照](LOCAL_ANISETTE.md)，当前授权未证 | 不能单独解决登录
+[SayoSign](https://github.com/Asuka4scape-team/SayoSign/blob/69fb936b56992dc6d287c0fce56408de76374344/app/Sources/AppleID.swift#L106) GPLv3 | V3/V1 远端 | [证书与描述文件](https://github.com/Asuka4scape-team/SayoSign/blob/69fb936b56992dc6d287c0fce56408de76374344/app/Sources/AppleID.swift#L638)，刷新时仍取远端数据 | 无法独立满足要求
+[SelfRefreshKit](https://github.com/Cc-Cece/SelfRefreshKit/blob/1c1bbe05e4ba41bfff05520573b5682f06d3b4f3/Sources/SelfRefreshKit/Core/MuxerAndSignDriver.swift#L407) MIT | 调 SideSign，虽导入 AnisetteKit，实际传 remote | 未验证独立授权 | 有刷新代码，依赖许可另审
+[IPAForge](https://github.com/IPAForge/ipaforge/blob/1be2a48f6217b73550b03f212e22f1674b7e18c9/packages/apple/src/application/gsa-authenticate.ts#L91) AGPLv3 | 桌面登录 + [远端提供方](https://github.com/IPAForge/ipaforge/blob/1be2a48f6217b73550b03f212e22f1674b7e18c9/packages/apple/src/application/anisette/providers.ts#L59) | 未验证手机授权 | 排除桌面依赖
+[LiveContainer](https://github.com/LiveContainer/LiveContainer/blob/5c4900e1f20d802c043646f55c93c66dcd131db0/LiveContainerSwiftUI/Models/LCAppInfo.m#L387) AGPLv3 | — | 已有证书 | [SecuritySigner](https://github.com/LiveContainer/LiveContainer/blob/5c4900e1f20d802c043646f55c93c66dcd131db0/LiveContainerSwiftUI/Utilities/LCUtils.m#L111)，容器内签名
+[Feather](https://github.com/khcrysalis/Feather/blob/dcd33d8483120d6c59cf20add4993e9920c39226/Feather/Views/Settings/Certificates/CertificatesAddView.swift#L16) GPLv3、[zsign](https://github.com/zhlynn/zsign/blob/9299685bab7ef99827e06e5dfda93af747386590/src/zsign.cpp#L425) MIT | — | 已有材料 | [Feather 调 ZsignHandler](https://github.com/khcrysalis/Feather/blob/dcd33d8483120d6c59cf20add4993e9920c39226/Feather/Utilities/Handlers/SigningHandler.swift#L110)。离线重签不延长证书或描述文件寿命
+
+## 近期变化与建议
+
+- nightly 标签指向 10 月 26 日，不能代表 [12 月开发线](https://github.com/SideStore/SideStore/tree/613382511840fe3a8bcbb604eeb16edee492ce8e)。[PR 1809](https://github.com/SideStore/SideStore/pull/1809) 含远端回退，查询时未合并。[isideload PR 35](https://github.com/nab138/isideload/pull/35) 也未合并。
+- SideInstaller [1.6.1 记录](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/CHANGELOG.md#L488) 称 10 月 21 日后可能在双重认证后领取开发者令牌时遇到 -80046。[现行代码](https://github.com/FrizzleM/SideInstaller/blob/ea834582793324b6e8feb265667f41ca6c1e62d6/rust-core/src/apple_session.rs#L310-L315) 主动跳过判定为 Android ADI 的来源。这比桌面 iCloud 个案更相关，仍是上游报告，未证明普遍拒绝或解决了本地兼容。
+- 非 Android 的 [MacAnisette](https://github.com/SideStore/MacAnisette/blob/d9ed2c1557dca4f89ef89f872fab3f3c38726f9b/Sources/MacAnisette/MacAnisette.swift#L6) MIT 使用 AOSKit，[清单](https://github.com/SideStore/MacAnisette/blob/d9ed2c1557dca4f89ef89f872fab3f3c38726f9b/Package.swift#L16) 限 macOS。无合格原生 iOS 替代证据。
+- **建议** 保留[官方包实验与许可门禁](LOCAL_ANISETTE.md)，暂不绑定计算库。优先评估 isideload 的提供方边界与开发者服务层，前提是能彻底禁用远端默认值、仅允许 Apple、完成传递依赖审计和免费团队只读验证。Rust 桥接有维护成本。备选 SideSign 接口参考，减少跨语言适配，独立授权未核实。无合格提供方时停止。未来签名单独评估 zsign。
+- 静态包约 142 MB，缓存双库约 4.18 MB，TCI 耗时未实测。远端路线引入可用性和隐私风险，直接排除。仅签名工具不承担认证计算开销。不同工程无同条件包增量与真机性能数据，不做快慢排名。

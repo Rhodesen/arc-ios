@@ -38,3 +38,5 @@ D13 · 只更新界面状态及无效默认端口的自动发现。保留 D12 �
 D13 应用 27c80f3 已构建复检。模拟器独立恢复检查 3/3，文件选择器自动化未整组通过，见 TEST_RESULTS。真机 D13 界面与代理路径待验证，等待反馈和 P04 单独批准。
 
 D13 正式验收，d13-device-verified → 27c80f3。用户确认 Surge、LocalDevVPN、切换、重启恢复、配对与只读查询均通过，详见 TEST_RESULTS。冻结 TransportKit 及 TransportPrototype 含配对、隧道、RSD。批准 P04，先验证 P04-A，仅允许本地计算与必要 Apple 服务。
+
+P04-A 扩展选型见 [调用链矩阵](Research/AUTH_OPTIONS.md)。SideInstaller 上游报告开发者令牌拒绝，未找到满足所有门禁的替代方案。维持实验隔离，未进入 P04-B。
