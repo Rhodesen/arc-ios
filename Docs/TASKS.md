@@ -18,12 +18,12 @@ P02-B | DONE | DEVICE_VERIFIED / USER_ACCEPTED，D13 诊断应用
 P02-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED，Surge 与 LocalDevVPN、切换及重启
 P03-A | DONE | DEVICE_VERIFIED / USER_ACCEPTED，已有凭据自动复用、本机自配对、认证与只读服务
 P03-A-IMPORT | DONE | DEVICE_VERIFIED / USER_ACCEPTED，导入无闪退、重启状态正确；选择器自动化超时另记
-P04-Z1 | REVIEW | [Zeus 与 SideStore](Research/ZEUS.md) 分开核实产品说明、源码、真实授权，远端未获批准
+P04-Z1 | REVIEW | [Zeus 与 SideStore](Research/ZEUS.md) 分开核实产品说明、源码、真实授权，已批准仅 Mac 辅助服务
 P04-E1 | REVIEW | 隔离 isideload 认证子集，缺少提供方立即返回，TLS 与脱敏测试及 iPhone arm64 编译
 P04-A | BLOCKED | 仅暂停 Android 候选，独立引擎可继续。待核实库使用与分发许可、免费签名和 iOS 27.0.1 本地生成。认证方案未定型
-P04-B | TODO | 提供方解耦，真实登录、双重认证与会话恢复须有已获准提供方
-P04-C | TODO | B 通过后验证团队和开发者服务只读请求
-P04-D | TODO | 隐私、安全、重启、网络异常与真机验收
+P04-B | TESTING | Mac V3、账户登录、按需双重验证。待 Apple 接受
+P04-C | TESTING | 开发者令牌、免费团队及证书、App IDs、描述文件列表真机验证
+P04-D | TESTING | 请求隔离、Keychain 绑定、重启和失效实测。需用户验收
 
 ### 独立 UI 线（暂停，状态保留在暂停前节点）
 

@@ -178,3 +178,10 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
 - Linux 离线认证安全测试 11/11 通过，覆盖提供方缺失与失败、禁止跳转及代理、错误脱敏、令牌与传输错误区分等。本机不受信 TLS 证书在 HTTP 前被拒绝。
 - [首次交叉编译](https://github.com/Rhodesen/arc-ios/actions/runs/49378755284) 离线缺少宿主构建依赖 core_detect，改为按锁文件获取宿主与目标依赖。
 - [复测](https://github.com/Rhodesen/arc-ios/actions/runs/49398119211) BUILD_PASSED，仅 iPhone arm64 Rust 认证子集 rlib。未链接 App，无 IPA。Apple 授权、免费团队和证书流程 UNVERIFIED。
+
+## P04-B/C/D · Mac V3 测试包
+
+- Linux 锁定依赖离线测试 18/18，含未同意拒绝、取消释放、跨提供方恢复拒绝、请求字段及目标白名单、注册消息、401/503/-80046 脱敏、未知会员分类。本机不受信 TLS 证书在 HTTP 前被拒绝。检查构造的请求和合成消息，不代表真实登录全程抓包。
+- 公开 V3 client_info 单次无账户 GET 返回 200，平台字段声明 Mac。尚未验证运营者的实际运行环境、留存及服务容量。无真实凭据进入测试、CI 或仓库。D13 核心与验收标签无差异。
+- 真机待验收。首次同意后由本人登录并按需输入验证码，检查免费团队与首个团队三项只读权限，强制退出重开确认会话恢复。仅报告阶段与错误码，不发送账户、团队名、验证码或截图。真实授权均 UNVERIFIED。
+- [Actions 构建](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329) dd6733b，Xcode 16.4，iPhone arm64 BUILD_PASSED。[未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329/artifacts/16814275501) 2,528,110 字节，下载后复核 SHA-256 94fc71b84d55a5e5e30be160156d032a95feb2efbab62bbbc36ff244a34ba955 与 CI 相同。ZIP 校验通过，包内仅 Mach-O、Info.plist、Notices.txt。无签名载入命令、描述文件或额外授权。新增第 18 项仅测试取消和未同意分支，未改变包内逻辑。

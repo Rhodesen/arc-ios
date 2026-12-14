@@ -1,8 +1,8 @@
-# P04 · 认证方案待决策
+# P04 · Mac 辅助认证真机验证
 
-[Zeus 与 SideStore](Research/ZEUS.md) 已完成公开证据对照。默认只允许本地提供方，禁止远端回退。暂停 Android 实验和全部 UI，冻结 D13。未引入 Zeus 或 SideSign 依赖。
+[dd6733b 测试包](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329) 已构建并复核，离线 18 项通过。等待 iOS 27.0.1 本机测试。
 
-P04-E1 仅隔离验证认证与团队查询代码，不锁定引擎。可继续独立开发，不受旧本地实验许可阻塞。尚无获准可用的生成器，真实 Apple 登录、双重认证、开发者令牌、免费团队、会话恢复与证书描述文件均 UNVERIFIED。
+已批准第三方 Mac Anisette 辅助，未批准第三方代理账户认证。[独立登录包](../Research/AuthEngine/README.md) 覆盖首次同意、按需双重认证、令牌、团队查询、首个团队只读检查和 Keychain 恢复。只接受真实 Apple 授权作为通过依据。功能均待真机验证，未进入 P05。D13、正式 UI、Android 实验冻结。
 
 ## 历史进度
 

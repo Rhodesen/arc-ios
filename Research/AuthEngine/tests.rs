@@ -269,3 +269,37 @@ fn provider_wire_contract() {
     assert!(audit(r#"{"ptm":"fixture","tk":"fixture"}"#, true));
     assert!(!audit(r#"{"identifier":{"secret":1}}"#, true));
 }
+
+#[test]
+fn ffi_requires_consent_and_cancellation_releases_active_slot() {
+    use crate::bridge::{arca_cancel, arca_free, arca_run};
+    use std::ffi::{CStr, CString};
+    extern "C" fn cancel(_: i32) {
+        arca_cancel()
+    }
+    extern "C" fn ignore(_: i32) {}
+    let input = CString::new(
+        serde_json::json!({
+            "consent": false, "origin":"https://example.org", "email":"synthetic",
+            "password":"fixture", "restore":false
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (callback, expected) in [
+        (
+            cancel as extern "C" fn(i32),
+            serde_json::json!({"cancelled":true}),
+        ),
+        (ignore, serde_json::json!({"failed":0,"code":0})),
+    ] {
+        unsafe {
+            let ptr = arca_run(input.as_ptr(), callback);
+            assert!(!ptr.is_null());
+            let value: serde_json::Value =
+                serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap();
+            arca_free(ptr);
+            assert_eq!(value, expected);
+        }
+    }
+}
