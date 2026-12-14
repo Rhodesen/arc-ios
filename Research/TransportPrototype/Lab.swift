@@ -27,6 +27,23 @@ final class LabScene: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+// Ephemeral presentation only. A completed read closes its transport.
+struct LabState {
+    var record = "正在读取配对状态"
+    var stage: Int32 = 0
+    private var finished = false
+    var text: String {
+        let auth = (4...10).contains(stage) ? "本次已认证" : "未认证"
+        let link = stage < 2 ? "未连接" : (finished ? "连接已结束" : "已连接")
+        return record + "\n" + auth + " · " + link
+    }
+    mutating func reset() { stage = 0; finished = false }
+    mutating func finish() { finished = true }
+    func shouldDiscover(_ result: Int32, manual: Bool, retried: Bool) -> Bool {
+        !manual && !retried && (1...2).contains(stage) && [1,2,9].contains(result)
+    }
+}
+
 final class LabController: UIViewController {
     private let monitor = NWPathMonitor()
     private var paths = PathChanges<NWPath>()
@@ -37,6 +54,10 @@ final class LabController: UIViewController {
     private let target = UITextField()
     private let port = UITextField()
     private let pairing = UILabel()
+    private var display = LabState() {
+        didSet { pairing.text = display.text }
+    }
+    private var manualPort = false
     private let traceLabel = UILabel()
     private let selectedName = UILabel()
     private weak var activePicker: UIDocumentPickerViewController?
@@ -73,7 +94,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D12"
+        title.text = "Arca Transport Lab · D13"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -102,9 +123,9 @@ final class LabController: UIViewController {
         }
         stack.addArrangedSubview(status)
         stack.addArrangedSubview(failure)
+        pairing.accessibilityIdentifier = "PairingState"
         pairing.numberOfLines = 0
         stack.addArrangedSubview(pairing)
-        refreshRecord()
         let hint = UILabel()
         hint.numberOfLines = 0
         hint.text = "可在这里选取，或在“文件”中长按配对文件，选择“打开方式” → Arca Transport Lab。导入成功会替换本机副本。"
@@ -117,7 +138,7 @@ final class LabController: UIViewController {
         traceLabel.numberOfLines = 0
         traceLabel.accessibilityIdentifier = "ImportTrace"
         traceLabel.font = .preferredFont(forTextStyle: .footnote)
-        traceLabel.text = "导入记录 · 等待操作"
+        refreshRecord()
         stack.addArrangedSubview(traceLabel)
         confirmBox.distribution = .fillEqually
         for (title, action) in [("确认导入", #selector(acceptDocument)), ("取消导入", #selector(cancelDocument))] {
@@ -152,6 +173,7 @@ final class LabController: UIViewController {
         cover.isHidden = true
         view.addSubview(cover)
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(unlocked), name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
         center.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -175,21 +197,30 @@ final class LabController: UIViewController {
     private var attempt: RPAttempt?
     private var discovery: RPDiscovery?
 
-    @objc private func discover() {
+    @objc private func discover() { lookupPort() }
+
+    private func lookupPort(retry: RPMode? = nil) {
         guard !busy, discovery == nil else { return }
         view.endEditing(true)
-        status.text = "仅查找本机 Remote Pairing 端口…"
+        let previous = status.text
+        status.text = "正在查找本机 RP 端口…"
         let lookup = RPDiscovery()
         discovery = lookup
         lookup.find { [weak self, weak lookup] value in
             guard let self, let lookup, self.discovery === lookup else { return }
             self.discovery = nil
-            guard let value else {
-                self.status.text = "未解析到唯一本机端口，保留当前输入。可填入已知 RP 端口。"
+            guard let value, String(value) != self.port.text else {
+                self.status.text = retry == nil ? "未发现其他本机端口，保留当前输入" : previous
                 return
             }
             self.port.text = String(value)
-            self.status.text = "已填入本机候选端口，确认设备地址后再测试"
+            self.manualPort = false
+            if let retry {
+                self.runRP(retry, retried:true)
+            } else {
+                self.display.reset()
+                self.status.text = "已填入本机候选端口，确认设备地址后再测试"
+            }
         }
     }
 
@@ -208,7 +239,7 @@ final class LabController: UIViewController {
         present(alert,animated:true)
     }
 
-    private func runRP(_ mode: RPMode) {
+    private func runRP(_ mode: RPMode, retried: Bool = false) {
         guard !busy, cover.isHidden, !processingFile, pendingDocument == nil else { return }
         discovery?.stop()
         discovery = nil
@@ -218,6 +249,7 @@ final class LabController: UIViewController {
             status.text = "请核对本机回送地址和 RP 端口"
             return
         }
+        display.reset()
         let bytes: Data
         if mode == .read {
             var query = LocalRecord.query
@@ -225,7 +257,8 @@ final class LabController: UIViewController {
             var item: CFTypeRef?
             guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
                   let value = item as? Data, let kind = RecordKind.inspect(value), kind != .classic else {
-                status.text = "请导入 RPPairing 或使用本机配对"
+                refreshRecord()
+                status.text = "未能加载 RPPairing，请查看配对状态"
                 return
             }
             bytes = value
@@ -234,13 +267,14 @@ final class LabController: UIViewController {
         generation += 1
         let ticket = generation
         let ipNumber = ip.rawValue.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        history = []
+        if !retried { history = [] } else { history.append("D13 · 复核本机发现的 RP 端口") }
         log.text = ""
         failure.text = "最近失败 · 无"
-        let job = RPAttempt(mode: mode, store: LocalRecord.addPaired) { [weak self] line in
+        let job = RPAttempt(mode: mode, store: LocalRecord.addPaired) { [weak self] step, line in
             guard let self, self.generation == ticket else { return }
+            self.display.stage = step
             self.status.text = line
-            self.history.append("D12 " + line)
+            self.history.append("D13 " + line)
             self.log.text = self.history.joined(separator:"\n")
         }
         attempt = job
@@ -255,10 +289,13 @@ final class LabController: UIViewController {
                 let line = result == 0 ? reason : self.status.text.map { $0 + " · " + reason } ?? reason
                 self.status.text = line
                 if mode == .create { self.refreshRecord() }
-                if mode == .read && result == 0 { self.pairing.text = "本次配对及只读服务通过 · 未独立核验设备身份" }
+                self.display.finish()
                 if result != 0 { self.failure.text = "最近失败 · " + line }
-                self.history.append("D12 " + line)
+                self.history.append("D13 " + line)
                 self.log.text = self.history.joined(separator:"\n")
+                if mode != .create && self.display.shouldDiscover(result, manual:self.manualPort, retried:retried) {
+                    self.lookupPort(retry:mode)
+                }
             }
         }
     }
@@ -278,17 +315,21 @@ final class LabController: UIViewController {
         attempt?.stop()
         attempt = nil
         if busy {
-            history.append("D12 · 中止 · " + source.rawValue)
+            history.append("D13 · 中止 · " + source.rawValue)
             log.text = history.joined(separator:"\n")
             status.text = "已中止"
         }
-        refreshRecord()
 #endif
+        display.reset()
+        if source == .resume { refreshRecord() }
         generation += 1
         busy = false
     }
 
-    @objc private func edited() {
+    @objc private func unlocked() { refreshRecord() }
+
+    @objc private func edited(_ field: UITextField) {
+        if field === port { manualPort = true }
         reset(source: .editing)
         status.text = "输入已变更 · 等待测试"
     }
@@ -315,8 +356,11 @@ final class LabController: UIViewController {
     }
 
     @objc private func cancel() {
-        guard busy else { return }
+        #if ARCA_RP
+        guard busy || discovery != nil else { return }
+#endif
         reset(source: .user)
+        status.text = "已取消"
     }
 
     @objc private func clear() {
@@ -340,11 +384,18 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
         var item: CFTypeRef?
         let result = SecItemCopyMatching(query as CFDictionary, &item)
         if result == errSecItemNotFound {
-            pairing.text = "未导入 · 未认证"
+            display.record = "未找到配对记录 · 请导入或配对"
         } else if result == errSecSuccess, let bytes = item as? Data, let kind = RecordKind.inspect(bytes) {
-            pairing.text = "本机保存 · " + kind.rawValue + " · 未认证"
+            display.record = "已有配对记录 · " + kind.rawValue + " · 已保存 · 已加载"
+        } else if result == errSecSuccess {
+            display.record = "已有配对记录 · 已保存 · 格式无法加载"
+        } else if result == errSecMissingEntitlement {
+            display.record = "钥匙串权限不足，请核对重签身份"
         } else {
-            pairing.text = "本机记录不可读 · 未认证"
+            display.record = "钥匙串暂不可读 · 解锁后重试"
+        }
+        if importSteps.isEmpty && pendingDocument == nil && !processingFile {
+            traceLabel.text = nil
         }
     }
 
@@ -452,6 +503,7 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
     }
 
     private func importDocument(_ url: URL, picker: Bool) {
+        reset(source: .editing)
         guard ImportFile.accepts(url) else { step(ImportFailure.unsupported.rawValue); return }
         selectedName.text = url.lastPathComponent
         selectedName.isHidden = false
@@ -492,13 +544,14 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
         alert.addAction(UIAlertAction(title:"删除",style:.destructive) { _ in
             let status = SecItemDelete(LocalRecord.query as CFDictionary)
             if status == errSecSuccess || status == errSecItemNotFound {
+                self.reset(source: .user)
                 self.selectedName.text = nil
                 self.selectedName.isHidden = true
                 self.importSteps.removeAll()
                 self.step("本机副本已删除")
                 self.refreshRecord()
             }
-            else { self.pairing.text = "删除失败，请解锁后重试" }
+            else { self.status.text = "删除失败，请解锁后重试" }
         })
         present(alert,animated:true)
     }
@@ -575,10 +628,10 @@ private enum RPMode: UInt8 { case route = 0, read = 1, create = 2 }
 private final class RPAttempt: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
-    private let update: (String) -> Void
+    private let update: (Int32, String) -> Void
     let mode: RPMode
     private let store: (Data) -> Bool
-    init(mode:RPMode, store:@escaping (Data)->Bool, update: @escaping (String) -> Void) {
+    init(mode:RPMode, store:@escaping (Data)->Bool, update: @escaping (Int32, String) -> Void) {
         self.mode = mode
         self.store = store
         self.update = update
@@ -602,7 +655,7 @@ private final class RPAttempt: @unchecked Sendable {
         ]
         guard (1...stages.count).contains(Int(step)) else { return false }
         let line = stages[Int(step)-1]
-        DispatchQueue.main.async { self.update(line) }
+        DispatchQueue.main.async { self.update(step,line) }
         return true
     }
     func run(_ data:Data, _ ip:UInt32, _ port:UInt16) -> Int32 {

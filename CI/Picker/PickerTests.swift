@@ -81,6 +81,25 @@ final class PickerTests: XCTestCase {
                 if cancel.exists && cancel.isHittable { cancel.tap() }
             }
         }
+        #if LAB
+        // A failed import must leave the last valid record intact across processes.
+        app.terminate()
+        app.launch()
+        let state = app.staticTexts["PairingState"]
+        XCTAssertTrue(state.waitForExistence(timeout:20))
+        for phase in ["relaunch","foreground"] {
+            if phase == "foreground" {
+                XCUIDevice.shared.press(.home)
+                app.activate()
+            }
+            let loaded = app.staticTexts.matching(NSPredicate(format:
+                "identifier == 'PairingState' AND label CONTAINS '已有配对记录' AND label CONTAINS '已保存' AND label CONTAINS '已加载' AND label CONTAINS '未认证' AND label CONTAINS '未连接'")).firstMatch
+            let restored = loaded.waitForExistence(timeout:20)
+            print("PickerLab restore",phase,restored)
+            XCTAssertTrue(restored)
+            XCTAssertFalse(app.staticTexts["LocalFilename"].exists)
+        }
+        #endif
     }
     #if LAB
     @MainActor func testOpenIn() {

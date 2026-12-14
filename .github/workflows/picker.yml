@@ -2,6 +2,9 @@ name: Simulator plist selection
 on:
   workflow_dispatch:
     inputs:
+      picker_only:
+        type: boolean
+        default: false
       files_only:
         type: boolean
         default: false
@@ -16,7 +19,7 @@ permissions:
 jobs:
   picker:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,7 +54,9 @@ jobs:
           stream=$!
           code=0
           filter=()
-          if [[ "${{ inputs.files_only }}" == true ]]; then
+          if [[ "${{ inputs.picker_only }}" == true ]]; then
+            filter=(-only-testing:PickerTests/PickerTests/testRealSelection)
+          elif [[ "${{ inputs.files_only }}" == true ]]; then
             filter=(-only-testing:PickerTests/PickerTests/testOpenIn)
           fi
           xcodebuild test ${filter[@]+"${filter[@]}"} -project Picker.xcodeproj -scheme Picker -sdk iphonesimulator \
