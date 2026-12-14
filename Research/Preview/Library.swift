@@ -54,7 +54,7 @@ final class Library: UIViewController {
         scroll.alwaysBounceVertical = true
         let safe = view.safeAreaLayoutGuide
         let width = dock.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -40)
-        width.priority = .defaultHigh
+        width.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: DS.margin),
             header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -DS.margin),
@@ -88,6 +88,15 @@ final class Library: UIViewController {
         link.update = { [weak self] in self?.displayConnection() }
         displayConnection()
         select(0)
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        navigationController?.setNeedsStatusBarAppearanceUpdate()
     }
 
     private func displayConnection() {

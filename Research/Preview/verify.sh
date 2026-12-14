@@ -49,7 +49,7 @@ xcrun simctl launch "$device" "$bundle" >/dev/null
 expect home
 for mode in light dark; do
     xcrun simctl ui "$device" appearance "$mode"
-    sleep 2
+    sleep 4
     xcrun simctl io "$device" screenshot "$out/screens/Library-$mode.png" >/dev/null 2>&1
 done
 xcrun simctl terminate "$device" "$bundle"
@@ -57,4 +57,6 @@ xcrun simctl ui "$device" appearance light
 xcrun simctl launch "$device" "$bundle" fixture >/dev/null
 expect fixture
 xcrun simctl io "$device" screenshot "$out/screens/Debug-layout.png" >/dev/null 2>&1
+xcrun simctl terminate "$device" "$bundle"
+xcrun simctl launch "$device" "$bundle" fixture detail >/dev/null
 expect detail

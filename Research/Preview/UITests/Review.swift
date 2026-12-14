@@ -12,7 +12,7 @@ enum Review {
                 UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 46, height: 46), cornerRadius: 12).fill()
                 let symbol = DS.symbol(name, 21, tint: .white)
                 symbol.frame = CGRect(x: 0, y: 0, width: 46, height: 46)
-                symbol.drawHierarchy(in: symbol.bounds, afterScreenUpdates: true)
+                symbol.layer.render(in: UIGraphicsGetCurrentContext()!)
             }
         }
         let pen = icon("pencil.tip", DS.color(0x7B8D73, 0x5C7458))
@@ -35,6 +35,8 @@ enum Review {
             guard views.first(where: { $0.accessibilityIdentifier == "all" }) as? UIButton != nil,
                   !views.compactMap({ $0 as? UIButton }).contains(where: { $0.accessibilityIdentifier == "all" && $0.isEnabled }),
                   !library.link.verified, labels.contains("额度未知"), library.refresh == nil else { return }
+            let tabs = views.compactMap { $0 as? UIButton }.filter { ["Library", "Spaces", "Plugins"].contains($0.configuration?.title ?? "") }
+            guard tabs.count == 3, tabs.allSatisfy({ $0.bounds.width >= 72 }) else { return }
             if fixture {
                 guard library.buttons.count == 2, library.buttons.allSatisfy({ !$0.isEnabled && $0.bounds.width <= 85 }),
                       let row = library.rows.first,
@@ -49,8 +51,8 @@ enum Review {
                 try! Data("pass".utf8).write(to: url, options: .atomic)
             }
             mark(fixture ? "fixture" : "home")
-            if fixture {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if fixture && CommandLine.arguments.contains("detail") {
+                DispatchQueue.main.async {
                     library.rows[0].sendActions(for: .touchUpInside)
                     if library.navigationController?.topViewController?.title == "Notes Demo" { mark("detail") }
                 }

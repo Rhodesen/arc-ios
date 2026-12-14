@@ -95,6 +95,9 @@ enum DS {
         let tabs = ["Library", "Spaces", "Plugins"].enumerated().map { index, name in
             let b = action(name, icon: ["square.stack", "square.grid.2x2", "puzzlepiece.extension"][index],
                            size: 12, tint: .secondaryLabel) { tapped(index) }
+            b.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            b.titleLabel?.numberOfLines = 1
+            b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.configuration?.imagePlacement = .top
             b.configuration?.imagePadding = 3
             b.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 18, weight: .medium)

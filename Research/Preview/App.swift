@@ -1,5 +1,9 @@
 import UIKit
 
+final class RootNavigation: UINavigationController {
+    override var childForStatusBarStyle: UIViewController? { topViewController }
+}
+
 @main
 final class Arca: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
@@ -13,7 +17,7 @@ final class Arca: UIResponder, UIApplicationDelegate {
         #if REVIEW_FIXTURES && targetEnvironment(simulator)
         Review.prepare(library)
         #endif
-        window.rootViewController = UINavigationController(rootViewController: library)
+        window.rootViewController = RootNavigation(rootViewController: library)
         window.makeKeyAndVisible()
         #if REVIEW_FIXTURES && targetEnvironment(simulator)
         Review.verify(library)
