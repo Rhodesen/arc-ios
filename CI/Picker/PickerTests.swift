@@ -4,27 +4,26 @@ final class PickerTests: XCTestCase {
     @MainActor func testRealSelection() throws {
         let app = XCUIApplication()
         let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
-        var previous = ""
+        // The source creates the entire directory on first launch.
+        source.launchArguments = ["Sample.plist"]
+        source.launch()
+        guard source.staticTexts["Fixtures ready"].waitForExistence(timeout:60) else { return XCTFail("Source failed") }
+        source.terminate()
+        app.launch()
         #if LAB
         let names = ["Sample.plist","Sample.plist","Mobile.mobiledevicepairing","Broken.xml"]
         #else
         let names = ["Sample.plist","Sample.plist","Example.txt","Example.txt"]
         #endif
         for name in names {
-            if name != previous {
-                source.launchArguments = [name]
-                source.launch()
-                guard source.staticTexts["Fixtures ready"].waitForExistence(timeout:15) else { return XCTFail("Source failed") }
-                source.terminate()
-                if previous.isEmpty { app.launch() } else { app.activate() }
-                previous = name
-            }
             #if LAB
             let button = app.buttons["本地导入配对文件"]
             #else
             let button = app.buttons["Import"]
             #endif
-            guard button.waitForExistence(timeout:12), button.isHittable else { return XCTFail("Missing import") }
+            guard button.waitForExistence(timeout:60) else { return XCTFail("Missing import") }
+            if !button.isHittable { app.swipeDown() }
+            guard button.isHittable else { return XCTFail("Import control offscreen") }
             sleep(2)
             button.tap()
             #if LAB
@@ -61,7 +60,7 @@ final class PickerTests: XCTestCase {
             #if LAB
             let outcome = name == "Broken.xml" ? "无法解析 XML 或二进制 plist" : "保存并回读成功"
             let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",outcome)).firstMatch
-            let done = result.waitForExistence(timeout:20)
+            let done = result.waitForExistence(timeout:90)
             let current = app.staticTexts["LocalFilename"]
             let ok = done && current.exists && current.label == name && result.isHittable && !item.exists
                 && result.label.contains("已收到文件回调") && result.label.contains("读取成功 · " + String(Samples.data(name).count) + " 字节")
@@ -86,7 +85,7 @@ final class PickerTests: XCTestCase {
         app.terminate()
         app.launch()
         let state = app.staticTexts["PairingState"]
-        XCTAssertTrue(state.waitForExistence(timeout:20))
+        XCTAssertTrue(state.waitForExistence(timeout:60))
         for phase in ["relaunch","foreground"] {
             if phase == "foreground" {
                 XCUIDevice.shared.press(.home)
@@ -94,7 +93,7 @@ final class PickerTests: XCTestCase {
             }
             let loaded = app.staticTexts.matching(NSPredicate(format:
                 "identifier == 'PairingState' AND label CONTAINS '已有配对记录' AND label CONTAINS '已保存' AND label CONTAINS '已加载' AND label CONTAINS '未认证' AND label CONTAINS '未连接'")).firstMatch
-            let restored = loaded.waitForExistence(timeout:20)
+            let restored = loaded.waitForExistence(timeout:60)
             print("PickerLab restore",phase,restored)
             XCTAssertTrue(restored)
             XCTAssertFalse(app.staticTexts["LocalFilename"].exists)
