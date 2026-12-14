@@ -5,7 +5,12 @@ final class PickerTests: XCTestCase {
         let app = XCUIApplication()
         let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
         var previous = ""
-        for name in ["Sample.plist","Sample.plist","Example.txt","Example.txt"] {
+        #if LAB
+        let names = ["Sample.plist","Sample.plist","Mobile.mobiledevicepairing","Broken.xml"]
+        #else
+        let names = ["Sample.plist","Sample.plist","Example.txt","Example.txt"]
+        #endif
+        for name in names {
             if name != previous {
                 source.launchArguments = [name]
                 source.launch()
@@ -54,13 +59,13 @@ final class PickerTests: XCTestCase {
             if name == "Sample.plist" { expected += " · verified" }
             #endif
             #if LAB
-            let outcome = name == "Example.txt" ? "无法解析 XML 或二进制 plist" : "保存并回读成功"
+            let outcome = name == "Broken.xml" ? "无法解析 XML 或二进制 plist" : "保存并回读成功"
             let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",outcome)).firstMatch
             let done = result.waitForExistence(timeout:20)
             let current = app.staticTexts["LocalFilename"]
             let ok = done && current.exists && current.label == name && result.isHittable && !item.exists
                 && result.label.contains("已收到文件回调") && result.label.contains("读取成功 · " + String(Samples.data(name).count) + " 字节")
-                && (name == "Example.txt" || result.label.contains("RPPairing"))
+                && (name == "Broken.xml" || result.label.contains("RPPairing"))
             print("PickerLab checks",done,current.exists,current.exists && current.label == name,result.exists && result.isHittable,!item.exists)
             print("PickerLab integrated",name,ok)
             #else
@@ -72,9 +77,44 @@ final class PickerTests: XCTestCase {
                 print("PickerLab visible", app.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
                 print("PickerLab actions", app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
                 XCTFail("No visible byte match after selection")
-                let cancel = app.buttons["Cancel"].firstMatch
+                let cancel = app.buttons.matching(identifier:"Cancel").allElementsBoundByAccessibilityElement.last(where: { $0.isHittable }) ?? app.buttons["Cancel"].firstMatch
                 if cancel.exists && cancel.isHittable { cancel.tap() }
             }
         }
     }
+    #if LAB
+    @MainActor func testOpenIn() {
+        let app = XCUIApplication()
+        let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
+        app.terminate()
+        for (index,name) in ["Mobile.mobiledevicepairing","Sample.plist","Mirror.mobiledevicepair"].enumerated() {
+            if index == 0 { source.launch() } else { source.activate() }
+            let button = source.buttons["Open " + name]
+            guard button.waitForExistence(timeout:20) else { return XCTFail("Missing document source") }
+            button.tap()
+            let target = source.descendants(matching:.any).matching(
+                NSPredicate(format:"label CONTAINS[c] 'Arca Transport' OR label CONTAINS[c] 'TransportLab'")).firstMatch
+            if !target.waitForExistence(timeout:8) {
+                let more = source.buttons["More"].firstMatch
+                if more.exists && more.isHittable { more.tap() }
+            }
+            guard target.waitForExistence(timeout:8),target.isHittable else {
+                print("PickerLab choices",source.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
+                print("PickerLab labels",source.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
+                return XCTFail("Cannot select Open In")
+            }
+            target.tap()
+            guard app.wait(for:.runningForeground,timeout:25) else { return XCTFail("Did not launch Lab") }
+            let confirmation = app.buttons[index == 2 ? "取消导入" : "确认导入"]
+            guard confirmation.waitForExistence(timeout:10) else { return XCTFail("No pending file") }
+            let trace = app.staticTexts["ImportTrace"]
+            XCTAssertTrue(trace.label.contains(index == 0 ? "冷启动" : "已运行"))
+            confirmation.tap()
+            let expected = index == 2 ? "已取消" : "保存并回读成功"
+            let ok = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",expected)).firstMatch.waitForExistence(timeout:15)
+            print("PickerLab external",index,name,ok,trace.label.replacingOccurrences(of:"\n",with:" / "))
+            XCTAssertTrue(ok)
+        }
+    }
+    #endif
 }

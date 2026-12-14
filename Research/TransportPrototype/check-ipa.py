@@ -50,6 +50,16 @@ def verify(path):
         require(info["CFBundleExecutable"] == "TransportLab" and info["CFBundlePackageType"] == "APPL", "Invalid app")
         require(info["CFBundleSupportedPlatforms"] == ["iPhoneOS"], "Wrong platform")
         require(archive.getinfo(root + "TransportLab").external_attr >> 16 & 0o111, "Not executable")
+        scene = info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
+        require(scene[0]["UISceneDelegateClassName"] == "TransportLab.LabScene", "Missing scene delegate")
+        pairing = "org.example.arca.mobiledevicepairing"
+        require(any({"com.apple.property-list", "public.xml", pairing} <= set(entry["LSItemContentTypes"])
+                    and entry["LSHandlerRank"] == "Alternate" for entry in info["CFBundleDocumentTypes"]), "Missing document handlers")
+        require(any(entry["UTTypeIdentifier"] == pairing and
+                    set(entry["UTTypeTagSpecification"]["public.filename-extension"]) == {"mobiledevicepairing","mobiledevicepair"}
+                    for entry in info["UTImportedTypeDeclarations"]), "Missing pairing extensions")
+        require(info["LSSupportsOpeningDocumentsInPlace"] and not info.get("UIFileSharingEnabled"), "Unexpected document access")
+        require(not info.get("CFBundleURLTypes"), "Unexpected URL scheme")
         inspect_binary(archive.read(root + "TransportLab"))
     print("Verified unsigned arm64 iPhone IPA", path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
 

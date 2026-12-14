@@ -63,3 +63,34 @@ extension RecordTests {
         XCTAssertEqual(saved,2)
     }
 }
+
+extension RecordTests {
+    func testDocumentBoundary() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let tmp = root.appendingPathComponent("tmp")
+        let docs = root.appendingPathComponent("tmp-other")
+        try fm.createDirectory(at:tmp, withIntermediateDirectories:true)
+        defer { do { try fm.removeItem(at:root) } catch { XCTFail("Fixture cleanup") } }
+        try fm.createDirectory(at:docs, withIntermediateDirectories:true)
+        let payload = try encode(remote)
+        for ext in ["plist","XML","mobiledevicepairing","mobiledevicepair"] {
+            let url = docs.appendingPathComponent("sample." + ext)
+            try payload.write(to:url)
+            XCTAssertEqual(try ImportFile.readDocument(url),payload)
+            XCTAssertFalse(ImportFile.removable(url, picker:true, temporary:tmp))
+        }
+        let copy = tmp.appendingPathComponent("sample.plist")
+        try payload.write(to:copy)
+        XCTAssertTrue(ImportFile.removable(copy, picker:true, temporary:tmp))
+        XCTAssertFalse(ImportFile.removable(copy, picker:false, temporary:tmp))
+        let link = tmp.appendingPathComponent("link.plist")
+        try fm.createSymbolicLink(at:link, withDestinationURL:copy)
+        XCTAssertThrowsError(try ImportFile.readDocument(link))
+        XCTAssertFalse(ImportFile.removable(link, picker:true, temporary:tmp))
+        XCTAssertThrowsError(try ImportFile.readDocument(tmp))
+        for url in [URL(string:"https://example.invalid/file.plist")!, URL(string:"file://example.invalid/file.plist")!, tmp.appendingPathComponent("sample.ipa")] {
+            XCTAssertFalse(ImportFile.accepts(url))
+        }
+    }
+}

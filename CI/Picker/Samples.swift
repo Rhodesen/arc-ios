@@ -3,7 +3,7 @@ import Foundation
 enum Samples {
     static func data(_ name: String) -> Data {
         #if PARSE
-        if name == "Sample.plist" {
+        if name != "Example.txt" && name != "Broken.xml" {
             let fake = Data(repeating:0,count:32).base64EncodedString()
             return Data("""
             <?xml version="1.0" encoding="UTF-8"?>

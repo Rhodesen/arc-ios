@@ -35,9 +35,11 @@ enum RecordKind: String {
 
 enum ImportFailure: String, Error {
     case cloud = "iCloud 文件未下载，请先在“文件”中下载"
+    case unsupported = "请选择本机 plist、XML 或配对文件"
     case permission = "文件权限不足"
     case unavailable = "文件不可用或已移走"
     case coordination = "系统无法协调文件访问"
+    case cleanup = "临时副本清理失败，未保存"
     case read = "文件读取失败"
     case empty = "文件为空"
     case large = "文件超过 128 KiB"
@@ -60,6 +62,29 @@ enum ImportFailure: String, Error {
 }
 
 enum ImportFile {
+    static let extensions = ["plist", "xml", "mobiledevicepairing", "mobiledevicepair"]
+
+    static func accepts(_ url: URL) -> Bool {
+        url.isFileURL && (url.host ?? "").isEmpty && url.user == nil && url.password == nil &&
+            extensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func removable(_ url: URL, picker: Bool, temporary: URL) -> Bool {
+        guard picker, accepts(url) else { return false }
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let root = temporary.resolvingSymlinksInPath().standardizedFileURL.path
+        guard parent == root || parent.hasPrefix(root + "/") else { return false }
+        do { return try FileManager.default.attributesOfItem(atPath:url.path)[.type] as? FileAttributeType == .typeRegular }
+        catch { return false } // Never unlink an unverified URL.
+    }
+
+    static func readDocument(_ url: URL) throws -> Data {
+        guard accepts(url) else { throw ImportFailure.unsupported }
+        let attrs = try FileManager.default.attributesOfItem(atPath:url.path)
+        guard attrs[.type] as? FileAttributeType == .typeRegular else { throw ImportFailure.unavailable }
+        return try read(url)
+    }
+
     static func checkCloud(ubiquitous: Bool, downloaded: Bool) throws {
         if ubiquitous && !downloaded { throw ImportFailure.cloud }
     }

@@ -4,6 +4,7 @@ stage = ENV.fetch('STAGE','lab')
 if stage == 'lab'
   FileUtils.cp_r('../../Research/TransportPrototype/TransportLab.xcodeproj', 'Picker.xcodeproj')
   FileUtils.cp('../../Research/TransportPrototype/Lab.swift', 'Lab.swift')
+  FileUtils.cp('../../Research/TransportPrototype/Documents.plist', 'Documents.plist')
   project = Xcodeproj::Project.open('Picker.xcodeproj')
   app = project.targets.first
 else

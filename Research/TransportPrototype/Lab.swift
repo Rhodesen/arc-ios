@@ -4,15 +4,26 @@ import UIKit
 import Network
 
 @main
-final class LabApp: UIResponder, UIApplicationDelegate {
+final class LabApp: UIResponder, UIApplicationDelegate {}
+
+final class LabScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = LabController()
-        window.makeKeyAndVisible()
+    private let lab = LabController()
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = lab
         self.window = window
-        return true
+        window.makeKeyAndVisible()
+        if !connectionOptions.urlContexts.isEmpty {
+            lab.receive(connectionOptions.urlContexts, cold: true)
+        }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        lab.receive(contexts, cold: false)
     }
 }
 
@@ -32,10 +43,11 @@ final class LabController: UIViewController {
     private let pairing = UILabel()
     private let traceLabel = UILabel()
     private let selectedName = UILabel()
-    private var activePicker: UIDocumentPickerViewController?
+    private weak var activePicker: UIDocumentPickerViewController?
     private var processingFile = false
     private var importSteps = [String]()
-    private var importWatch: Timer?
+    private var pendingDocument: URL?
+    private let confirmBox = UIStackView()
     private let status = UILabel()
     private let failure = UILabel()
     private let log = UILabel()
@@ -65,7 +77,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D9"
+        title.text = "Arca Transport Lab · D10"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -99,7 +111,7 @@ final class LabController: UIViewController {
         refreshRecord()
         let hint = UILabel()
         hint.numberOfLines = 0
-        hint.text = "轻点一个本机配对文件。识别成功后替换旧副本，原文件不变。"
+        hint.text = "可在这里选取，或在“文件”中长按配对文件，选择“打开方式” → Arca Transport Lab。导入成功会替换本机副本。"
         stack.addArrangedSubview(hint)
         button("本地导入配对文件", #selector(openLocalPicker))
         selectedName.lineBreakMode = .byTruncatingMiddle
@@ -111,6 +123,16 @@ final class LabController: UIViewController {
         traceLabel.font = .preferredFont(forTextStyle: .footnote)
         traceLabel.text = "导入记录 · 等待操作"
         stack.addArrangedSubview(traceLabel)
+        confirmBox.distribution = .fillEqually
+        for (title, action) in [("确认导入", #selector(acceptDocument)), ("取消导入", #selector(cancelDocument))] {
+            let button = UIButton(type:.system)
+            button.setTitle(title, for:.normal)
+            button.addTarget(self, action:action, for:.touchUpInside)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant:44).isActive = true
+            confirmBox.addArrangedSubview(button)
+        }
+        confirmBox.isHidden = true
+        stack.addArrangedSubview(confirmBox)
         button("删除本地副本", #selector(deleteRecord))
         let scope = UILabel()
         scope.numberOfLines = 0
@@ -152,7 +174,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D9 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D10 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -291,99 +313,122 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
         }
     }
 
-    @objc private func openLocalPicker() {
+    private func beginImport() {
         view.endEditing(true)
-        guard !processingFile, activePicker == nil, presentedViewController == nil, view.window != nil else {
-            step("已有操作进行中，请等待")
+        importSteps.removeAll()
+        selectedName.text = nil
+        selectedName.isHidden = true
+    }
+
+    // Files may launch us with a URL or deliver it to an existing scene.
+    // Do not read or replace anything until the user explicitly accepts.
+    func receive(_ contexts: Set<UIOpenURLContext>, cold: Bool) {
+        loadViewIfNeeded()
+        guard !processingFile, pendingDocument == nil else {
+            if pendingDocument != contexts.first?.url { step("已有导入，请先完成或取消") }
             return
         }
-        selectedName.isHidden = true
+        if presentedViewController != nil {
+            activePicker = nil
+            dismiss(animated:false)
+        }
+        beginImport()
+        guard contexts.count == 1, let url = contexts.first?.url, ImportFile.accepts(url) else {
+            step("请从“文件”打开一个本地配对文件")
+            return
+        }
+        pendingDocument = url
+        selectedName.text = url.lastPathComponent
+        selectedName.isHidden = false
+        confirmBox.isHidden = false
+        step(cold ? "文件打开 · 冷启动" : "文件打开 · 已运行")
+        step("确认后才会读取并替换本机副本")
+        view.layoutIfNeeded()
+        if let scroll = stack.superview as? UIScrollView {
+            scroll.scrollRectToVisible(confirmBox.convert(confirmBox.bounds, to:scroll), animated:false)
+        }
+    }
+
+    @objc private func acceptDocument() {
+        guard let url = pendingDocument else { step("等待文件"); return }
+        pendingDocument = nil
+        confirmBox.isHidden = true
+        importDocument(url, picker:false)
+    }
+
+    @objc private func cancelDocument() {
+        pendingDocument = nil
+        confirmBox.isHidden = true
         selectedName.text = nil
-        importSteps.removeAll()
-        step("已点击导入")
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
+        selectedName.isHidden = true
+        step("已取消 · 未更改记录")
+    }
+
+    @objc private func openLocalPicker() {
+        guard pendingDocument == nil, !processingFile, presentedViewController == nil else {
+            step("请先结束当前操作")
+            return
+        }
+        beginImport()
+        var types: [UTType] = [.propertyList, .xml, UTType(importedAs:"org.example.arca.mobiledevicepairing")]
+        for ext in ImportFile.extensions {
+            for type in UTType.types(tag:ext, tagClass:.filenameExtension, conformingTo:.data) where !types.contains(type) {
+                types.append(type)
+            }
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:types, asCopy:true)
+        picker.shouldShowFileExtensions = true
         picker.delegate = self
         activePicker = picker
-        step("已设置代理 · 正在展示")
+        step("等待选择 · 若系统未返回，请从“文件”直接打开")
         present(picker, animated:true) {
-            guard self.activePicker === picker else { return }
             picker.presentationController?.delegate = self
-            self.step("选择器已展示 · 等待系统回调")
         }
-        importWatch = Timer.scheduledTimer(timeInterval: 60, target: self,
-            selector: #selector(checkPicker), userInfo: nil, repeats: false)
-    }
-
-    @objc private func checkPicker() {
-        guard let picker = activePicker else { return }
-        guard picker.presentingViewController != nil else {
-            endPicker()
-            step("选择器已关闭，未收到文件")
-            return
-        }
-        let linked = picker.delegate === self
-        step(linked ? "代理仍在 · 未收到文件" : "选择器代理失效")
-        let alert = UIAlertController(title:"系统还没有返回文件",
-            message:"尚未收到文件。若点选后一直停留，请结束选择。原记录未改变。",
-            preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"继续选择",style:.cancel))
-        alert.addAction(UIAlertAction(title:"结束选择",style:.default) { _ in
-            guard self.activePicker === picker else { return }
-            self.endPicker()
-            self.step("已结束 · 系统未返回文件")
-            self.dismiss(animated:true)
-        })
-        if picker.presentedViewController == nil { picker.present(alert,animated:true) }
-    }
-
-    private func endPicker() {
-        importWatch?.invalidate()
-        importWatch = nil
-        activePicker = nil
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         if presentationController.presentedViewController === activePicker {
-            endPicker()
-            step("已取消 · 未收到文件")
+            step("选择器已关闭")
         }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        guard controller === activePicker else { return } // duplicate after interactive dismissal
-        endPicker()
+        guard controller === activePicker else { return }
+        activePicker = nil
         step("已取消 · 未更改记录")
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard controller === activePicker else {
-            step("忽略过期选择 · 未读取")
-            return
-        }
-        endPicker()
-        step("已收到文件回调 · 代理有效")
-        guard urls.count == 1, let url = urls.first, url.isFileURL else {
-            step("未读取 · 请只选择一个文件")
-            return
-        }
-        // UIKit owns the import URL. Finish the bounded read before returning
-        // from the delegate. Only immutable bytes cross into the background.
+        guard controller === activePicker else { step("过期的选择 · 未读取"); return }
+        activePicker = nil
+        step("已收到文件回调")
+        guard urls.count == 1, let url = urls.first else { step("请选择一个文件"); return }
+        importDocument(url, picker:true)
+    }
+
+    private func importDocument(_ url: URL, picker: Bool) {
+        guard ImportFile.accepts(url) else { step(ImportFailure.unsupported.rawValue); return }
         selectedName.text = url.lastPathComponent
         selectedName.isHidden = false
-        let bytes: Data
-        do {
-            bytes = try LocalRecord.readCopy(url, report:step)
-            step("读取成功 · \(bytes.count) 字节")
-        } catch {
-            step("停止 · " + ImportFailure.classify(error, fallback:.read).rawValue)
-            return
-        }
         processingFile = true
-        DispatchQueue.global(qos: .userInitiated).async {
+        step("正在读取")
+        // Acquire the grant before returning control to UIKit. Hold only until the read ends.
+        let scoped = url.startAccessingSecurityScopedResource()
+        let cleanup = ImportFile.removable(url, picker:picker, temporary:FileManager.default.temporaryDirectory)
+        let read = {
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return Result { try LocalRecord.load(url, temporary:cleanup) }
+        }
+        // Consume a picker copy while its lifetime is guaranteed. External URLs
+        // are coordinated off the main thread, including provider downloads.
+        let local = cleanup ? read() : nil
+        DispatchQueue.global(qos:.userInitiated).async {
             func report(_ line: String) {
                 DispatchQueue.main.async { self.step(line) }
             }
             do {
+                let bytes = try (local ?? read()).get()
+                report("读取成功 · \(bytes.count) 字节")
                 try ImportFile.process(bytes, report:report, save:LocalRecord.save)
             } catch {
                 report("停止 · " + ImportFailure.classify(error, fallback:.read).rawValue)
@@ -396,7 +441,7 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
     }
 
     @objc private func deleteRecord() {
-        guard !processingFile else { step("正在导入，请稍后删除"); return }
+        guard !processingFile, pendingDocument == nil else { step("正在导入，请稍后删除"); return }
         let alert = UIAlertController(title:"删除钥匙串副本？", message:"原文件不受影响。", preferredStyle:.alert)
         alert.addAction(UIAlertAction(title:"取消",style:.cancel))
         alert.addAction(UIAlertAction(title:"删除",style:.destructive) { _ in
@@ -422,20 +467,29 @@ private enum LocalRecord {
          kSecAttrSynchronizable as String:false]
     }
 
-    static func readCopy(_ url: URL, report: (String) -> Void) throws -> Data {
-        let fm = FileManager.default
-        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
-        let temp = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
-        guard parent == temp || parent.hasPrefix(temp + "/") else { throw ImportFailure.permission }
-        let attributes = try fm.attributesOfItem(atPath:url.path)
-        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw ImportFailure.unavailable }
-        report("已确认应用临时副本")
-        let result = Result { try ImportFile.read(url) }
-        do { try fm.removeItem(at:url) }
-        catch {
-            report("临时副本清理失败 · 不保存")
-            throw ImportFailure.permission
+    static func load(_ url: URL, temporary: Bool) throws -> Data {
+        if temporary {
+            let result = Result { try ImportFile.readDocument(url) }
+            let fm = FileManager.default
+            if ImportFile.removable(url, picker:true, temporary:fm.temporaryDirectory) {
+                do { try fm.removeItem(at:url) }
+                catch {
+                    if case .success = result { throw ImportFailure.cleanup }
+                }
+            }
+            return try result.get()
         }
+        let info = try url.resourceValues(forKeys:[.isRegularFileKey, .isSymbolicLinkKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        guard info.isSymbolicLink != true, info.isRegularFile == true else { throw ImportFailure.unavailable }
+        try ImportFile.checkCloud(ubiquitous:info.isUbiquitousItem == true,
+            downloaded:info.ubiquitousItemDownloadingStatus == .current || info.ubiquitousItemDownloadingStatus == .downloaded)
+        var issue: NSError?
+        var result: Result<Data,Error>?
+        NSFileCoordinator().coordinate(readingItemAt:url, options:.withoutChanges, error:&issue) { target in
+            result = Result { try ImportFile.readDocument(target) }
+        }
+        if let issue { throw ImportFailure.classify(issue, fallback:.coordination) }
+        guard let result else { throw ImportFailure.coordination }
         return try result.get()
     }
 
