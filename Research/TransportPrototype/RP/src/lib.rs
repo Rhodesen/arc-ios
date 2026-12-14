@@ -31,6 +31,93 @@ mod tests {
         assert!(!allowed(Ipv4Addr::LOCALHOST, 62078));
     }
     #[test]
+    fn route_requires_a_real_handshake_shape_without_sending_credentials() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for (reply, expected) in [
+                    (
+                        r#"{"response":{"_1":{"handshake":{"_0":{"wireProtocolVersion":19}}}}}"#,
+                        Ok(()),
+                    ),
+                    (r#"{"response":{"_1":{"handshake":{"_0":{}}}}}"#, Err(1)),
+                    ("{}", Err(1)),
+                ] {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    let addr = server.local_addr().unwrap();
+                    let task = async {
+                        let (mut conn, _) = server.accept().await.unwrap();
+                        let mut tag = [0; 9];
+                        conn.read_exact(&mut tag).await.unwrap();
+                        assert_eq!(&tag, b"RPPairing");
+                        let mut packet = vec![0; conn.read_u16().await.unwrap() as usize];
+                        conn.read_exact(&mut packet).await.unwrap();
+                        let text = String::from_utf8(packet).unwrap();
+                        assert!(
+                            text.contains("attemptPairVerify") && !text.contains("private_key")
+                        );
+                        conn.write_all(&tag).await.unwrap();
+                        conn.write_u16(reply.len() as u16).await.unwrap();
+                        conn.write_all(reply.as_bytes()).await.unwrap();
+                        assert_eq!(conn.read(&mut tag).await.unwrap(), 0);
+                    };
+                    let mut steps = vec![];
+                    let mut report = |s| steps.push(s);
+                    let (_, result) = tokio::join!(task, probe(addr, Mode::Route, &mut report));
+                    assert_eq!(result, expected);
+                    assert_eq!(steps, [1, 2]);
+                }
+            });
+    }
+    #[test]
+    fn small_caller_stack_supports_all_three_modes_without_implicit_writes() {
+        use std::{io::Read, net::TcpListener};
+        extern "C" fn notify(_: *mut std::ffi::c_void, _: i32) -> bool {
+            true
+        }
+        extern "C" fn store(_: *mut std::ffi::c_void, _: *const u8, _: usize) -> bool {
+            WRITES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            false
+        }
+        static WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let fixture = RpPairingFile::generate("fixture").to_bytes();
+        let calls = std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                for mode in [0, 1, 2] {
+                    let input = if mode == 1 { fixture.as_slice() } else { &[] };
+                    let result = unsafe {
+                        arca_probe(
+                            mode,
+                            input.as_ptr(),
+                            input.len(),
+                            u32::from(Ipv4Addr::LOCALHOST),
+                            port,
+                            std::ptr::null_mut(),
+                            notify,
+                            store,
+                        )
+                    };
+                    assert_eq!(result, 1);
+                }
+            })
+            .unwrap();
+        for _ in 0..3 {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut header = [0; 11];
+            socket.read_exact(&mut header).unwrap();
+            assert_eq!(&header[..9], b"RPPairing");
+        }
+        calls.join().unwrap();
+        assert_eq!(WRITES.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn eof_cannot_authenticate() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -50,7 +137,11 @@ mod tests {
             };
             let (_, result) = tokio::join!(
                 task,
-                probe(addr, RpPairingFile::generate("fixture"), &mut report)
+                probe(
+                    addr,
+                    Mode::Read(RpPairingFile::generate("fixture")),
+                    &mut report
+                )
             );
             assert!(result.is_err());
             assert_eq!(steps, [1, 2]);
@@ -80,20 +171,64 @@ fn credential(bytes: &[u8]) -> Result<RpPairingFile, ()> {
     Ok(key)
 }
 
-async fn probe(
-    peer: SocketAddr,
-    mut key: RpPairingFile,
-    stage: &mut impl FnMut(i32),
-) -> Result<(), i32> {
+type Notify = extern "C" fn(*mut std::ffi::c_void, i32) -> bool;
+type Store = extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> bool;
+enum Mode {
+    Route,
+    Read(RpPairingFile),
+    Create(usize, Store),
+}
+
+async fn probe(peer: SocketAddr, mode: Mode, stage: &mut impl FnMut(i32)) -> Result<(), i32> {
     stage(1);
-    let stream = TcpStream::connect(peer).await.map_err(|_| 1)?;
+    let stream = TcpStream::connect(peer).await.map_err(|e| match e.kind() {
+        std::io::ErrorKind::ConnectionRefused => 9,
+        std::io::ErrorKind::PermissionDenied => 10,
+        _ => 1,
+    })?;
     stage(2);
-    let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), "Arca");
-    client.attempt_pair_verify().await.map_err(|_| 1)?;
-    stage(3);
-    // Explicit verification only. The general connect() falls back to pair setup.
-    client.validate_pairing(&mut key).await.map_err(|_| 1)?;
-    drop(key);
+    let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), "Arca Transport Lab");
+    let hello = client.attempt_pair_verify().await.map_err(|_| 1)?;
+    let version = hello
+        .as_dictionary()
+        .and_then(|v| v.get("wireProtocolVersion"))
+        .and_then(|v| v.as_unsigned_integer());
+    if !matches!(version, Some(1..)) {
+        return Err(1);
+    }
+    match mode {
+        Mode::Route => return Ok(()),
+        Mode::Create(ctx, save) => {
+            stage(11);
+            // The iOS consent path is handled by the upstream implementation.
+            // Stop if a different device requests interactive PIN pairing.
+            let mut record = RpPairingFile::generate("Arca Transport Lab");
+            let pin = tokio::sync::Notify::new();
+            tokio::select! {
+                result=client.pair(&mut record, || async {
+                    pin.notify_one();
+                    std::future::pending::<String>().await
+                })=>result.map_err(|_|1)?,
+                _=pin.notified()=>return Err(7),
+            }
+            client.paired_peer_device().map_err(|_| 1)?;
+            if !record.is_paired() {
+                return Err(1);
+            }
+            stage(12);
+            let mut data = record.to_bytes();
+            let stored = save(ctx as *mut _, data.as_ptr(), data.len());
+            data.fill(0);
+            return if stored { Ok(()) } else { Err(8) };
+        }
+        Mode::Read(mut key) => {
+            stage(3);
+            if !key.is_paired() {
+                return Err(5);
+            }
+            client.validate_pairing(&mut key).await.map_err(|_| 1)?;
+        }
+    }
     stage(4);
     let port = client.create_tcp_listener().await.map_err(|_| 1)?;
     if port <= 1023 || port == 62078 {
@@ -136,33 +271,82 @@ async fn probe(
     Ok(())
 }
 
-type Notify = extern "C" fn(*mut std::ffi::c_void, i32) -> bool;
-/// Safety: caller retains a readable buffer and opaque context until synchronous return.
-/// No borrowed memory, identifiers or library errors are returned through the callback.
+// Keep the large protocol futures off dispatch queues' small stacks.
+// The caller owns context and input until the scoped worker has joined.
 #[no_mangle]
 pub unsafe extern "C" fn arca_probe(
+    action: u8,
     bytes: *const u8,
     len: usize,
     ip: u32,
     port: u16,
     ctx: *mut std::ffi::c_void,
     notify: Notify,
+    save: Store,
 ) -> i32 {
-    if bytes.is_null() || len == 0 || len > 131072 || !allowed(ip.into(), port) {
+    if !allowed(ip.into(), port) || len > 131072 {
         return 4;
     }
-    std::panic::catch_unwind(||{
-        let key=match credential(unsafe{std::slice::from_raw_parts(bytes,len)}) { Ok(v)=>v,Err(_)=>return 5 };
-        if !notify(ctx,0){return 3}
-        let Ok(runtime)=tokio::runtime::Builder::new_current_thread().enable_all().build() else{return 6};
+    let input = match action {
+        0 | 2 if len == 0 => &[][..],
+        1 if !bytes.is_null() && len > 0 => unsafe { std::slice::from_raw_parts(bytes, len) },
+        _ => return 5,
+    };
+    let token = ctx as usize;
+    let peer = SocketAddr::new(Ipv4Addr::from(ip).into(), port);
+    let work = move || {
+        let mode = match action {
+            0 => Mode::Route,
+            2 => Mode::Create(token, save),
+            _ => match credential(input) {
+                Ok(v) => Mode::Read(v),
+                Err(_) => return 5,
+            },
+        };
+        let seconds = match action {
+            0 => 6,
+            2 => 60,
+            _ => 24,
+        };
+        let live = || notify(token as *mut _, 0);
+        if !live() {
+            return 3;
+        }
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return 6;
+        };
         runtime.block_on(async {
-            let mut report=|step|{notify(ctx,step);};
-            let run=probe(SocketAddr::new(Ipv4Addr::from(ip).into(),port),key,&mut report);
+            let mut report = |step| {
+                notify(token as *mut _, step);
+            };
+            let run = Box::pin(probe(peer, mode, &mut report));
+            let cancelled = async {
+                while live() {
+                    sleep(Duration::from_millis(100)).await;
+                }
+            };
             tokio::select! {
                 biased;
-                _=async { loop {sleep(Duration::from_millis(100)).await; if !notify(ctx,0){break} } }=>3,
-                result=timeout(Duration::from_secs(24),run)=>match result {Ok(Ok(()))=>0,Ok(Err(code))=>code,Err(_)=>2}
+                _ = cancelled => 3,
+                result = timeout(Duration::from_secs(seconds), run) => match result {
+                    Ok(Ok(())) => 0,
+                    Ok(Err(code)) => code,
+                    Err(_) => 2,
+                }
             }
         })
-    }).unwrap_or(6)
+    };
+    std::panic::catch_unwind(|| {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(8 * 1024 * 1024)
+                .spawn_scoped(scope, work)
+                .map(|handle| handle.join().unwrap_or(6))
+                .unwrap_or(6)
+        })
+    })
+    .unwrap_or(6)
 }

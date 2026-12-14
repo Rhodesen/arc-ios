@@ -13,6 +13,6 @@ strip = "debuginfo"
 panic = "unwind"
 
 [dependencies]
-idevice = { version = "=0.1.68", default-features = false, features = ["ring","tcp","remote_pairing","rsd","tunnel_tcp_stack"] }
+idevice = { git = "https://github.com/SideStore/idevice.git", rev = "3e55c8486b2057e40c1f74aaaa1155c82341cf76", default-features = false, features = ["ring","tcp","remote_pairing","rsd","tunnel_tcp_stack"] }
 tokio = { version = "1", features = ["net","rt","time","macros"] }
 tracing = {version = "0.1", features = ["max_level_off","release_max_level_off"] }

@@ -73,7 +73,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D11"
+        title.text = "Arca Transport Lab · D12"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -132,14 +132,17 @@ final class LabController: UIViewController {
         button("删除本地副本", #selector(deleteRecord))
         let scope = UILabel()
         scope.numberOfLines = 0
-        scope.text = "仅识别文件结构，版本与来源未知。下方连接测试不使用配对文件。卸载前请删除钥匙串副本。"
+        scope.text = "先测回环，再验证配对。已有记录无需重新配对。"
         stack.addArrangedSubview(scope)
 #if ARCA_RP
         button("查找本机 RP 端口（可选）", #selector(discover))
 #endif
-        button("Test connection", #selector(runTest))
+        button("1 · 测试回环", #selector(runTest))
+#if ARCA_RP
+        button("2 · 验证配对与只读服务", #selector(readService))
+        button("本机配对（无记录时）", #selector(createPair))
+#endif
         button("Cancel", #selector(cancel))
-        button("Retry", #selector(runTest))
         button("Clear logs", #selector(clear))
         button("Copy sanitized diagnostics", #selector(copyReport))
         stack.addArrangedSubview(log)
@@ -149,6 +152,7 @@ final class LabController: UIViewController {
         cover.isHidden = true
         view.addSubview(cover)
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         monitor.pathUpdateHandler = { [weak self] path in
@@ -189,7 +193,22 @@ final class LabController: UIViewController {
         }
     }
 
-    private func runRP() {
+    @objc private func readService() { runRP(.read) }
+
+    @objc private func createPair() {
+        guard !busy, presentedViewController == nil else { return }
+        guard SecItemCopyMatching(LocalRecord.query as CFDictionary,nil) == errSecItemNotFound else {
+            status.text = "已有记录或钥匙串不可用，不会覆盖。请直接验证只读服务。"
+            return
+        }
+        let alert = UIAlertController(title:"仅与这台 iPhone 配对",
+            message:"确认当前地址由代理回送到本机。系统可能请求信任。新记录仅保存到本机钥匙串。",preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"取消",style:.cancel))
+        alert.addAction(UIAlertAction(title:"开始配对",style:.default) { [weak self] _ in self?.runRP(.create) })
+        present(alert,animated:true)
+    }
+
+    private func runRP(_ mode: RPMode) {
         guard !busy, cover.isHidden, !processingFile, pendingDocument == nil else { return }
         discovery?.stop()
         discovery = nil
@@ -199,14 +218,18 @@ final class LabController: UIViewController {
             status.text = "请核对本机回送地址和 RP 端口"
             return
         }
-        var query = LocalRecord.query
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
-              let bytes = item as? Data, let kind = RecordKind.inspect(bytes), kind != .classic else {
-            status.text = "需要本机钥匙串中可读取的 RPPairing 记录"
-            return
-        }
+        let bytes: Data
+        if mode == .read {
+            var query = LocalRecord.query
+            query[kSecReturnData as String] = true
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
+                  let value = item as? Data, let kind = RecordKind.inspect(value), kind != .classic else {
+                status.text = "请导入 RPPairing 或使用本机配对"
+                return
+            }
+            bytes = value
+        } else { bytes = Data() }
         busy = true
         generation += 1
         let ticket = generation
@@ -214,27 +237,27 @@ final class LabController: UIViewController {
         history = []
         log.text = ""
         failure.text = "最近失败 · 无"
-        pairing.text = "本机保存 · RPPairing · 本次验证中"
-        let job = RPAttempt { [weak self] line in
+        let job = RPAttempt(mode: mode, store: LocalRecord.addPaired) { [weak self] line in
             guard let self, self.generation == ticket else { return }
             self.status.text = line
-            self.history.append("D11 " + line)
+            self.history.append("D12 " + line)
             self.log.text = self.history.joined(separator:"\n")
         }
         attempt = job
-        status.text = "正在检查本机配对记录"
+        status.text = "正在测试本机回送路径"
         DispatchQueue.global(qos:.userInitiated).async {
             let result = job.run(bytes, ipNumber, ep.port)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.busy = false
                 self.attempt = nil
-                let reason = RPAttempt.message(result)
+                let reason = job.message(result)
                 let line = result == 0 ? reason : self.status.text.map { $0 + " · " + reason } ?? reason
                 self.status.text = line
-                self.pairing.text = result == 0 ? "本次配对验证及只读服务通过 · 未独立核验设备身份" : "本机保存 · 未完成全部验证"
+                if mode == .create { self.refreshRecord() }
+                if mode == .read && result == 0 { self.pairing.text = "本次配对及只读服务通过 · 未独立核验设备身份" }
                 if result != 0 { self.failure.text = "最近失败 · " + line }
-                self.history.append("D11 " + line)
+                self.history.append("D12 " + line)
                 self.log.text = self.history.joined(separator:"\n")
             }
         }
@@ -242,7 +265,7 @@ final class LabController: UIViewController {
 #endif
     @objc private func runTest() {
 #if ARCA_RP
-        runRP()
+        runRP(.route)
 #else
         status.text = "仅导入测试构建，未链接通信组件"
 #endif
@@ -255,7 +278,7 @@ final class LabController: UIViewController {
         attempt?.stop()
         attempt = nil
         if busy {
-            history.append("D11 · 中止 · " + source.rawValue)
+            history.append("D12 · 中止 · " + source.rawValue)
             log.text = history.joined(separator:"\n")
             status.text = "已中止"
         }
@@ -273,18 +296,22 @@ final class LabController: UIViewController {
     private func pathUpdated(_ path: NWPath) {
         guard paths.update(path) else { return }
         reset(source: .path)
-        status.text = "网络变化 · 确认目标仍属于本人后点 Retry"
+        status.text = "网络变化 · 请重新测试回环"
     }
 
     @objc private func pause() {
         cover.isHidden = false
+        // A system consent sheet temporarily deactivates the app.
+        if !busy { background() }
+    }
+    @objc private func background() {
         reset(source: .background)
         status.text = "已暂停 · 返回后请重新测试"
     }
 
     @objc private func resume() {
         cover.isHidden = true
-        reset(source: .resume)
+        if !busy { reset(source: .resume) }
     }
 
     @objc private func cancel() {
@@ -528,12 +555,39 @@ private enum LocalRecord {
 }
 
 #if ARCA_RP
+private extension LocalRecord {
+    // Only an explicit new pairing may add a record. Never replace an imported one.
+    static func addPaired(_ bytes: Data) -> Bool {
+        guard RecordKind.inspect(bytes) == .remote else { return false }
+        var add = query
+        add[kSecValueData as String] = bytes
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        guard SecItemAdd(add as CFDictionary,nil) == errSecSuccess else { return false }
+        var check = query
+        check[kSecReturnData as String] = true
+        var stored: CFTypeRef?
+        return SecItemCopyMatching(check as CFDictionary,&stored) == errSecSuccess && (stored as? Data) == bytes
+    }
+}
+
+private enum RPMode: UInt8 { case route = 0, read = 1, create = 2 }
 // The worker owns the callback context for exactly one synchronous FFI call.
 private final class RPAttempt: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
     private let update: (String) -> Void
-    init(_ update: @escaping (String) -> Void) { self.update = update }
+    let mode: RPMode
+    private let store: (Data) -> Bool
+    init(mode:RPMode, store:@escaping (Data)->Bool, update: @escaping (String) -> Void) {
+        self.mode = mode
+        self.store = store
+        self.update = update
+    }
+    private func accept(_ bytes: Data) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !cancelled && mode == .create && store(bytes)
+    }
     func stop() { lock.lock(); cancelled = true; lock.unlock() }
     private func progress(_ step: Int32) -> Bool {
         lock.lock()
@@ -544,25 +598,37 @@ private final class RPAttempt: @unchecked Sendable {
             "连接 RP 端点", "TCP 已连接，等待 RP 握手", "RP 握手通过，验证配对",
             "配对验证通过，请求隧道端口", "连接协商的隧道端口", "建立 TLS-PSK / CDTunnel",
             "隧道已建立，发现 RSD 服务", "RSD 已响应，连接受信任服务",
-            "服务已接入，只读查询系统版本", "只读响应有效"
+            "服务已接入，只读查询系统版本", "只读响应有效", "等待系统配对确认", "保存并回读配对记录"
         ]
         guard (1...stages.count).contains(Int(step)) else { return false }
-        let line = "\(step)/10 · " + stages[Int(step)-1]
+        let line = stages[Int(step)-1]
         DispatchQueue.main.async { self.update(line) }
         return true
     }
     func run(_ data:Data, _ ip:UInt32, _ port:UInt16) -> Int32 {
         data.withUnsafeBytes { (buffer:UnsafeRawBufferPointer) in
-            arca_probe(buffer.bindMemory(to:UInt8.self).baseAddress,buffer.count,ip,port,
-                       Unmanaged.passUnretained(self).toOpaque()) { context, step in
+            arca_probe(mode.rawValue, buffer.bindMemory(to:UInt8.self).baseAddress,buffer.count,ip,port,
+                       Unmanaged.passUnretained(self).toOpaque(), { context, step in
                 guard let context else { return false }
                 return Unmanaged<RPAttempt>.fromOpaque(context).takeUnretainedValue().progress(step)
-            }
+            }, { context, bytes, count in
+                guard let context, let bytes, (1...131072).contains(count) else { return false }
+                return Unmanaged<RPAttempt>.fromOpaque(context).takeUnretainedValue().accept(Data(bytes:bytes,count:count))
+            })
         }
     }
-    static func message(_ code:Int32) -> String {
+    func message(_ code:Int32) -> String {
         switch code {
-        case 0: return "配对、隧道、RSD 和只读查询通过"
+        case 0:
+            switch mode {
+            case .route: return "L3 · RP 握手通过，未验证身份"
+            case .read: return "配对、隧道、RSD 和只读查询通过"
+            case .create: return "配对记录已保存，请验证只读服务"
+            }
+        case 7: return "当前端点需要额外 PIN，请使用已有配对文件"
+        case 8: return "新记录未能保存或回读"
+        case 9: return "连接被拒绝，请核对 RP 端口"
+        case 10: return "系统拒绝连接，请核对回送对端和本地网络权限"
         case 1: return "当前步骤未通过"
         case 2: return "超时"
         case 3: return "已取消"
