@@ -1,0 +1,33 @@
+name: P04 isolated auth policy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: macos-15-intel
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile only the pinned auth subset for iPhone
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          git init --quiet "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
+          python3 Research/AuthEngine/prepare.py "$RUNNER_TEMP/source" "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          cargo fetch --locked --quiet --target aarch64-apple-ios
+          if ! cargo build --locked --offline --target aarch64-apple-ios --lib > build.txt 2>&1; then
+            grep -E '^error|^ *-->' build.txt | sed -E 's#(/Users/|/home/)[^/]+/#/build/#g' | head -15 || true
+            exit 1
+          fi
+          test -s target/aarch64-apple-ios/debug/libarca_auth_policy.rlib
+          echo 'P04 iOS ARM64 Rust compilation passed. No device session or IPA.'
