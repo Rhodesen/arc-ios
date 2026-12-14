@@ -1,7 +1,9 @@
 import Foundation
 import CryptoKit
 import ZIPFoundation
+#if canImport(AnisetteKit)
 import AnisetteKit
+#endif
 
 // Only handles public static assets. No account state, provisioning, or executable loading.
 private final class AppleOnly: NSObject, URLSessionDownloadDelegate {
@@ -20,7 +22,7 @@ private final class AppleOnly: NSObject, URLSessionDownloadDelegate {
 }
 
 enum Resources {
-    enum Failure: String, Error { case download, package, contents, cache, provider }
+    enum Failure: String, Error { case unauthorized, download, package, contents, cache, provider }
     static let size: Int64 = 142139820
     private static let digest = "9aab4e3bfd44b509dd657b030d46df536c5592512c256fc59012cce47a2e9c9c"
     private static let files = [
@@ -41,7 +43,7 @@ enum Resources {
         return true
     }
 
-    private static func fetch(into directory: URL) async throws {
+    private static func fetch(into directory: URL?) async throws {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false
         cfg.urlCredentialStorage = nil
@@ -51,6 +53,7 @@ enum Resources {
         let source = URL(string: "https://apps.mzstatic.com/content/android-apple-music-apk/applemusic.apk")!
         let (apk, response) = try await session.download(from: source)
         defer { try? FileManager.default.removeItem(at: apk) }
+        if (response as? HTTPURLResponse)?.statusCode == 401 { throw Failure.unauthorized }
         guard response.url == source, (response as? HTTPURLResponse)?.statusCode == 200,
               try apk.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(size),
               try hash(Data(contentsOf: apk, options: .alwaysMapped)) == digest else { throw Failure.package }
@@ -66,10 +69,17 @@ enum Resources {
                 data.append(chunk)
             }
             guard crc == entry.checksum, data.count == length, hash(data) == sha else { throw Failure.contents }
-            try data.write(to: directory.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
+            if let directory {
+                try data.write(to: directory.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
+            }
         }
     }
 
+    static func verifyDownload() async throws {
+        try await fetch(into: nil)
+    }
+
+    #if canImport(AnisetteKit)
     static func check(offline: Bool, testCorruption: Bool) async throws {
         let fm = FileManager.default
         let base = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -100,4 +110,5 @@ enum Resources {
         }
         #endif
     }
+    #endif
 }
