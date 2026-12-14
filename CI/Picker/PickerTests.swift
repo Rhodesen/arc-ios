@@ -26,7 +26,7 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(app.staticTexts["LocalFilename"].exists)
             #endif
             let item = app.descendants(matching:.any).matching(
-                NSPredicate(format:"label BEGINSWITH %@", name.components(separatedBy:".")[0])).firstMatch
+                NSPredicate(format:"label BEGINSWITH %@ AND label CONTAINS 'bytes'", name.components(separatedBy:".")[0])).firstMatch
             let browse = app.buttons["Browse"].firstMatch
             _ = browse.waitForExistence(timeout:35)
             for label in ["FixtureSource","Continue","Browse","On My iPhone","FixtureSource","Browse","On My iPhone","FixtureSource"] {
@@ -61,6 +61,7 @@ final class PickerTests: XCTestCase {
             let ok = done && current.exists && current.label == name && result.isHittable && !item.exists
                 && result.label.contains("已收到文件回调") && result.label.contains("读取成功 · " + String(Samples.data(name).count) + " 字节")
                 && (name == "Example.txt" || result.label.contains("RPPairing"))
+            print("PickerLab checks",done,current.exists,current.exists && current.label == name,result.exists && result.isHittable,!item.exists)
             print("PickerLab integrated",name,ok)
             #else
             let result = app.staticTexts[expected]
