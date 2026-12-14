@@ -44,4 +44,12 @@ D12：回环握手不传入凭据；读取服务时才传入已有记录。只�
 
 独立 CI 内编译、验证构造不等于向用户交付链接后的 IPA。GPLv2 与 AGPLv3 组合分发问题未解决，不能据此推断所有私下实验都被禁止。另一个独立问题是 Apple APK 组件在其他应用实际执行的许可，已有下载和内容校验证据不足以证明此项。解锁需要适用授权或可替代的合规提供方，并审查组合许可和完整对应源码交付。详见 [固定版本与条款](Research/LOCAL_ANISETTE.md)。
 
-预览目标仅依赖 ZIPFoundation，保留 MIT 许可。按需检验固定 Apple 包并释放临时文件，不执行或持久化运行库，无认证输入。isideload 未接入，后续须排除其缺省远端路径和服务端重定向，先在拒绝第三方出口的测试下验证缺少本地提供方会停止。成功条件分别为本地生成、登录、按需双重认证、开发者令牌、免费团队只读响应。HTTP 401 与 Apple -80046 保留所属步骤，不推定为密码错误。不得回传账户、令牌或原始响应。
+上版预览（已撤回）仅依赖 ZIPFoundation，保留 MIT 许可。按需检验固定 Apple 包并释放临时文件，不执行或持久化运行库，无认证输入。isideload 未接入，后续须排除其缺省远端路径和服务端重定向，先在拒绝第三方出口的测试下验证缺少本地提供方会停止。成功条件分别为本地生成、登录、按需双重认证、开发者令牌、免费团队只读响应。HTTP 401 与 Apple -80046 保留所属步骤，不推定为密码错误。不得回传账户、令牌或原始响应。
+
+
+### 当前认证准入复核
+
+- [isideload 0.6.4 构造器](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/builder.rs#L82-L99) 允许注入提供方，但缺省会实例化远程 V3。这里是缺省选路，未证实显式本地失败后也回退。[模块](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/anisette/mod.rs#L1) 无条件声明远程支持。仅关默认 Cargo features 不足以证明隔离。
+- 构造器调试默认关闭。[HTTP 构造](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/grandslam.rs#L239-L266) 可在调试时放宽 TLS，未见 Apple 专属跳转策略；[开发者错误输出](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev/developer_session.rs#L128-L149) 会把服务端文本传给日志接口。正式集成必须移除远程缺省分支、禁止敏感日志和调试 TLS，限制初始请求与跳转，实测无提供方、超时和无效记录时均无第三方出口。现未引入或接触真实凭据。
+- [Apple 开发者协议的可执行代码条款](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/#b331) 对下载执行和解释代码分别作限制，不等于 Apple Music 组件再分发许可。当前未取得明确的组件嵌入授权，亦未解决 [AGPL 与固定 GPLv2 组件组合分发问题](https://github.com/mahee96/AnisetteKit/issues/1)。禁止据此推导所有私人实验均违法。构建期提取、首次自动获取都不能解决独立执行授权及 Apple 开发者令牌接受性。仍需要可核实的许可或经批准的替代提供方。
+- [同一修订的响应处理](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/grandslam.rs#L177-L195) 先将非成功 HTTP 状态转换为错误，解析失败又可能附上正文。禁止将底层错误链交给 UI 或日志。HTTP 401 只取数值和发起阶段；[令牌状态](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/apple_account.rs#L583-L590) 只允许结构化读取错误码，不从整段错误文本猜测 -80046。两者目前均无真机结果。
