@@ -47,8 +47,15 @@ def verify(path):
                 # Upstream licenses contain public copyright contacts. Pin the exact bytes.
                 require(hashlib.sha256(data).hexdigest() == "3ae4d0a29b34d796a41079c90b395d588a0cd86b9d6d23f3b9b28216305bd469", "Dependency notices changed")
                 continue
-            require(not re.search(rb"/(?:Users|home)/[^/]+/|BEGIN [^\n]*PRIVATE KEY|github_pat_|gh[pousr]_[A-Za-z0-9]{20,}|[\w.+-]{1,64}@[\w.-]{1,255}\.[a-zA-Z]{2,}", data),
+            require(not re.search(rb"/(?:Users|home)/[^/]+/|BEGIN [^\n]*PRIVATE KEY|github_pat_|gh[pousr]_[A-Za-z0-9]{20,}", data),
                     "Private marker in bundle")
+            for match in re.finditer(rb"[\w.+-]{1,64}@[\w.-]{1,255}\.[a-zA-Z]{2,}", data):
+                # Public upstream attribution embedded by ring 0.17.14 ARM assembly.
+                # Only this exact contact in the executable is recognized.
+                digest = hashlib.sha256(match.group()).hexdigest()
+                require(name == root + "TransportLab" and
+                        digest == "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+                        f"Unrecognized contact marker at offset {match.start()}, length {len(match.group())}")
         require(root + "Notices.txt" in names, "Missing licenses")
         info = plistlib.loads(archive.read(root + "Info.plist"))
         require(info["CFBundleIdentifier"] == "org.example.ArcaTransportLab", "Unexpected bundle ID")
