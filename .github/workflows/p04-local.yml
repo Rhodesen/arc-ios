@@ -11,5 +11,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Build for iPhone and check offline startup twice in Simulator
+      - name: Build for iPhone and check Apple assets and offline reuse in Simulator
         run: bash Research/LocalAnisette/verify.sh

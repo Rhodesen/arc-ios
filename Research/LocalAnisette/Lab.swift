@@ -51,18 +51,25 @@ final class Lab: UIResponder, UIApplicationDelegate {
         self.window = window
         window.rootViewController = screen
         window.makeKeyAndVisible()
-        do {
-            let expected = try LocalCheck.run()
-            label.text = expected
-                ? "Arca · P04-A\n本地初始化受阻。缺少已核验的运行库。\n未发起登录或网络请求。"
-                : "Arca · P04-A\n依赖检查结果异常，已停止。"
-            #if targetEnvironment(simulator)
-            if expected, let phase = CommandLine.arguments.first(where:{ ["initial","restart"].contains($0) }) {
-                let target = FileManager.default.temporaryDirectory.appendingPathComponent(phase)
-                try Data("blocked-as-expected".utf8).write(to:target,options:.atomic)
+        label.text = "Arca · P04-A2\n正在检查本地资源。首次从 Apple 下载约 142 MB。"
+        Task {
+            let phase = CommandLine.arguments.contains("restart") ? "restart" : "initial"
+            let result: String
+            do {
+                guard try LocalCheck.run() else { throw Resources.Failure.provider }
+                try await Resources.check(offline: phase == "restart", testCorruption: phase == "restart")
+                result = "verified"
+                label.text = "两个 arm64 文件校验及客户端构造通过。未执行运行库或生成认证数据。"
+            } catch {
+                result = (error as? Resources.Failure)?.rawValue ?? "io"
+                label.text = "资源预检失败（" + result + "），已停止。"
             }
+            #if targetEnvironment(simulator)
+            let target = FileManager.default.temporaryDirectory.appendingPathComponent(phase)
+            do { try Data(result.utf8).write(to: target, options: .atomic) }
+            catch { label.text = "无法保存测试状态。" }
             #endif
-        } catch { label.text = "Arca · P04-A\n离线检查失败，已停止。" }
+        }
         return true
     }
 }

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp Lab.swift project.rb "$work/"
+cp Lab.swift Resources.swift project.rb "$work/"
 cd "$work"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
@@ -40,11 +40,16 @@ xcrun simctl install "$device" "$work/Derived/Build/Products/Release-iphonesimul
 for phase in initial restart; do
     xcrun simctl launch "$device" "$bundle" "$phase" >/dev/null
     result="$(xcrun simctl get_app_container "$device" "$bundle" data)/tmp/$phase"
-    for i in {1..120}; do [[ -s "$result" ]] && break; sleep 1; done
-    if [[ ! -s "$result" || "$(cat "$result")" != "blocked-as-expected" ]]; then
-        echo "P04 unexpected preflight outcome: $phase"
+    for i in {1..270}; do [[ -s "$result" ]] && break; sleep 1; done
+    if [[ ! -s "$result" || "$(cat "$result")" != "verified" ]]; then
+        if [[ -s "$result" ]] && grep -Eq '^(io|cache|provider|contents|package|download)$' "$result"; then
+            echo "P04 failed: $phase $(cat "$result")"
+        else
+            echo "P04 missing simulator result: $phase"
+        fi
         exit 1
     fi
-    echo "P04 $phase: missing + two incomplete sets rejected; empty files pass upstream existence check only; local generation BLOCKED"
+    echo "P04 $phase: arm64 library digests and provider construction passed"
+    if [[ $phase == restart ]]; then echo "P04 offline cache passed and corrupted copy rejected"; fi
     xcrun simctl terminate "$device" "$bundle"
 done
