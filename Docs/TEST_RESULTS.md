@@ -153,3 +153,7 @@ Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/�
 [Actions 49333204981](https://github.com/Rhodesen/arc-ios/actions/runs/49333204981) · 8f7819c · macos-15-intel、Xcode 16.4、iOS SDK 18.5。独立 UIKit 实验 BUILD_PASSED，未签名 iPhone arm64 与模拟器构建成功。真机目标未携带描述文件、.so 或 .pb。
 
 模拟器首次启动和终止进程后重启均通过预设断言。每次使用新目录，空目录和分别缺一个库时真实构造函数抛出 librariesNotFound。两个同名空文件仅通过存在性检查，未加载执行。未发起认证、未验证跨启动持久化。真实本地生成 BLOCKED，免费签名与 iOS 27.0.1 真机 UNVERIFIED。见[依赖与解锁条件](Research/LOCAL_ANISETTE.md)。
+
+### P04-A2
+
+[Actions 49341219705](https://github.com/Rhodesen/arc-ios/actions/runs/49341219705) · 506ee33 · Xcode 16.4 / SDK 18.5。未签名 iPhone arm64 与模拟器构建通过。模拟器首次下载官方包、两库摘要校验、客户端构造、终止后禁用下载复用、同长度损坏副本拒绝均通过。未执行库、未测 Apple 初始化、生成、登录或团队查询。APK v2 签名由独立 Linux 检查验证，应用使用固定摘要。无 IPA 发布。

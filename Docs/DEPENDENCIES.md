@@ -40,3 +40,5 @@ D11 例外更新：实际静态链接 crates.io idevice 0.1.68（MIT，见 Resea
 D12 取代 D11 的 crates.io idevice。复用 [SideStore 固定的设备库](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/DeviceGateway/Package.swift) 对应的 [idevice 0.1.68-ss-3e55c84](https://github.com/SideStore/idevice/tree/3e55c8486b2057e40c1f74aaaa1155c82341cf76) MIT 源码。只编译所需功能，Cargo.lock 仅此来源变更，许可通知摘要一致。SideStore、minimuxer、SideInstaller、LocalDevVPN 仅作调用链与配置参考，不复制业务或 UI。配对文件导入、钥匙串仍由 D10 本地实现负责。
 
 P04-A 仅 [隔离实验](Research/LOCAL_ANISETTE.md) 使用 AnisetteKit db8b410（LICENSE 为 AGPL-3.0）和其清单锁定的 Unicorn 2.1.4-xcf-a53ddc9（GPL-2.0，SwiftPM SHA-256 核验）。组合分发许可和 ADI 资源权利未确认，不发布链接产物，不接入 D13。SideSign、AltSign 未确认独立授权，仅对照。
+
+P04-A2 新增 [ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/tree/e7048f0569f0ba37df26f8357f560b9d25e9a284)（MIT，活跃维护），仅独立实验读取固定摘要 APK。输出文件名固定，不信任归档路径。后续分发须附带 MIT 许可。

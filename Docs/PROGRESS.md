@@ -1,6 +1,6 @@
 # P04-A · BLOCKED
 
-D13 已验收冻结。本地提供方缺少来源和许可均已核实的运行库，详见 [可行性记录](Research/LOCAL_ANISETTE.md)。P04-B 至 D 未启动。
+D13 已验收冻结。官方 APK 获取、双库预检与模拟器离线复用通过。执行及组合分发许可待核实，免费真机生成与 Apple 服务接受均未验证，详见 [可行性记录](Research/LOCAL_ANISETTE.md)。P04-B 至 D 未启动。
 
 ## 历史进度
 
