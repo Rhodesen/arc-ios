@@ -4,8 +4,8 @@ on:
     inputs:
       stage:
         type: choice
-        default: storage
-        options: [baseline, parse, storage]
+        default: lab
+        options: [baseline, parse, storage, lab]
 env:
   STAGE: ${{ inputs.stage }}
 permissions:

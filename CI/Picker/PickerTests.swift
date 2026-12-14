@@ -14,10 +14,17 @@ final class PickerTests: XCTestCase {
                 if previous.isEmpty { app.launch() } else { app.activate() }
                 previous = name
             }
+            #if LAB
+            let button = app.buttons["本地导入配对文件"]
+            #else
             let button = app.buttons["Import"]
+            #endif
             guard button.waitForExistence(timeout:12), button.isHittable else { return XCTFail("Missing import") }
             sleep(2)
             button.tap()
+            #if LAB
+            XCTAssertFalse(app.staticTexts["LocalFilename"].exists)
+            #endif
             let item = app.descendants(matching:.any).matching(
                 NSPredicate(format:"label BEGINSWITH %@", name.components(separatedBy:".")[0])).firstMatch
             let browse = app.buttons["Browse"].firstMatch
@@ -46,9 +53,20 @@ final class PickerTests: XCTestCase {
             #if STORE
             if name == "Sample.plist" { expected += " · verified" }
             #endif
+            #if LAB
+            let outcome = name == "Example.txt" ? "无法解析 XML 或二进制 plist" : "保存并回读成功"
+            let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",outcome)).firstMatch
+            let done = result.waitForExistence(timeout:20)
+            let current = app.staticTexts["LocalFilename"]
+            let ok = done && current.exists && current.label == name && result.isHittable && !item.exists
+                && result.label.contains("已收到文件回调") && result.label.contains("读取成功 · " + String(Samples.data(name).count) + " 字节")
+                && (name == "Example.txt" || result.label.contains("RPPairing"))
+            print("PickerLab integrated",name,ok)
+            #else
             let result = app.staticTexts[expected]
             let ok = result.waitForExistence(timeout:15) && result.isHittable && !item.exists
             print("PickerLab verified",expected,ok)
+            #endif
             if !ok {
                 print("PickerLab visible", app.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
                 print("PickerLab actions", app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })

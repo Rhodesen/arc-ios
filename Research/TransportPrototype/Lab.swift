@@ -31,6 +31,7 @@ final class LabController: UIViewController {
     private let port = UITextField()
     private let pairing = UILabel()
     private let traceLabel = UILabel()
+    private let selectedName = UILabel()
     private var activePicker: UIDocumentPickerViewController?
     private var processingFile = false
     private var importSteps = [String]()
@@ -64,7 +65,7 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D8"
+        title.text = "Arca Transport Lab · D9"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
@@ -98,9 +99,13 @@ final class LabController: UIViewController {
         refreshRecord()
         let hint = UILabel()
         hint.numberOfLines = 0
-        hint.text = "只勾选一个本机 plist 或 XML，再点“打开”。有效记录会替换旧副本。"
+        hint.text = "轻点一个本机配对文件。识别成功后替换旧副本，原文件不变。"
         stack.addArrangedSubview(hint)
         button("本地导入配对文件", #selector(openLocalPicker))
+        selectedName.lineBreakMode = .byTruncatingMiddle
+        selectedName.accessibilityIdentifier = "LocalFilename"
+        selectedName.isHidden = true
+        stack.addArrangedSubview(selectedName)
         traceLabel.numberOfLines = 0
         traceLabel.accessibilityIdentifier = "ImportTrace"
         traceLabel.font = .preferredFont(forTextStyle: .footnote)
@@ -147,7 +152,7 @@ final class LabController: UIViewController {
         if result != .matched { failure.text = "最近失败 · " + result.advice }
         let detail = trace?.summary ?? ""
         let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D8 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
+        let entry = "D9 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
         history = Array((history + [entry]).suffix(12))
         log.text = history.joined(separator: "\n")
     }
@@ -292,12 +297,11 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
             step("已有操作进行中，请等待")
             return
         }
+        selectedName.isHidden = true
+        selectedName.text = nil
         importSteps.removeAll()
         step("已点击导入")
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.propertyList, .xml], asCopy: false)
-        // Multi-select provides a visible selection and a separate Open action.
-        // Accept exactly one URL below, before requesting any access.
-        picker.allowsMultipleSelection = true
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
         picker.delegate = self
         activePicker = picker
         step("已设置代理 · 正在展示")
@@ -306,7 +310,7 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
             picker.presentationController?.delegate = self
             self.step("选择器已展示 · 等待系统回调")
         }
-        importWatch = Timer.scheduledTimer(timeInterval: 25, target: self,
+        importWatch = Timer.scheduledTimer(timeInterval: 60, target: self,
             selector: #selector(checkPicker), userInfo: nil, repeats: false)
     }
 
@@ -320,7 +324,7 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
         let linked = picker.delegate === self
         step(linked ? "代理仍在 · 未收到文件" : "选择器代理失效")
         let alert = UIAlertController(title:"系统还没有返回文件",
-            message:"请只勾选一个文件，再点“打开”。如果点了仍无响应，可结束本次选择。尚未读取或保存。",
+            message:"尚未收到文件。若点选后一直停留，请结束选择。原记录未改变。",
             preferredStyle:.alert)
         alert.addAction(UIAlertAction(title:"继续选择",style:.cancel))
         alert.addAction(UIAlertAction(title:"结束选择",style:.default) { _ in
@@ -362,14 +366,24 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
             step("未读取 · 请只选择一个文件")
             return
         }
+        // UIKit owns the import URL. Finish the bounded read before returning
+        // from the delegate. Only immutable bytes cross into the background.
+        selectedName.text = url.lastPathComponent
+        selectedName.isHidden = false
+        let bytes: Data
+        do {
+            bytes = try LocalRecord.readCopy(url, report:step)
+            step("读取成功 · \(bytes.count) 字节")
+        } catch {
+            step("停止 · " + ImportFailure.classify(error, fallback:.read).rawValue)
+            return
+        }
         processingFile = true
         DispatchQueue.global(qos: .userInitiated).async {
             func report(_ line: String) {
                 DispatchQueue.main.async { self.step(line) }
             }
             do {
-                let bytes = try LocalRecord.load(url, report: report)
-                report("读取成功 · \(bytes.count) 字节")
                 try ImportFile.process(bytes, report:report, save:LocalRecord.save)
             } catch {
                 report("停止 · " + ImportFailure.classify(error, fallback:.read).rawValue)
@@ -387,7 +401,13 @@ extension LabController: UIDocumentPickerDelegate, UIAdaptivePresentationControl
         alert.addAction(UIAlertAction(title:"取消",style:.cancel))
         alert.addAction(UIAlertAction(title:"删除",style:.destructive) { _ in
             let status = SecItemDelete(LocalRecord.query as CFDictionary)
-            if status == errSecSuccess || status == errSecItemNotFound { self.refreshRecord() }
+            if status == errSecSuccess || status == errSecItemNotFound {
+                self.selectedName.text = nil
+                self.selectedName.isHidden = true
+                self.importSteps.removeAll()
+                self.step("本机副本已删除")
+                self.refreshRecord()
+            }
             else { self.pairing.text = "删除失败，请解锁后重试" }
         })
         present(alert,animated:true)
@@ -402,23 +422,20 @@ private enum LocalRecord {
          kSecAttrSynchronizable as String:false]
     }
 
-    static func load(_ url: URL, report: @escaping (String) -> Void) throws -> Data {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        report(scoped ? "系统已授权访问" : "未获得额外授权 · 检查可读性")
-        let info = try url.resourceValues(forKeys:[.isRegularFileKey,.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey])
-        guard info.isRegularFile == true else { throw ImportFailure.unavailable }
-        try ImportFile.checkCloud(ubiquitous:info.isUbiquitousItem == true,
-            downloaded:info.ubiquitousItemDownloadingStatus == .current || info.ubiquitousItemDownloadingStatus == .downloaded)
-        report("正在协调文件访问")
-        var issue: NSError?
-        var result: Result<Data,Error>?
-        NSFileCoordinator().coordinate(readingItemAt:url, options:.withoutChanges, error:&issue) { local in
-            report("协调通过 · 正在读取")
-            result = Result { try ImportFile.read(local) }
+    static func readCopy(_ url: URL, report: (String) -> Void) throws -> Data {
+        let fm = FileManager.default
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let temp = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        guard parent == temp || parent.hasPrefix(temp + "/") else { throw ImportFailure.permission }
+        let attributes = try fm.attributesOfItem(atPath:url.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw ImportFailure.unavailable }
+        report("已确认应用临时副本")
+        let result = Result { try ImportFile.read(url) }
+        do { try fm.removeItem(at:url) }
+        catch {
+            report("临时副本清理失败 · 不保存")
+            throw ImportFailure.permission
         }
-        if let issue { throw ImportFailure.classify(issue, fallback:.coordination) }
-        guard let result else { throw ImportFailure.coordination }
         return try result.get()
     }
 
