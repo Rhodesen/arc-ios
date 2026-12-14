@@ -1,116 +1,102 @@
 import UIKit
 
-extension UIColor {
-    static let paper = UIColor { $0.userInterfaceStyle == .dark ?
-        UIColor(white: 0.09, alpha: 1) : UIColor(red: 0.982, green: 0.978, blue: 0.956, alpha: 1) }
-    static let leaf = UIColor { $0.userInterfaceStyle == .dark ?
-        UIColor(red: 0.52, green: 0.82, blue: 0.66, alpha: 1) :
-        UIColor(red: 0.15, green: 0.40, blue: 0.30, alpha: 1) }
+struct AppItem {
+    let name: String
+    let icon: UIImage
+    let remaining: String
+    let fraction: Float
+}
+struct ContainerItem {
+    let name: String
+    let icon: UIImage
+    let instances: Int
 }
 
-func label(_ text: String, _ style: UIFont.TextStyle, _ color: UIColor = .label) -> UILabel {
-    let l = UILabel()
-    l.text = text
-    l.textColor = color
-    l.numberOfLines = 0
-    l.font = .preferredFont(forTextStyle: style)
-    l.adjustsFontForContentSizeCategory = true
-    return l
-}
-
-private func stack(_ views: [UIView], axis: NSLayoutConstraint.Axis = .horizontal, gap: CGFloat = 10) -> UIStackView {
-    let s = UIStackView(arrangedSubviews: views)
-    s.axis = axis
-    s.spacing = gap
-    if axis == .horizontal { s.alignment = .center }
-    return s
-}
-
-private func button(_ title: String, _ icon: String? = nil, pill: Bool = false,
-                    action: @escaping () -> Void) -> UIButton {
-    var c = pill ? UIButton.Configuration.tinted() : .plain()
-    c.cornerStyle = .capsule
-    c.title = title
-    c.image = icon.flatMap { UIImage(systemName: $0) }
-    c.imagePadding = 5
-    c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
-        var output = input
-        output.font = .preferredFont(forTextStyle: .subheadline)
-        return output
-    }
-    let b = UIButton(configuration: c)
-    b.addAction(UIAction { _ in action() }, for: .touchUpInside)
-    b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-    b.setContentCompressionResistancePriority(.required, for: .horizontal)
-    return b
-}
-
-private func mount(_ child: UIView, in parent: UIView, x: CGFloat = 0, y: CGFloat = 0) {
-    parent.addSubview(child)
-    child.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-        child.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: x),
-        child.trailingAnchor.constraint(equalTo: parent.trailingAnchor, constant: -x),
-        child.topAnchor.constraint(equalTo: parent.topAnchor, constant: y),
-        child.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -y)
-    ])
-}
-
-final class Library: UIViewController, UITableViewDataSource, UITableViewDelegate {
-    private let items = [("Tide", "water.waves", UIColor.systemBlue),
-                         ("Papertrail", "paperplane.fill", UIColor.systemOrange),
-                         ("Grove", "leaf.fill", UIColor.leaf),
-                         ("Orbit", "circle.hexagongrid.fill", UIColor.systemIndigo)]
-    private let table = UITableView(frame: .zero, style: .plain)
-    private let nav = ["Library", "Spaces", "Plugins"]
+final class Library: UIViewController {
+    var apps: [AppItem] = []
+    var containers: [ContainerItem] = []
+    var quota: String?
+    var refresh: ((Int?) -> Void)?
+    let link = Connection()
+    private let scroll = UIScrollView()
+    private let body = DS.column([], 0)
+    private let status = DS.action("", size: 14, tint: DS.secondary, block: nil)
+    private let dot = UIView()
+    private var tabs: [UIButton] = []
+    private(set) var buttons: [UIButton] = []
+    private(set) var rows: [UIControl] = []
     private var page = 0
-    private var tabs = [UIButton]()
-    private var days = [2, 4, 6]
-    private lazy var all = button("Refresh all", "arrow.clockwise") { [weak self] in self?.refresh(nil) }
+    private let avatar = DS.action("", icon: "person.fill", size: 17, block: nil)
+    private let ids = DS.action("App IDs  未获取", icon: "chevron.right", size: 13, tint: DS.secondary, block: nil)
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .paper
-        let account = button("", "person.crop.circle.fill") { [weak self] in
-            self?.navigationController?.pushViewController(Device(), animated: true)
+        view.backgroundColor = DS.paper
+        let brand = DS.text("Arca", 34, .semibold)
+        avatar.isEnabled = true
+        avatar.square(44)
+        DS.surface(avatar, DS.wash, 22)
+        avatar.accessibilityLabel = "Account"
+        avatar.addAction(UIAction { [weak self] _ in self?.openAccount() }, for: .touchUpInside)
+        let header = DS.row([brand, UIView(), avatar])
+        let (dock, controls) = DS.dock { [weak self] i in
+            guard let self, self.page != i else { return }
+            DS.change(self.body) { self.select(i) }
         }
-        account.setPreferredSymbolConfiguration(.init(pointSize: 30), forImageIn: .normal)
-        account.accessibilityLabel = "设备预检"
-        let top = stack([label("Arca", .largeTitle), UIView(), label("模拟数据", .caption1, .secondaryLabel), account])
-        table.backgroundColor = .clear
-        table.separatorStyle = .none
-        table.dataSource = self
-        table.delegate = self
-        table.showsVerticalScrollIndicator = false
-        let icons = ["square.stack.fill", "square.grid.2x2", "puzzlepiece.extension"]
-        tabs = nav.indices.map { i in
-            let b = button(nav[i], icons[i]) { [weak self] in self?.select(i) }
-            b.configuration?.imagePlacement = .top
-            b.configuration?.contentInsets = .zero
-            return b
+        tabs = controls
+        for v in [header, scroll, dock] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(v)
         }
-        let plus = button("", "plus") { [weak self] in self?.show("导入与创建", "本原型使用模拟数据，不读取私人文件。") }
-        plus.accessibilityLabel = "导入与创建"
-        plus.configuration = .filled()
-        plus.configuration?.image = UIImage(systemName: "plus")
-        plus.configuration?.cornerStyle = .capsule
-        plus.widthAnchor.constraint(equalToConstant: 50).isActive = true
-        plus.heightAnchor.constraint(equalToConstant: 50).isActive = true
-        let bar = stack(tabs, gap: 0)
-        bar.distribution = .fillEqually
-        let body = stack([top, table, stack([bar, plus], gap: 12)], axis: .vertical, gap: 12)
-        let container = UIView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(container)
-        let guide = view.safeAreaLayoutGuide
+        scroll.addSubview(body)
+        body.translatesAutoresizingMaskIntoConstraints = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.alwaysBounceVertical = true
+        let safe = view.safeAreaLayoutGuide
+        let width = dock.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -40)
+        width.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 18),
-            container.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -18),
-            container.topAnchor.constraint(equalTo: guide.topAnchor, constant: 8),
-            container.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8)
+            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: DS.margin),
+            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -DS.margin),
+            header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 5),
+            scroll.bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -14),
+            scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            body.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * DS.margin),
+            body.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: DS.margin),
+            body.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -DS.margin),
+            body.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            body.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            dock.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            dock.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -10),
+            width, dock.widthAnchor.constraint(lessThanOrEqualToConstant: 420)
         ])
-        mount(body, in: container)
+        status.isEnabled = true
+        status.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Account.diagnostics(self.link, from: self)
+        }, for: .touchUpInside)
+        dot.square(8)
+        dot.layer.cornerRadius = 4
+        ids.configuration?.imagePlacement = .trailing
+        ids.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
+        ids.isEnabled = true
+        ids.addAction(UIAction { [weak self] _ in
+            self?.navigationController?.pushViewController(Account.ids(), animated: true)
+        }, for: .touchUpInside)
+        link.update = { [weak self] in self?.displayConnection() }
+        displayConnection()
         select(0)
+    }
+
+    private func displayConnection() {
+        status.configuration?.title = link.status
+        status.accessibilityValue = link.pairing
+        dot.backgroundColor = link.verified ? DS.sage : DS.secondary.withAlphaComponent(0.55)
+        if let account = (presentedViewController as? UINavigationController)?.viewControllers.first as? Account {
+            account.tableView.reloadData()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -121,112 +107,166 @@ final class Library: UIViewController, UITableViewDataSource, UITableViewDelegat
         super.viewWillDisappear(animated)
         navigationController?.setNavigationBarHidden(false, animated: animated)
     }
+    private func openAccount() {
+        let nav = UINavigationController(rootViewController: Account(link))
+        nav.sheetPresentationController?.prefersGrabberVisible = true
+        present(nav, animated: true)
+    }
+    private func add(_ v: UIView, after: CGFloat = 0) {
+        body.addArrangedSubview(v)
+        body.setCustomSpacing(after, after: v)
+    }
+
     private func select(_ index: Int) {
         page = index
         for (i, tab) in tabs.enumerated() {
-            tab.tintColor = i == index ? .leaf : .secondaryLabel
-            tab.accessibilityTraits = i == index ? [.selected, .button] : .button
+            tab.configuration?.baseForegroundColor = i == index ? DS.forest : DS.secondary
+            tab.backgroundColor = i == index ? DS.wash : .clear
+            tab.accessibilityTraits = i == index ? [.button, .selected] : .button
         }
-        table.reloadData()
-    }
-
-    private func refresh(_ index: Int?) {
-        if let index { days[index] = 7 } else { days = days.map { _ in 7 } }
-        table.reloadData()
-        UISelectionFeedbackGenerator().selectionChanged()
-        UIAccessibility.post(notification: .announcement, argument: "模拟续签完成")
-    }
-
-    private func show(_ title: String, _ message: String) {
-        let detail = UIViewController()
-        detail.title = title
-        detail.view.backgroundColor = .paper
-        mount(label(message, .title3), in: detail.view, x: 26)
-        navigationController?.pushViewController(detail, animated: true)
-    }
-
-    private var indices: [Int] { page == 0 ? [0,1,2,3] : (page == 1 ? [3] : []) }
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { indices.count + 1 }
-    func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.backgroundColor = .clear
-        cell.selectionStyle = .none
-        if path.row == 0 {
-            let header = stack([label(nav[page], .title1)], axis: .vertical, gap: 16)
-            if page == 0 {
-                let stats = stack(["Installed   3 / 3", "App IDs   6 / 10"].map { label($0, .headline, .leaf) })
-                stats.distribution = .fillEqually
-                stats.backgroundColor = UIColor.leaf.withAlphaComponent(0.085)
-                stats.layer.cornerRadius = 18
-                stats.isLayoutMarginsRelativeArrangement = true
-                stats.directionalLayoutMargins = .init(top: 20, leading: 14, bottom: 20, trailing: 10)
-                header.addArrangedSubview(stats)
-                header.addArrangedSubview(stack([label("Native apps", .headline), UIView(), all], gap: 0))
-            } else if page == 2 {
-                header.addArrangedSubview(label("No plugins", .body, .secondaryLabel))
+        body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        buttons.removeAll()
+        rows.removeAll()
+        scroll.contentOffset = .zero
+        if index == 2 {
+            add(DS.text("Plugins", 23, .semibold), after: 20)
+            add(unavailable("puzzlepiece.extension", "插件管理暂未开放"))
+            return
+        }
+        if index == 0 {
+            add(DS.row([dot, status, UIView(), ids], 7), after: 12)
+            let line = UIView()
+            line.backgroundColor = DS.rule
+            line.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+            add(line, after: 21)
+            #if REVIEW_FIXTURES && targetEnvironment(simulator)
+            if !apps.isEmpty { add(DS.text("DEBUG PREVIEW   ·   仅布局样例", 12, .semibold, DS.forest), after: 6) }
+            #endif
+            let count = DS.row([DS.text(quota ?? "额度未知", 12, .medium, DS.secondary)], 0)
+            count.pad(4, 8)
+            DS.surface(count, DS.quiet, 10)
+            let all = DS.action("Refresh all", icon: "arrow.clockwise", size: 13,
+                                block: refresh.map { run in { run(nil) } })
+            all.isEnabled = refresh != nil && !apps.isEmpty
+            all.accessibilityIdentifier = "all"
+            add(DS.row([DS.text("Installed", 22, .semibold), count, UIView(), all], 8), after: 10)
+            if apps.isEmpty {
+                add(empty(), after: 32)
+            } else {
+                let list = DS.column([], 0)
+                for (i, item) in apps.enumerated() { list.addArrangedSubview(appRow(i, item)) }
+                DS.surface(list)
+                add(list, after: 30)
             }
-            mount(header, in: cell.contentView, y: 6)
-            return cell
         }
-        let i = indices[path.row - 1]
-        let item = items[i]
-        let image = UIImageView(image: UIImage(systemName: item.1))
-        image.contentMode = .center
-        image.tintColor = .white
-        image.layer.cornerRadius = 13
-        image.backgroundColor = item.2
-        image.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        image.heightAnchor.constraint(equalToConstant: 48).isActive = true
-        let native = i < days.count
-        let status = native ? (days[i] == 7 ? "Refreshed · 7 days" : "\(days[i]) days left") : "Container app"
-        let content = stack([label(item.0, .headline), label(status, .subheadline, .secondaryLabel)], axis: .vertical, gap: 4)
-        let row = stack([image, content], gap: 12)
-        if native {
-            let refresh = button("Refresh", pill: true) { [weak self] in self?.refresh(i) }
-            refresh.accessibilityIdentifier = "refresh-\(i)"
-            row.addArrangedSubview(refresh)
-        } else { cell.accessoryType = .disclosureIndicator }
-        if !native && page == 0 {
-            mount(stack([label("Spaces", .headline), row], axis: .vertical, gap: 18), in: cell.contentView, y: 18)
-        } else { mount(row, in: cell.contentView, y: 12) }
-        return cell
+        add(DS.text(index == 0 ? "Containers" : "Spaces", 22, .semibold), after: 16)
+        if containers.isEmpty {
+            add(unavailable("square.on.square", "容器功能暂未开放"))
+        } else {
+            for i in stride(from: 0, to: containers.count, by: 2) {
+                let grid = DS.row([tile(containers[i]), i + 1 < containers.count ? tile(containers[i+1]) : UIView()])
+                grid.alignment = .fill
+                grid.distribution = .fillEqually
+                add(grid, after: 12)
+            }
+        }
     }
 
-    func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
-        guard path.row > 0 else { return }
-        let i = indices[path.row - 1]
-        show(items[i].0, i < days.count ? "模拟签名剩余 \(days[i]) 天" : "模拟容器应用")
+    private func empty() -> UIView {
+        let art = UIView()
+        art.square(84)
+        for (i, angle) in [-0.24, 0.16, 0].enumerated() {
+            let plane = UIView(frame: CGRect(x: CGFloat([7, 25, 16][i]), y: CGFloat([11, 14, 21][i]), width: 52, height: 52))
+            DS.surface(plane, [DS.wash, DS.sage.withAlphaComponent(0.46), DS.card][i], 15)
+            plane.transform = CGAffineTransform(rotationAngle: CGFloat(angle))
+            art.addSubview(plane)
+            if i == 2 {
+                plane.layer.shadowOpacity = 0.09
+                plane.layer.shadowRadius = 5
+                plane.layer.shadowOffset = CGSize(width: 0, height: 2)
+                plane.pin(DS.symbol("square.grid.2x2", 22, tint: DS.sage))
+            }
+        }
+        let account = DS.action("Apple Account", icon: "chevron.right", size: 14) { [weak self] in self?.openAccount() }
+        account.configuration?.imagePlacement = .trailing
+        account.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
+        let group = DS.column([art, DS.text("尚未获取应用", 17, .semibold),
+                               DS.text("Apple Account 未登录", 14, .regular, DS.secondary), account], 7)
+        group.alignment = .center
+        group.pad(20, 12)
+        DS.surface(group)
+        return group
     }
-    func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt path: IndexPath,
-                   point: CGPoint) -> UIContextMenuConfiguration? {
-        guard path.row > 0 else { return nil }
-        let i = indices[path.row - 1]
+    private func unavailable(_ icon: String, _ message: String) -> UIView {
+        let mark = DS.symbol(icon, 19, tint: DS.secondary)
+        mark.square(42)
+        DS.surface(mark, DS.quiet, 13)
+        let row = DS.row([mark, DS.text(message, 15, .regular, DS.secondary)])
+        DS.surface(row, DS.card, 19)
+        row.pad(17, 16)
+        return row
+    }
+    private func tile(_ item: ContainerItem) -> UIView {
+        let icon = UIImageView(image: item.icon)
+        icon.square(38)
+        let v = DS.column([icon, DS.text(item.name, 16, .semibold), DS.text("\(item.instances) 个实例", 13, .regular, DS.secondary)], 6)
+        v.alignment = .leading
+        v.pad(16, 16)
+        DS.surface(v)
+        return v
+    }
+    private func appRow(_ i: Int, _ item: AppItem) -> UIView {
+        let control = UIControl()
+        control.tag = i
+        control.isAccessibilityElement = true
+        control.accessibilityLabel = item.name + " " + item.remaining
+        control.accessibilityTraits = .button
+        control.addAction(UIAction { [weak self] _ in self?.detail(i) }, for: .touchUpInside)
+        control.addInteraction(UIContextMenuInteraction(delegate: self))
+        let mark = UIImageView(image: item.icon)
+        mark.square(46)
+        let progress = UIProgressView(progressViewStyle: .bar)
+        progress.progressTintColor = DS.sage
+        progress.trackTintColor = DS.quiet
+        progress.progress = item.fraction
+        let info = DS.column([DS.text(item.name, 16, .semibold), DS.text(item.remaining, 13, .regular, DS.secondary), progress], 4)
+        let content = DS.row([mark, info])
+        content.isUserInteractionEnabled = false
+        control.pin(content)
+        let refreshButton = DS.action("Refresh", size: 13, block: refresh.map { run in { run(i) } })
+        refreshButton.widthAnchor.constraint(equalToConstant: 84).isActive = true
+        refreshButton.accessibilityLabel = "Refresh " + item.name
+        let capsule = UIView()
+        capsule.isUserInteractionEnabled = false
+        DS.surface(capsule, DS.wash, 15)
+        let buttonArea = UIView()
+        buttonArea.pin(capsule)
+        buttonArea.pin(refreshButton)
+        capsule.transform = CGAffineTransform(scaleX: 1, y: 0.72)
+        let v = DS.row([control, buttonArea], 18)
+        v.pad(15, 16)
+        rows.append(control)
+        buttons.append(refreshButton)
+        return v
+    }
+    private func detail(_ i: Int) {
+        let vc = UIViewController()
+        vc.title = apps[i].name
+        vc.view.backgroundColor = DS.paper
+        vc.view.pin(DS.text(apps[i].remaining, 18), inset: 24)
+        navigationController?.pushViewController(vc, animated: true)
+    }
+}
+
+extension Library: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let i = interaction.view?.tag, apps.indices.contains(i) else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            var actions = [UIAction(title: "Details") { [weak self] _ in
-                self?.show(self?.items[i].0 ?? "", "模拟应用详情")
-            }]
-            if i < 3 {
-                actions.append(UIAction(title: "Refresh") { [weak self] _ in self?.refresh(i) })
-            }
-            return UIMenu(children: actions)
+            let details = UIAction(title: "Details", image: UIImage(systemName: "info.circle")) { [weak self] _ in self?.detail(i) }
+            let renew = UIAction(title: "Refresh", image: UIImage(systemName: "arrow.clockwise"),
+                                 attributes: self?.refresh == nil ? .disabled : []) { [weak self] _ in self?.refresh?(i) }
+            return UIMenu(children: [details, renew])
         }
     }
-    #if targetEnvironment(simulator)
-    func smoke() -> Bool {
-        let path = IndexPath(row: 1, section: 0)
-        let cell = tableView(table, cellForRowAt: path)
-        func find(_ v: UIView) -> UIButton? {
-            if v.accessibilityIdentifier == "refresh-0" { return v as? UIButton }
-            for child in v.subviews { if let found = find(child) { return found } }
-            return nil
-        }
-        find(cell)?.sendActions(for: .touchUpInside)
-        guard days == [7,4,6], tableView(table, contextMenuConfigurationForRowAt: path, point: .zero) != nil else { return false }
-        all.sendActions(for: .touchUpInside)
-        guard days == [7,7,7] else { return false }
-        tableView(table, didSelectRowAt: path)
-        return navigationController?.topViewController?.title == "Tide"
-    }
-    #endif
 }
