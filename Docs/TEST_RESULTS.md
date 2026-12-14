@@ -130,3 +130,16 @@ Linux Swift 18/18。Rust 以临时生成的密钥测试结构、键对不匹配�
 Swift 18/18，Rust debug 和 release 各 4/4，包含小栈三入口回归。外部虚构服务跨语言联测：取消、EOF、异常数据、超时均停止；合法握手通过、空握手拒绝、主动配对才发送 setupManualPairing 且 EOF 不保存。D10 导入及原存储实现比对一致。无真实配对数据参与。LocalDevVPN、Surge、系统配对、只读服务和真机稳定性均 UNVERIFIED。
 
 [GitHub Actions D12](https://github.com/Rhodesen/arc-ios/actions/runs/49266154143) 03b7065，Swift 18/18，Rust 4/4，BUILD_PASSED。下载复核 ZIP 摘要及未签名 iPhone arm64 IPA，build 13，1015973 字节，SHA-256 c2ac3b530940d2ca5ef76be0c245e5c2403cc77df6f53f6f49e39c94b126d1f2。
+
+### D12 · 用户复开实测
+
+DEVICE_VERIFIED：iOS 27.0.1 上使用已导入 RPPairing，重新打开后无需再次导入，RP 握手、配对验证、TLS-PSK/CDTunnel、RSD、受信任设备服务、系统版本有效只读响应均通过。仅本次只读调用，不代表持续在线。此前环境为 Surge，成功反馈未重述当次代理，暂不将两种环境分别标为已通过。LocalDevVPN 独立对照、另一代理独立对照、本机自配对、重签续期和真机切网恢复均无本次证据。
+
+### D13 · 启动状态与回环端口
+
+Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/已加载和认证/在线状态分离，单次发现仅限自动端口且尚未完成握手，手动端口不覆盖。Swift → Rust 本地虚构服务：同进程握手成功、断开失败、再次成功；取消、EOF、错误数据与超时均正确停止。两档调用栈各 12/12 正常处理 EOF。D12 的钥匙串、RP 库和 TransportKit 均比对一致。D13 真实网络切换、Bonjour 实机发现和本机配对未验证。
+
+[真机目标构建 27c80f3](https://github.com/Rhodesen/arc-ios/actions/runs/49272803782) Swift 18/18、Rust 4/4、未签名 arm64 IPA（build 14）复检通过。ZIP 摘要及包中权限、文件类型、许可通知已核对。IPA SHA-256 66a240ec95f3d7188108c164f0b661727ccb63eceffb20f8ba41e797aaf3efe9。
+
+[独立启动检查](https://github.com/Rhodesen/arc-ios/actions/runs/49286387694) SIMULATOR_VERIFIED 3/3。模拟器隔离副本使用虚构文件直接走 importDocument、钥匙串和原启动界面，三个进程分别验证首次保存、强制结束后重开、原包覆盖安装后重开。后两次无文件名，标签显示已有记录、已保存、已加载、未认证、未连接。未执行第三方重签或真实设备认证。
+[选择器第一次](https://github.com/Rhodesen/arc-ios/actions/runs/49275590420) 首次断言超时但后续画面已回读成功，随后两次通过，第四次未找到导入按钮。[再测](https://github.com/Rhodesen/arc-ios/actions/runs/49281578392) XCTest 合成点击超时。整组未通过，和独立恢复测试分开记录。

@@ -24,3 +24,10 @@ Tailscale 社区方案 | 是 / 覆盖网及反射 | 协调与外部节点，可�
 [SideStore 讨论 #368](https://github.com/SideStore/SideStore/issues/368)涉及代理规则与失败反馈，缺少一致测试条件，不据此判定支持或不支持。T 编号对应 TEST_PLAN 中 NET-T 用例。
 
 P02 取代原测试优先级。先试用户现有路径，LocalDevVPN 作为已有安装的基准。Shadowrocket、ClashMi、Surge、Stash、Loon、Quantumult X、sing-box 客户端共享 PROXY-T01–06。独立与内置 WireGuard 分别按 WG-T03、04 对照。以上 Arca 真机结果均 UNVERIFIED。StosVPN、Tailscale 仅保留历史，不作验收项。
+
+| 复开实测 | 配对方式 | 结果 |
+|---|---|---|
+| D12 · iOS 27.0.1，成功报告未重述代理 | 导入 RPPairing | DEVICE_VERIFIED 至可信服务只读查询 |
+| Surge | 导入 RPPairing | 既有测试环境，D12 成功路径归属待确认 |
+| LocalDevVPN | 导入 RPPairing | UNVERIFIED，暂无独立实测 |
+| 任一路径 | 本机自配对 | UNVERIFIED，不能用导入结果替代 |
