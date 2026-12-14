@@ -17,4 +17,4 @@ P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测�
 P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
 P02-C | TESTING | D2 发送前 EOF，等待真实协议响应
 P03-A | IN_PROGRESS | 与 P02-C 联合验收，文件识别与保存待真机，身份与只读服务未验证
-P03-A-IMPORT | BLOCKED | D8 模拟器点打开未收到 URL。需验证系统选择回调及真机实际导入。
+P03-A-IMPORT | REVIEW | D9 真实系统选择、解析、回读及构建门禁通过，待真机验证
