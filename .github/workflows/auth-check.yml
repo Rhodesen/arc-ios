@@ -24,7 +24,7 @@ jobs:
           git -C "$RUNNER_TEMP/source" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
           python3 Research/AuthEngine/prepare.py "$RUNNER_TEMP/source" "$RUNNER_TEMP/check"
           cd "$RUNNER_TEMP/check"
-          cargo fetch --locked --quiet --target aarch64-apple-ios
+          cargo fetch --locked --quiet
           if ! cargo build --locked --offline --target aarch64-apple-ios --lib > build.txt 2>&1; then
             grep -E '^error|^ *-->' build.txt | sed -E 's#(/Users/|/home/)[^/]+/#/build/#g' | head -15 || true
             exit 1
