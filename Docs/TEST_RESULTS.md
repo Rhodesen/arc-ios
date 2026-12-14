@@ -185,3 +185,12 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
 - 公开 V3 client_info 单次无账户 GET 返回 200，平台字段声明 Mac。尚未验证运营者的实际运行环境、留存及服务容量。无真实凭据进入测试、CI 或仓库。D13 核心与验收标签无差异。
 - 真机待验收。首次同意后由本人登录并按需输入验证码，检查免费团队与首个团队三项只读权限，强制退出重开确认会话恢复。仅报告阶段与错误码，不发送账户、团队名、验证码或截图。真实授权均 UNVERIFIED。
 - [Actions 构建](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329) dd6733b，Xcode 16.4，iPhone arm64 BUILD_PASSED。[未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329/artifacts/16814275501) 2,528,110 字节，下载后复核 SHA-256 94fc71b84d55a5e5e30be160156d032a95feb2efbab62bbbc36ff244a34ba955 与 CI 相同。ZIP 校验通过，包内仅 Mach-O、Info.plist、Notices.txt。无签名载入命令、描述文件或额外授权。新增第 18 项仅测试取消和未同意分支，未改变包内逻辑。
+
+## P04 验收 / P05 预验收
+
+- 用户在 iPhone 报告 Apple ID 登录、授权、免费团队查询、证书与 App IDs 及描述文件读取、Keychain 持久化、重启恢复、免密码重验均通过。P04-B/C/D 对应范围 DEVICE_VERIFIED / USER_ACCEPTED。独立验证码分支、付费团队与过期处理未报告。
+- Linux P04 隔离 18/18，P05 Rust 资源操作门禁 1/1。D13 常规用例首次跳过服务测试，Tests/local.py 启用本地服务后 18/18 通过。未改已验收核心。
+- 本地 OpenSSL 临时密钥、合成证书及 CMS 夹具。CSR 自检、失效证书、错配私钥、不受信描述文件拒绝通过。合成资源测试覆盖额度缺失、不足、重复 ID、计划变动不写入、申请结果未知不重发、注册成功但应答中断后同步复用。无 Apple 账户资源写入。
+- Linux Swift 6.1.2、LLVM lld 19，编译自有 C 源至 arm64 iOS Mach-O。主应用、扩展、Framework、dylib 连签两次，分别校验 CMS、代码页，核对主应用签名特殊槽及扩展描述文件。验证禁用扩展、篡改检测、输出 CRC/文件哈希与输入不变。七类异常归档均被拒绝。测试端合成证书不能证明 Apple 签名链、安装或运行通过。
+- Actions 49405225106 排队未分配机器，取消后改用 P04 同款 macOS runner。[首次编译](https://github.com/Rhodesen/arc-ios/actions/runs/49406073481) 在 libc++ 路径迭代绑定临时值失败，改只读引用，Clang 复测后 [03113fb 复建](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798) Xcode 16.4 BUILD_PASSED。
+- [未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798/artifacts/16814804521) 下载后确认 3,900,976 字节，SHA-256 bc9eeb23cffd5d9a5dd22b7fd1c6db7cc63ab13edd6287db5fa43efb56765286 与 CI 一致。外层和 Probe 都为 arm64 iOS，无签名载入命令、私钥或真实描述文件。提取实际内置 Probe（8,981 字节 IPA），在 Linux 用相同签名桥接与临时证书再签两次，CMS、代码页、特殊槽、篡改检测、封包及原包不变通过。未用 Apple 实际签名材料，不计为 iPhone 签名成功。

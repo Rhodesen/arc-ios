@@ -1,8 +1,10 @@
-# P04 · Mac 辅助认证真机验证
+# P05 · 本地签名真机验收前
 
-[dd6733b 测试包](https://github.com/Rhodesen/arc-ios/actions/runs/49400419329) 已构建并复核，离线 18 项通过。等待 iOS 27.0.1 本机测试。
+[03113fb 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798)，内置 Probe 已在 Linux 使用临时密钥连签两次，详见 TEST_RESULTS。
 
-已批准第三方 Mac Anisette 辅助，未批准第三方代理账户认证。[独立登录包](../Research/AuthEngine/README.md) 覆盖首次同意、按需双重认证、令牌、团队查询、首个团队只读检查和 Keychain 恢复。只接受真实 Apple 授权作为通过依据。功能均待真机验证，未进入 P05。D13、正式 UI、Android 实验冻结。
+P04 用户确认七项通过，测试包源码已推送标签 p04-device-verified（dd6733b）。Apple ID 登录、开发者授权、免费团队、三类资源读取、Keychain、重启和免密码重验均 DEVICE_VERIFIED / USER_ACCEPTED。未单独报告验证码或付费团队。D13 与 P04 核心保持冻结。
+
+P05 独立测试包沿用原账户容器。首次使用自有 Probe，确认前只读，签名后检查再次预检时的资源复用。真实申请、注册和 Apple 描述文件、真机签名仍 UNVERIFIED。无真实账户材料参与开发或 CI。禁止进入 P06。
 
 ## 历史进度
 

@@ -48,3 +48,9 @@ P04-A2 新增 [ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/t
 仅在隔离目录从 [isideload 0.6.4](https://github.com/nab138/isideload/tree/aa13fece9b77eee5f16c682a1e36d3306a9befc9) 的 Git 对象生成认证和团队查询子集，保存 MIT 许可及 Cargo.lock。没有引入安装、签名、远程 V3、系统钥匙串后端或全局错误格式化器。Linux 依赖元数据初筛未发现未声明许可的第三方包，正式分发前另审目标依赖和通知义务。Rustls 的 ring 提供方有不支持后量子算法的弃用警告，生产选型仍待定。
 
 复核 [Unicorn 2.1.4-xcf-a53ddc9](https://github.com/mahee96/unicorn/releases/tag/2.1.4-xcf-a53ddc9)：归档 SHA-256 与 AnisetteKit 清单一致。ios-arm64/libunicorn.a 的 73 个归档成员中实际包含 tci.c.o、neon_helper.c.o，均为 Mach-O arm64 对象。后者 SHA-256 为 `2f707c9a2824699c03f5c7acd2d5c0e582e281c9575046caf595a6605665c218`。来源和 [组合许可疑问](Research/AUTH_OPTIONS.md) 需结合 [具体文件头](https://github.com/mahee96/unicorn/blob/a53ddc9ac6d65b24936d4a37917333fcd816cfd0/qemu/target/arm/neon_helper.c#L1-L8) 及 [待答复问题](https://github.com/mahee96/AnisetteKit/issues/1) 审核。归档成员不证明最终链接使用或证明法律结论。仅做静态检查，未提交二进制。需获得兼容授权或替换有冲突的组件，且另行确认 Apple 专有库独立执行与再分发权。
+
+### P05 · 仅测试包
+
+- [zsign 9299685](https://github.com/zhlynn/zsign/tree/9299685bab7ef99827e06e5dfda93af747386590) MIT。使用 ZBundle 多描述文件签名、Mach-O 和 CMS，保留版权。在临时构建目录关闭日志与外部 csreq、私钥改内存读取、限定描述文件写入范围。独立调用该版本内置 MiniZip（zlib 许可，链接系统 zlib），保留声明。未复用 Feather 的 GPL 界面或 Zeus 专有代码。
+- [OpenSSL 3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) Apache-2.0，固定源归档 SHA-256，静态链接 libcrypto。保留许可声明。仅为原型评估，尚无全量恶意 Mach-O 审计、真机耗时或性能承诺。
+- P04 MIT 代码与原会话。团队描述文件及 CSR 路由分别与 [SideSign Profiles](https://github.com/SideStore/SideSign/blob/752d1ef602aa792a432ffa1e71646dc1ecf7363c/Sources/DeveloperPortal/Profiles.swift#L181-L220) 和 [isideload 开发者服务](https://github.com/nab138/isideload/tree/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev) 核对。未复制 SideSign 或 AltSign 签名源码。
