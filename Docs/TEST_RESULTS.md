@@ -112,3 +112,13 @@ GitHub macOS 26、Xcode 26.6，iPhone 17 Pro 模拟器。每轮同一被测应�
 - [首次集成](https://github.com/Rhodesen/arc-ios/actions/runs/49198030782) 整体失败。应用内 testRealSelection 在五个文件共存时 4/4 通过，合成 plist 连续两次、mobiledevicepairing 保存回读、无效 XML 拒绝。另一用例在来源应用分享菜单没找到目标，未验证系统文件 App。
 - iOS 26.5 [冷启动](https://github.com/Rhodesen/arc-ios/actions/runs/49200491446) 列出 Arca，未见确认按钮。[下一次](https://github.com/Rhodesen/arc-ios/actions/runs/49202381085) 前台等待超时。这一系统的外部入口未通过，不能从日志归因到用户设备。
 - [文件 App 实测](https://github.com/Rhodesen/arc-ios/actions/runs/49204502416) bfed8f2 改用 macOS 15、Xcode 26.3、iOS 26.2，区分启动等待与权限弹窗，应用源码与打包版一致。初始启动有模拟器报错，最终 testOpenIn 通过。长按 → Open With → Arca，已运行 mobiledevicepairing 和冷启动 plist 分别读到 289 字节、识别 RPPairing、钥匙串保存回读。mobiledevicepair 取消显示未更改。两套 UI 测试均来自独立来源应用的本机目录，不覆盖真实 iCloud、第三方提供器、重签或 iPhone。未验证设备认证。
+
+### D10 真机反馈 · DEVICE_VERIFIED（共享流程）
+
+iOS 27.0.1 + Surge。501 字节 XML 识别 RPPairing，钥匙串写入、回读成功。未指明使用哪一入口，文件 App 和应用内选择器各自仍为 SIMULATOR_VERIFIED，真机归属均 UNVERIFIED。冻结 d10-import-checkpoint。旧 TCP 探测连续七次约 7 ms，均为 L2、发送前 EOF。该路径未读取配对记录，无证据表明凭据失效。
+
+### D11 · 通信回归
+
+Linux Swift 18/18。Rust 以临时生成的密钥测试结构、键对不匹配、目标边界和回环服务 EOF。另在 Linux 提取实际 RPAttempt，以 Swift → C ABI → Rust 直连仅本机虚构服务，4/4。服务观察首帧 RPPairing 及 attemptPairVerify，取消、EOF、格式错误、24 秒超时均未报成功，连接关闭。未用真实记录。没有模拟出真机认证成功。
+
+[Actions D11](https://github.com/Rhodesen/arc-ios/actions/runs/49260276187) b6c7322，Xcode 16.4，Swift 18/18，Rust 2/2。首次构建隐私门禁拦截，随后 ARM runner 容量不足；Intel 主机交叉编译时复检拦截邮箱格式。编译路径映射后，仅按精确摘要放行 ring 公开版权联系信息。最终从 GitHub 下载复查 ZIP、未签名 arm64 iPhone IPA（build 12，914339 字节，SHA-256 f1d31c38e92e5e93900e8a1478d52687e896b027db6732a4d810bc748ef51119）、许可通知、Bonjour 注册及导入声明。对照 D10 导入和存储代码一致。Linux Rust 调试和优化配置各 2/2。D11 真机未执行。

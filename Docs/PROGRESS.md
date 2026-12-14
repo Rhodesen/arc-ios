@@ -23,3 +23,6 @@ D9 应用 c3e9ae9，模拟器集成 14163e2，PAIR-02h 四个交互阶段均通�
 2026-12-14 [D9 源码审计](Research/IMPORT_AUDIT.md)。真机反馈导入失败，覆盖先前 REVIEW。未确定具体失败边界，未核验重签后的包。本轮只更新审计和任务状态，冻结其他开发，未构建。
 
 D10 · P03-A-IMPORT REVIEW。应用 c745a8c，测试 bfed8f2，两个入口共用本机导入流程。多文件选择器 4/4，文件 App 打开方式 3/3，模拟器系统版本不同，见 TEST_RESULTS。iOS 27.0.1 重签后行为、真实云端提供器仍 UNVERIFIED。其他任务保持冻结。
+
+D10 · d10-import-checkpoint（029c8bf）。用户确认共享导入、识别、写入和回读真机通过，未指定入口。冻结现有导入流程。旧探测七次发送前 EOF，停止该方向调试。
+D11 · 恢复 P02-C / P03-A，仅测试已保存 RP 记录。下一步核验 iOS 27.0.1 + Surge 的 RP 端口、配对、隧道、RSD 和只读查询。见 Research/TRANSPORT.md。真机全链仍 UNVERIFIED。
