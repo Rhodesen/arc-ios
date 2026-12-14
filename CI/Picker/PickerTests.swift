@@ -85,24 +85,48 @@ final class PickerTests: XCTestCase {
     #if LAB
     @MainActor func testOpenIn() {
         let app = XCUIApplication()
-        let source = XCUIApplication(bundleIdentifier:"org.example.FixtureSource")
+        let files = XCUIApplication(bundleIdentifier:"com.apple.DocumentsApp")
+        func element(_ label: String) -> XCUIElement {
+            files.descendants(matching:.any).matching(NSPredicate(format:"label ==[c] %@",label)).firstMatch
+        }
+        func describe(_ step: String) {
+            print("PickerLab", step, files.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
+            print("PickerLab labels",files.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
+        }
+        app.launch()
         app.terminate()
-        for (index,name) in ["Mobile.mobiledevicepairing","Sample.plist","Mirror.mobiledevicepair"].enumerated() {
-            if index == 0 { source.launch() } else { source.activate() }
-            let button = source.buttons["Open " + name]
-            guard button.waitForExistence(timeout:20) else { return XCTFail("Missing document source") }
-            button.tap()
-            let target = source.descendants(matching:.any).matching(
-                NSPredicate(format:"label CONTAINS[c] 'Arca Transport' OR label CONTAINS[c] 'TransportLab'")).firstMatch
-            if !target.waitForExistence(timeout:8) {
-                let more = source.buttons["More"].firstMatch
+        files.launch()
+        for (index,name) in ["Mobile","Sample","Mirror"].enumerated() {
+            if index > 0 { files.activate() }
+            let item = files.descendants(matching:.any).matching(
+                NSPredicate(format:"label BEGINSWITH %@ AND label CONTAINS 'bytes'",name)).firstMatch
+            for label in ["Continue","Browse","On My iPhone","FixtureSource","Browse","On My iPhone","FixtureSource"] {
+                if item.waitForExistence(timeout:3) && item.isHittable { break }
+                let entry = element(label)
+                if entry.exists && entry.isHittable { entry.tap() }
+            }
+            guard item.waitForExistence(timeout:10), item.isHittable else {
+                describe("files")
+                return XCTFail("Missing document in Files")
+            }
+            item.press(forDuration:1.2)
+            let open = files.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH[c] 'Open With'")).firstMatch
+            guard open.waitForExistence(timeout:8) else {
+                describe("menu")
+                return XCTFail("No Open With menu")
+            }
+            open.tap()
+            let target = files.descendants(matching:.any).matching(
+                NSPredicate(format:"label CONTAINS[c] 'Arca' OR label CONTAINS[c] 'TransportLab'")).firstMatch
+            if !target.waitForExistence(timeout:6) {
+                let more = element("More")
                 if more.exists && more.isHittable { more.tap() }
             }
-            guard target.waitForExistence(timeout:8),target.isHittable else {
-                print("PickerLab choices",source.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
-                print("PickerLab labels",source.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
-                return XCTFail("Cannot select Open In")
+            guard target.waitForExistence(timeout:6),target.isHittable else {
+                describe("choices")
+                return XCTFail("Cannot select Arca")
             }
+            print("PickerLab handler",target.label)
             target.tap()
             guard app.wait(for:.runningForeground,timeout:25) else { return XCTFail("Did not launch Lab") }
             let confirmation = app.buttons[index == 2 ? "取消导入" : "确认导入"]
