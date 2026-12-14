@@ -15,7 +15,7 @@ permissions:
   contents: read
 jobs:
   picker:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -25,6 +25,7 @@ jobs:
         run: |
           set -eo pipefail
           cd CI/Picker
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
           if ! ruby -rxcodeproj -e "exit" 2>/dev/null; then

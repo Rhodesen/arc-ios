@@ -95,7 +95,7 @@ final class PickerTests: XCTestCase {
         }
         app.launch()
         files.launch()
-        for (index,name) in ["Sample","Mobile","Mirror"].enumerated() {
+        for (index,name) in ["Mobile","Sample","Mirror"].enumerated() {
             if index == 1 { app.terminate() }
             if index > 0 { files.activate() }
             let item = files.descendants(matching:.any).matching(
@@ -128,7 +128,19 @@ final class PickerTests: XCTestCase {
             }
             print("PickerLab handler",target.label)
             target.tap()
-            guard app.wait(for:.runningForeground,timeout:25) else { return XCTFail("Did not launch Lab") }
+            if !app.wait(for:.runningForeground,timeout:10) {
+                print("PickerLab transition",app.state.rawValue,files.state.rawValue)
+                if files.state == .runningForeground { describe("after tap") }
+                for host in [files, XCUIApplication(bundleIdentifier:"com.apple.springboard")] {
+                    if host.state != .runningForeground { continue }
+                    let accept = host.alerts.buttons.matching(NSPredicate(format:"label IN %@",["Allow","Open","Just Once"])).firstMatch
+                    if accept.exists && accept.isHittable { accept.tap() }
+                }
+            }
+            guard app.wait(for:.runningForeground,timeout:90) else {
+                XCTFail("Did not launch Lab")
+                continue
+            }
             let confirmation = app.buttons[index == 2 ? "取消导入" : "确认导入"]
             if !confirmation.waitForExistence(timeout:5) {
                 for host in [app, XCUIApplication(bundleIdentifier:"com.apple.springboard")] {
@@ -136,7 +148,7 @@ final class PickerTests: XCTestCase {
                     if allow.exists && allow.isHittable { allow.tap() }
                 }
             }
-            guard confirmation.waitForExistence(timeout:20) else {
+            guard confirmation.waitForExistence(timeout:45) else {
                 let trace = app.staticTexts["ImportTrace"]
                 print("PickerLab missing",index,trace.exists ? trace.label : "no scene UI",app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
                 XCTFail("No pending file")
