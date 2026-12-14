@@ -122,3 +122,11 @@ iOS 27.0.1 + Surge。501 字节 XML 识别 RPPairing，钥匙串写入、回读�
 Linux Swift 18/18。Rust 以临时生成的密钥测试结构、键对不匹配、目标边界和回环服务 EOF。另在 Linux 提取实际 RPAttempt，以 Swift → C ABI → Rust 直连仅本机虚构服务，4/4。服务观察首帧 RPPairing 及 attemptPairVerify，取消、EOF、格式错误、24 秒超时均未报成功，连接关闭。未用真实记录。没有模拟出真机认证成功。
 
 [Actions D11](https://github.com/Rhodesen/arc-ios/actions/runs/49260276187) b6c7322，Xcode 16.4，Swift 18/18，Rust 2/2。首次构建隐私门禁拦截，随后 ARM runner 容量不足；Intel 主机交叉编译时复检拦截邮箱格式。编译路径映射后，仅按精确摘要放行 ring 公开版权联系信息。最终从 GitHub 下载复查 ZIP、未签名 arm64 iPhone IPA（build 12，914339 字节，SHA-256 f1d31c38e92e5e93900e8a1478d52687e896b027db6732a4d810bc748ef51119）、许可通知、Bonjour 注册及导入声明。对照 D10 导入和存储代码一致。Linux Rust 调试和优化配置各 2/2。D11 真机未执行。
+
+### D12 · 主机证据
+
+没有真机崩溃报告。D10 的 runTest 调用 TransportManager，未链接 Rust；D11 在 GCD 工作队列同步调用 arca_probe。Linux 优化构建 Swift → C ABI → Rust，虚构记录、回环服务，限制调用栈 512 KiB 后 D11 12 次中 4 次 SIGSEGV，栈顶观察到 tokio::time::timeout；8 MiB 为 0/12。D12 使用 8 MiB 独立协议线程、堆上 future 后，相同两组均 0/12 崩溃且正确返回 EOF 失败。不能据此确认 iPhone 闪退原因。
+
+Swift 18/18，Rust debug 和 release 各 4/4，包含小栈三入口回归。外部虚构服务跨语言联测：取消、EOF、异常数据、超时均停止；合法握手通过、空握手拒绝、主动配对才发送 setupManualPairing 且 EOF 不保存。D10 导入及原存储实现比对一致。无真实配对数据参与。LocalDevVPN、Surge、系统配对、只读服务和真机稳定性均 UNVERIFIED。
+
+[GitHub Actions D12](https://github.com/Rhodesen/arc-ios/actions/runs/49266154143) 03b7065，Swift 18/18，Rust 4/4，BUILD_PASSED。下载复核 ZIP 摘要及未签名 iPhone arm64 IPA，build 13，1015973 字节，SHA-256 c2ac3b530940d2ca5ef76be0c245e5c2403cc77df6f53f6f49e39c94b126d1f2。

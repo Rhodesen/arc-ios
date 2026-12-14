@@ -10,3 +10,5 @@ ADR-05 | 已确认 | 永久使用公开 Rhodesen/arc-ios。执行 SECURITY.md �
 ADR-06 | 提议 | S1–S4 支持现有路径优先，先不内置 VPN。若无可用路径，先复核路由与端点证据
 ADR-07 | 提议 | S5 支持先验证无凭据协议类型，再独立评估认证。真机拒绝时暂停，不自动升级权限
 ADR-08 | 已确认 | P01 USER_ACCEPTED。P02 优先现有路径，以 LocalDevVPN 为基准，其次日常代理与独立 WireGuard。StosVPN、Tailscale 不要求测试
+ADR-09 | 已确认 | 优先采用可审计、许可证兼容且有实际调用证据的成熟上游；保留纯 UIKit，不引入上游 UI。以 LocalDevVPN 为基准，Surge 等效路径并列验证。无需切换代理。独立 WireGuard 暂缓，取代 ADR-08 对其优先级的安排。
+ADR-10 | 实验 | D12 使用 SideStore 固定版本的 idevice。无凭据握手、验证已有记录、用户主动创建配对分离。未获真机证据前，认证及自配对不作支持承诺。

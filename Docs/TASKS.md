@@ -15,6 +15,6 @@ P01-04 | DONE | USER_ACCEPTED
 P01-05 | DONE | 已验证公开同步及历史身份脱敏
 P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
 P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
-P02-C | TESTING | D10 旧入口仅 L2。核验现有本机路径上的 RP 入口和动态隧道端口
-P03-A | TESTING | D11 已有凭据验证、隧道、RSD、只读服务真机 UNVERIFIED。独立身份绑定仍未证明
+P02-C | TESTING | D12 LocalDevVPN 和 Surge 分别验证无凭据 RP 握手、反复操作及无崩溃，真机 UNVERIFIED
+P03-A | TESTING | SideStore idevice 已有记录验证、隧道、RSD、只读查询、自配对分项真机 UNVERIFIED
 P03-A-IMPORT | DONE | D10 共享导入及回读 DEVICE_VERIFIED，冻结。系统打开与应用内选择各自真机归属均 UNVERIFIED

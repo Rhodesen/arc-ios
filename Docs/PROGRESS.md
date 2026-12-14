@@ -26,3 +26,5 @@ D10 · P03-A-IMPORT REVIEW。应用 c745a8c，测试 bfed8f2，两个入口共�
 
 D10 · d10-import-checkpoint（029c8bf）。用户确认共享导入、识别、写入和回读真机通过，未指定入口。冻结现有导入流程。旧探测七次发送前 EOF，停止该方向调试。
 D11 · 恢复 P02-C / P03-A，仅测试已保存 RP 记录。下一步核验 iOS 27.0.1 + Surge 的 RP 端口、配对、隧道、RSD 和只读查询。见 Research/TRANSPORT.md。真机全链仍 UNVERIFIED。
+
+D12 · P02-C / P03-A TESTING。用户反馈点击闪退，最新称 D10，先前紧接 D11，缺少设备崩溃报告。仅在 D11 等效主机路径复现有限栈崩溃。已换用 SideStore 同版本协议库，保持 D10 导入。按现有 Surge 与可用的 LocalDevVPN 路径分别验证回环、只读服务、稳定性；不覆盖已有记录，不要求切换代理。自配对单独验收。
