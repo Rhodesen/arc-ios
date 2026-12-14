@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,11 +36,11 @@ jobs:
         run: python3 Tests/local.py
       - id: package
         name: Build and inspect unsigned device bundle
-        run: bash Research/TransportPrototype/package-mac.sh "$RUNNER_TEMP/Arca-TransportLab-P02.ipa"
+        run: bash Research/TransportPrototype/package-mac.sh "$RUNNER_TEMP/Arca-TransportLab-D11.ipa"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Arca-TransportLab-P02-unsigned
-          path: ${{ runner.temp }}/Arca-TransportLab-P02.ipa
+          name: Arca-TransportLab-D11-unsigned
+          path: ${{ runner.temp }}/Arca-TransportLab-D11.ipa
           retention-days: 7
           if-no-files-found: error
 

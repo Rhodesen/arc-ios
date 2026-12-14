@@ -28,15 +28,11 @@ final class LabScene: UIResponder, UIWindowSceneDelegate {
 }
 
 final class LabController: UIViewController {
-    private let manager = TransportManager()
     private let monitor = NWPathMonitor()
     private var paths = PathChanges<NWPath>()
-    private var activeTrace: ProbeTrace?
     private enum StopSource: String { case user, path, editing, background, resume }
     private var generation = 0
-    private var pendingChange: Task<Void, Never>?
     private var busy = false
-    private var lastGood: Endpoint?
     private var history = [String]()
     private let target = UITextField()
     private let port = UITextField()
@@ -77,12 +73,12 @@ final class LabController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
         let title = UILabel()
-        title.text = "Arca Transport Lab · D10"
+        title.text = "Arca Transport Lab · D11"
         title.font = .preferredFont(forTextStyle: .title1)
         title.adjustsFontForContentSizeCategory = true
         stack.addArrangedSubview(title)
         let note = UILabel()
-        note.text = "默认候选 · 10.7.0.1，端口 62078。仅在确认是本机 Device IP 后测试。自定义地址请直接修改下方输入框。L3 不验证身份。"
+        note.text = "RPPairing · 49152 仅为候选。请先确认地址由当前代理回送到本机。只读测试，不自动配对。"
         note.numberOfLines = 0
         stack.addArrangedSubview(note)
         for field in [target, port] {
@@ -96,7 +92,7 @@ final class LabController: UIViewController {
         target.text = "10.7.0.1"
         target.accessibilityLabel = "Device IPv4"
         port.accessibilityLabel = "Port"
-        port.text = "62078"
+        port.text = "49152"
         status.text = "等待测试 · 尚无协议结果"
         failure.text = "最近失败 · 无"
         for label in [status, failure, log] {
@@ -138,6 +134,9 @@ final class LabController: UIViewController {
         scope.numberOfLines = 0
         scope.text = "仅识别文件结构，版本与来源未知。下方连接测试不使用配对文件。卸载前请删除钥匙串副本。"
         stack.addArrangedSubview(scope)
+#if ARCA_RP
+        button("查找本机 RP 端口（可选）", #selector(discover))
+#endif
         button("Test connection", #selector(runTest))
         button("Cancel", #selector(cancel))
         button("Retry", #selector(runTest))
@@ -168,82 +167,129 @@ final class LabController: UIViewController {
         stack.addArrangedSubview(b)
     }
 
-    private func record(_ result: Outcome, milliseconds: Int = 0, trace: ProbeTrace? = nil, source: StopSource? = nil) {
-        let line = result.report(milliseconds: milliseconds)
-        status.text = line + (result == .matched ? " · QueryType 匹配 com.apple.mobile.lockdown，未认证" : " · 未验证协议")
-        if result != .matched { failure.text = "最近失败 · " + result.advice }
-        let detail = trace?.summary ?? ""
-        let stop = source.map { " cancel=" + $0.rawValue } ?? ""
-        let entry = "D10 " + line + stop + (detail.isEmpty ? "" : "\n" + detail)
-        history = Array((history + [entry]).suffix(12))
-        log.text = history.joined(separator: "\n")
+#if ARCA_RP
+    private var attempt: RPAttempt?
+    private var discovery: RPDiscovery?
+
+    @objc private func discover() {
+        guard !busy, discovery == nil else { return }
+        view.endEditing(true)
+        status.text = "仅查找本机 Remote Pairing 端口…"
+        let lookup = RPDiscovery()
+        discovery = lookup
+        lookup.find { [weak self, weak lookup] value in
+            guard let self, let lookup, self.discovery === lookup else { return }
+            self.discovery = nil
+            guard let value else {
+                self.status.text = "未解析到唯一本机端口，保留当前输入。可填入已知 RP 端口。"
+                return
+            }
+            self.port.text = String(value)
+            self.status.text = "已填入本机候选端口，确认设备地址后再测试"
+        }
     }
 
-    @objc private func runTest() {
-        guard !busy, cover.isHidden else { return }
+    private func runRP() {
+        guard !busy, cover.isHidden, !processingFile, pendingDocument == nil else { return }
+        discovery?.stop()
+        discovery = nil
         view.endEditing(true)
-        guard let host = target.text, !host.isEmpty else { return record(.noEndpoint) }
-        guard let endpoint = Endpoint(host, port.text ?? "") else { return record(.configuration) }
-        let trace = ProbeTrace()
-        activeTrace = trace
+        guard let ep = Endpoint(target.text ?? "", port.text ?? ""),
+              let ip = IPv4Address(ep.host) else {
+            status.text = "请核对本机回送地址和 RP 端口"
+            return
+        }
+        var query = LocalRecord.query
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary,&item) == errSecSuccess,
+              let bytes = item as? Data, let kind = RecordKind.inspect(bytes), kind != .classic else {
+            status.text = "需要本机钥匙串中可读取的 RPPairing 记录"
+            return
+        }
         busy = true
         generation += 1
         let ticket = generation
-        let existing = lastGood == endpoint ? endpoint : nil
-        status.text = "L0 · 检查当前输入的候选端点…"
-        let start = ProcessInfo.processInfo.systemUptime
-        Task {
-            await pendingChange?.value
-            guard ticket == generation else { return }
-            let results = await manager.run([], existing: existing, manual: endpoint, trace: trace)
-            guard ticket == generation else { return }
-            activeTrace = nil
-            busy = false
-            let result = results.last ?? .noEndpoint
-            lastGood = result == .matched ? endpoint : nil
-            record(result, milliseconds: Int((ProcessInfo.processInfo.systemUptime - start) * 1000), trace: trace)
+        let ipNumber = ip.rawValue.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        history = []
+        log.text = ""
+        failure.text = "最近失败 · 无"
+        pairing.text = "本机保存 · RPPairing · 本次验证中"
+        let job = RPAttempt { [weak self] line in
+            guard let self, self.generation == ticket else { return }
+            self.status.text = line
+            self.history.append("D11 " + line)
+            self.log.text = self.history.joined(separator:"\n")
+        }
+        attempt = job
+        status.text = "正在检查本机配对记录"
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result = job.run(bytes, ipNumber, ep.port)
+            DispatchQueue.main.async {
+                guard self.generation == ticket else { return }
+                self.busy = false
+                self.attempt = nil
+                let reason = RPAttempt.message(result)
+                let line = result == 0 ? reason : self.status.text.map { $0 + " · " + reason } ?? reason
+                self.status.text = line
+                self.pairing.text = result == 0 ? "本次配对验证及只读服务通过 · 未独立核验设备身份" : "本机保存 · 未完成全部验证"
+                if result != 0 { self.failure.text = "最近失败 · " + line }
+                self.history.append("D11 " + line)
+                self.log.text = self.history.joined(separator:"\n")
+            }
         }
     }
+#endif
+    @objc private func runTest() {
+#if ARCA_RP
+        runRP()
+#else
+        status.text = "仅导入测试构建，未链接通信组件"
+#endif
+    }
 
-    private func reset(_ reason: Outcome, source: StopSource, active: Bool? = nil) {
-        if busy { record(reason, trace: activeTrace, source: source) }
-        activeTrace = nil
-        generation += 1
-        lastGood = nil
-        busy = false
-        let previous = pendingChange
-        pendingChange = Task { [manager] in
-            await previous?.value
-            await manager.invalidate(reason)
-            if let active { await manager.setActive(active) }
+    private func reset(source: StopSource) {
+#if ARCA_RP
+        discovery?.stop()
+        discovery = nil
+        attempt?.stop()
+        attempt = nil
+        if busy {
+            history.append("D11 · 中止 · " + source.rawValue)
+            log.text = history.joined(separator:"\n")
+            status.text = "已中止"
         }
+        refreshRecord()
+#endif
+        generation += 1
+        busy = false
     }
 
     @objc private func edited() {
-        reset(.changed, source: .editing)
+        reset(source: .editing)
         status.text = "输入已变更 · 等待测试"
     }
 
     private func pathUpdated(_ path: NWPath) {
         guard paths.update(path) else { return }
-        reset(.changed, source: .path)
+        reset(source: .path)
         status.text = "网络变化 · 确认目标仍属于本人后点 Retry"
     }
 
     @objc private func pause() {
         cover.isHidden = false
-        reset(.changed, source: .background, active: false)
+        reset(source: .background)
         status.text = "已暂停 · 返回后请重新测试"
     }
 
     @objc private func resume() {
         cover.isHidden = true
-        reset(.changed, source: .resume, active: true)
+        reset(source: .resume)
     }
 
     @objc private func cancel() {
         guard busy else { return }
-        reset(.cancelled, source: .user)
+        reset(source: .user)
     }
 
     @objc private func clear() {
@@ -257,34 +303,6 @@ final class LabController: UIViewController {
         UIPasteboard.general.setItems([["public.utf8-plain-text": history.joined(separator: "\n")]],
                                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
         UIAccessibility.post(notification: .announcement, argument: "已复制脱敏诊断")
-    }
-}
-
-private extension Outcome {
-    var advice: String {
-        switch self {
-        case .noEndpoint: return "填写已确认的设备目标"
-        case .configuration: return "核对 IPv4 与端口（1–65535）"
-        case .refused: return "连接被拒绝，核对端口"
-        case .connectTimeout: return "连接超时，核对路径"
-        case .responseTimeout: return "已连接，等待协议响应超时"
-        case .closedBeforeRequest: return "请求发送前连接已关闭，核对设备目标与回环路径"
-        case .emptyReply: return "本地写入后未收到响应，无法判断是否需要配对"
-        case .interrupted: return "连接中断，请复制下方阶段诊断"
-        case .invalid, .oversized: return "响应无效或超限，核对协议"
-        case .permission: return "系统拒绝访问，请检查权限"
-        case .pairing: return "对端返回配对相关错误，停止测试"
-        case .unreachable: return "端点不可达，核对目标与路由"
-        case .cancelled: return "已取消"
-        case .changed: return "路径已变更，请重新确认"
-        case .unsupported: return "当前系统不支持所需连接"
-        case .inactive: return "返回前台后再试"
-        case .busy: return "等待当前测试结束"
-        case .loopbackStopped: return "回送服务未运行"
-        case .peerUnavailable: return "本地 peer 不可用"
-        case .portBusy: return "端口占用，请核对已有服务"
-        case .matched: return "类型匹配"
-        }
     }
 }
 
@@ -508,3 +526,92 @@ private enum LocalRecord {
               (stored as? Data) == bytes else { throw ImportFailure.verify }
     }
 }
+
+#if ARCA_RP
+// The worker owns the callback context for exactly one synchronous FFI call.
+private final class RPAttempt: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private let update: (String) -> Void
+    init(_ update: @escaping (String) -> Void) { self.update = update }
+    func stop() { lock.lock(); cancelled = true; lock.unlock() }
+    private func progress(_ step: Int32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled { return false }
+        if step == 0 { return true }
+        let stages = [
+            "连接 RP 端点", "TCP 已连接，等待 RP 握手", "RP 握手通过，验证配对",
+            "配对验证通过，请求隧道端口", "连接协商的隧道端口", "建立 TLS-PSK / CDTunnel",
+            "隧道已建立，发现 RSD 服务", "RSD 已响应，连接受信任服务",
+            "服务已接入，只读查询系统版本", "只读响应有效"
+        ]
+        guard (1...stages.count).contains(Int(step)) else { return false }
+        let line = "\(step)/10 · " + stages[Int(step)-1]
+        DispatchQueue.main.async { self.update(line) }
+        return true
+    }
+    func run(_ data:Data, _ ip:UInt32, _ port:UInt16) -> Int32 {
+        data.withUnsafeBytes { (buffer:UnsafeRawBufferPointer) in
+            arca_probe(buffer.bindMemory(to:UInt8.self).baseAddress,buffer.count,ip,port,
+                       Unmanaged.passUnretained(self).toOpaque()) { context, step in
+                guard let context else { return false }
+                return Unmanaged<RPAttempt>.fromOpaque(context).takeUnretainedValue().progress(step)
+            }
+        }
+    }
+    static func message(_ code:Int32) -> String {
+        switch code {
+        case 0: return "配对、隧道、RSD 和只读查询通过"
+        case 1: return "当前步骤未通过"
+        case 2: return "超时"
+        case 3: return "已取消"
+        case 4: return "请使用本机私有地址和 RP 高位端口，不能用 62078"
+        case 5: return "RPPairing 记录或密钥不匹配"
+        default: return "本机协议组件未完成"
+        }
+    }
+}
+
+// Browse only on loopback. Never replace the user's peer address with a Bonjour host.
+private final class RPDiscovery: NSObject, NetServiceDelegate {
+    private var browser: NWBrowser?
+    private var service: NetService?
+    private var complete: ((Int?) -> Void)?
+    func find(_ done: @escaping (Int?) -> Void) {
+        complete = done
+        let params = NWParameters()
+        params.requiredInterfaceType = .loopback
+        let browser = NWBrowser(for:.bonjour(type:"_remotepairing._tcp",domain:"local."),using:params)
+        self.browser = browser
+        browser.browseResultsChangedHandler = { [weak self] results,_ in
+            guard let self, self.complete != nil else { return }
+            guard results.count == 1 else { self.finish(nil); return }
+            guard self.service == nil, let result = results.first,
+                  case let .service(name,type,domain,_) = result.endpoint else { return }
+            let value = NetService(domain:domain,type:type,name:name)
+            self.service = value
+            value.delegate = self
+            value.resolve(withTimeout:3)
+        }
+        browser.start(queue:.main)
+        DispatchQueue.main.asyncAfter(deadline:.now()+5) { [weak self] in self?.finish(nil) }
+    }
+    func netServiceDidResolveAddress(_ sender:NetService) {
+        guard sender === service else { return }
+        finish((1024...65535).contains(sender.port) && sender.port != 62078 ? sender.port : nil)
+    }
+    private func finish(_ value:Int?) {
+        let done = complete
+        stop()
+        done?(value)
+    }
+    func stop() {
+        complete = nil
+        browser?.cancel()
+        service?.stop()
+        service = nil
+        browser = nil
+    }
+}
+#endif

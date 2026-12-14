@@ -6,13 +6,17 @@ cd "$(dirname "$0")"
 validator="$PWD/check-ipa.py"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+bash RP/build.sh "$work"
 xcodebuild -quiet -project TransportLab.xcodeproj -target TransportLab \
   -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS=ARCA_RP SWIFT_OBJC_BRIDGING_HEADER="$PWD/RP/Bridge.h" \
+  OTHER_LDFLAGS="$work/libarca_rp.a -framework Security -framework SystemConfiguration -liconv -lresolv" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
   COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
   GCC_GENERATE_DEBUGGING_SYMBOLS=NO OBJROOT="$work/obj" \
   SYMROOT="$work/products" CONFIGURATION_BUILD_DIR="$work/app" build
 app="$work/app/TransportLab.app"
+cp "$work/Notices.txt" "$app/Notices.txt"
 plutil -lint "$app/Info.plist"
 [[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" == iPhoneOS ]]
 [[ -x "$app/TransportLab" && ! -d "$app/_CodeSignature" ]]
