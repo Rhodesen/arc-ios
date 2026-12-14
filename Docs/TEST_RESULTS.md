@@ -171,3 +171,10 @@ P04-A 扩展选型仅源码与公开资料复核，见 [证据](Research/AUTH_OP
 [复测 73d0b0e](https://github.com/Rhodesen/arc-ios/actions/runs/49366221920) 通过设备适配层类型检查与模拟器构建。默认页无虚构数据，未配对时不报验证通过，Refresh all 禁用。隔离测试检查两行禁用续签、按钮宽度、菜单配置及触发详情。已校验下载 ZIP 摘要并目视核对 1206×2622 浅色、深色及 Debug 样例三张截图。未实际长按，未验证大字体、设备端链接、跨应用钥匙串共享或真机复测。仅模拟器审图，无 IPA。独立预览标识与 D13 不同，不推断能读到旧应用钥匙串。
 
 D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过，不构成实际认证证据。未调用 Apple 认证、第三方认证或重复验证 APK。
+
+## P04-Z1 / E1 · 2026-12-14
+
+- [Zeus 版本及 SideSign 调用对照](Research/ZEUS.md) 已核对 21 条发布记录与最新包公开说明，未连接认证服务。D13 核心相对 d13-device-verified、预览与本地实验相对 96972f2 均无差异。
+- Linux 离线认证安全测试 11/11 通过，覆盖提供方缺失与失败、禁止跳转及代理、错误脱敏、令牌与传输错误区分等。本机不受信 TLS 证书在 HTTP 前被拒绝。
+- [首次交叉编译](https://github.com/Rhodesen/arc-ios/actions/runs/49378755284) 离线缺少宿主构建依赖 core_detect，改为按锁文件获取宿主与目标依赖。
+- [复测](https://github.com/Rhodesen/arc-ios/actions/runs/49398119211) BUILD_PASSED，仅 iPhone arm64 Rust 认证子集 rlib。未链接 App，无 IPA。Apple 授权、免费团队和证书流程 UNVERIFIED。

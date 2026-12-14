@@ -18,15 +18,17 @@ P02-B | DONE | DEVICE_VERIFIED / USER_ACCEPTED，D13 诊断应用
 P02-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED，Surge 与 LocalDevVPN、切换及重启
 P03-A | DONE | DEVICE_VERIFIED / USER_ACCEPTED，已有凭据自动复用、本机自配对、认证与只读服务
 P03-A-IMPORT | DONE | DEVICE_VERIFIED / USER_ACCEPTED，导入无闪退、重启状态正确；选择器自动化超时另记
-P04-A | BLOCKED | 官方资源预检已通过。待核实库使用与分发许可、免费签名和 iOS 27.0.1 本地生成。认证方案未定型
-P04-B | TODO | A 通过后才验证登录、双重认证与会话恢复
+P04-Z1 | REVIEW | [Zeus 与 SideStore](Research/ZEUS.md) 分开核实产品说明、源码、真实授权，远端未获批准
+P04-E1 | REVIEW | 隔离 isideload 认证子集，缺少提供方立即返回，TLS 与脱敏测试及 iPhone arm64 编译
+P04-A | BLOCKED | 仅暂停 Android 候选，独立引擎可继续。待核实库使用与分发许可、免费签名和 iOS 27.0.1 本地生成。认证方案未定型
+P04-B | TODO | 提供方解耦，真实登录、双重认证与会话恢复须有已获准提供方
 P04-C | TODO | B 通过后验证团队和开发者服务只读请求
 P04-D | TODO | 隐私、安全、重启、网络异常与真机验收
 
-### 独立 UI 线
+### 独立 UI 线（暂停，状态保留在暂停前节点）
 
 编号 | 状态 | 验收
 ---|---|---
 D00-01 | REVIEW | Concept 03 文字约束已登记，原图一致性待核
 D01-01 | REVIEW | 上版拒收。当前以模拟器真实空态、独立测试布局及明暗截图送审，待用户确认
-D02-01 | IN_PROGRESS | 统一 DesignSystem，复核动态字体、无障碍、导航与设备状态桥接
+D02-01 | BLOCKED | 统一 DesignSystem，复核动态字体、无障碍、导航与设备状态桥接

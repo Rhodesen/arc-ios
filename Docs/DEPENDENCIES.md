@@ -42,3 +42,9 @@ D12 取代 D11 的 crates.io idevice。复用 [SideStore 固定的设备库](htt
 P04-A 仅 [隔离实验](Research/LOCAL_ANISETTE.md) 使用 AnisetteKit db8b410（LICENSE 为 AGPL-3.0）和其清单锁定的 Unicorn 2.1.4-xcf-a53ddc9（GPL-2.0，SwiftPM SHA-256 核验）。组合分发许可和 ADI 资源权利未确认，不发布链接产物，不接入 D13。SideSign、AltSign 未确认独立授权，仅对照。
 
 P04-A2 新增 [ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/tree/e7048f0569f0ba37df26f8357f560b9d25e9a284)（MIT，活跃维护），仅独立实验读取固定摘要 APK。输出文件名固定，不信任归档路径。后续分发须附带 MIT 许可。
+
+### P04-E1
+
+仅在隔离目录从 [isideload 0.6.4](https://github.com/nab138/isideload/tree/aa13fece9b77eee5f16c682a1e36d3306a9befc9) 的 Git 对象生成认证和团队查询子集，保存 MIT 许可及 Cargo.lock。没有引入安装、签名、远程 V3、系统钥匙串后端或全局错误格式化器。Linux 依赖元数据初筛未发现未声明许可的第三方包，正式分发前另审目标依赖和通知义务。Rustls 的 ring 提供方有不支持后量子算法的弃用警告，生产选型仍待定。
+
+复核 [Unicorn 2.1.4-xcf-a53ddc9](https://github.com/mahee96/unicorn/releases/tag/2.1.4-xcf-a53ddc9)：归档 SHA-256 与 AnisetteKit 清单一致。ios-arm64/libunicorn.a 的 73 个归档成员中实际包含 tci.c.o、neon_helper.c.o，均为 Mach-O arm64 对象。后者 SHA-256 为 `2f707c9a2824699c03f5c7acd2d5c0e582e281c9575046caf595a6605665c218`。来源和 [组合许可疑问](Research/AUTH_OPTIONS.md) 需结合 [具体文件头](https://github.com/mahee96/unicorn/blob/a53ddc9ac6d65b24936d4a37917333fcd816cfd0/qemu/target/arm/neon_helper.c#L1-L8) 及 [待答复问题](https://github.com/mahee96/AnisetteKit/issues/1) 审核。归档成员不证明最终链接使用或证明法律结论。仅做静态检查，未提交二进制。需获得兼容授权或替换有冲突的组件，且另行确认 Apple 专有库独立执行与再分发权。
