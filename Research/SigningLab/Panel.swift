@@ -151,6 +151,7 @@ final class SigningPanel:UIViewController, UIDocumentPickerDelegate {
                     try fm.removeItem(at:pkg.root)
                     plan=try Package(input:copy,work:pkg.work,remove:removed)
                 }
+                try plan.checkRights()
                 guard let file=Bundle.main.url(forResource:"embedded",withExtension:"mobileprovision"),
                       let ids=try profile(Data(contentsOf:file))["ProvisionedDevices"] as? [String],ids.count==1 else{
                     throw Issue("当前签名描述文件无法唯一确定本机，请使用仅含本机的开发描述文件。未写入账户。")

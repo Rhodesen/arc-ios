@@ -44,6 +44,7 @@ protocol Vault {
 protocol DeveloperAPI {
     func call(_ op:String,_ team:String,_ args:Dict,_ consent:Bool)throws->Dict
 }
+struct CertificateQuota:Error {}
 struct Portal:DeveloperAPI {
     let saved:Dict
     func call(_ op:String,_ team:String,_ args:Dict,_ consent:Bool)throws->Dict {
@@ -53,7 +54,7 @@ struct Portal:DeveloperAPI {
         defer {arca_free(p)}
         guard let obj=try JSONSerialization.jsonObject(with:Data(bytes:p,count:strlen(p))) as? Dict else {throw Issue("服务响应无效")}
         if let n=obj["error"] as? Int {
-            if op=="issue" && [35,7460].contains(n){throw Issue("证书额度不足。未撤销任何证书，请先确认其他工具的使用情况。")}
+            if op=="issue" && [35,7460].contains(n){throw CertificateQuota()}
             throw Issue("\(op) 未确认（\(n)）。停止写入，请重新预检，不会自动重试。")
         }
         guard let raw=bytes(obj["result"]) else{throw Issue("未收到有效响应")}
@@ -99,7 +100,7 @@ struct Snapshot {
     let count:Int,registered:Int
     let available:Int?
     let expiry:Date?
-    let listed:[Dict]
+
     var summary:String {
         let missing=plans.filter{$0.existing==nil}.count
         let exp=expiry.map{DateFormatter.localizedString(from:$0,dateStyle:.short,timeStyle:.none)} ?? "未返回"
@@ -161,7 +162,7 @@ struct Materials {
         }
         return Snapshot(team:team,device:device,plans:plans,identity:identity,needsDevice:!exists,cached:cached,
             count:certs.count,registered:all.count,available:sync["availableQuantity"] as? Int,
-            expiry:all.compactMap{$0["expirationDate"] as? Date}.min(),listed:listed)
+            expiry:all.compactMap{$0["expirationDate"] as? Date}.min())
     }
     private func issue(_ s:Snapshot)throws->Identity{
         if let known=s.identity{return known}
@@ -178,7 +179,12 @@ struct Materials {
         let id=t+".pending"
         try check(try vault.read(id) != Data([1]),"上一次申请结果未知，请先重新同步证书，禁止重复申请")
         try vault.store(Data([1]),id)
-        let reply=try api.call("issue",t,["csrContent":String(decoding:csr,as:UTF8.self),"machineId":UUID().uuidString,"machineName":"Arca"],true)
+        let reply:Dict
+        do {reply=try api.call("issue",t,["csrContent":String(decoding:csr,as:UTF8.self),"machineId":UUID().uuidString,"machineName":"Arca"],true)}
+        catch is CertificateQuota {
+            try vault.store(Data([0]),id)
+            throw Issue("Apple 已拒绝申请，证书额度不足。未撤销任何证书。请确认其他工具的使用情况，额度恢复后重新预检。")
+        }
         let row=reply["certRequest"] as? Dict ?? [:]
         guard let identity=try match([row]+certificates(t),t) else{throw Issue("申请后未发现匹配私钥的有效证书，请稍后重新预检")}
         try vault.store(identity.cert,t+".leaf")

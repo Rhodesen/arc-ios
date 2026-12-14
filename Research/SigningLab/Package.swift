@@ -98,7 +98,7 @@ struct Component {
               let identifier=info["CFBundleIdentifier"] as? String,!identifier.isEmpty else{throw Issue("应用元数据不完整")}
         id=identifier
         executable=dir.appendingPathComponent(name)
-        try Image(Data(contentsOf:executable,options:.mappedIfSafe)).inspectRights()
+        _=try Image(Data(contentsOf:executable,options:.mappedIfSafe))
     }
 }
 struct Package {
@@ -127,7 +127,7 @@ struct Package {
         for item in try files(main) {
             let d=try Data(contentsOf:item,options:.mappedIfSafe)
             if item.pathExtension=="dylib" || d.starts(with:[0xcf,0xfa,0xed,0xfe]) {
-                try Image(d).inspectRights()
+                _=try Image(d)
                 binaries.append(item)
             }
             if item.lastPathComponent=="Info.plist" && item.deletingLastPathComponent().pathExtension=="framework" {
@@ -135,6 +135,9 @@ struct Package {
             }
         }
         images=binaries
+    }
+    func checkRights()throws{
+        for image in images{try Image(Data(contentsOf:image,options:.mappedIfSafe)).inspectRights()}
     }
     func sign(_ s:Snapshot,_ identity:Identity,_ profiles:[Data])throws->URL{
         try check(s.plans.map{$0.original}==parts.map{$0.id} && profiles.count==parts.count && validLeaf(identity.key,identity.cert),"签名计划已失效")
