@@ -16,15 +16,19 @@ def write(path, data):
 
 # Only the authentication and read-only team modules. No default engine or global error hooks.
 write("lib.rs", (base/"engine.rs").read_text())
-for path in ["policy.rs","tests.rs"]:
+for path in ["policy.rs","tests.rs","bridge.rs","provider.rs"]:
     write(path, (base/path).read_text())
 shutil.copyfile(base/"Cargo.toml.in", out/"Cargo.toml")
 for path in ["Cargo.lock","isideload-LICENSE"]:
     shutil.copyfile(base/path, out/path)
 for path in ["dev/teams.rs", "dev/device_type.rs"]:
-    write(path, read(path))
+    source=read(path)
+    if path=="dev/teams.rs":
+        source=source.replace("pub team_id: String,", "pub team_id: String, pub memberships: Option<Vec<Membership>>,")
+        source+="\n#[derive(Clone,Debug,Deserialize)] pub struct Membership {pub name:Option<String>}\n"
+    write(path,source)
 write("auth/mod.rs", read("auth/mod.rs").replace("pub mod middleware;",""))
-write("anisette/mod.rs",read("anisette/mod.rs").replace("pub mod remote_v3;",""))
+write("anisette/mod.rs",read("anisette/mod.rs").replace("pub mod remote_v3;","pub mod mac;"))
 callbacks = read("util/callbacks.rs").split("pub trait MaxCertsCallback")[0]
 write("util/callbacks.rs", "\n".join(line for line in callbacks.splitlines() if not any(
     prefix in line for prefix in ["std::pin","dev::certificates","sideload::"])))
@@ -35,11 +39,11 @@ plist = re.sub(r'\.attach\(SensitivePlistAttachment::new\(\s*dict.*?\n\s*\)\)', 
 write("util/plist.rs",plist.replace("use plist_macro::pretty_print_dictionary;","").replace("use tracing::error;",""))
 
 builder = read("auth/builder.rs").replace(", remote_v3::RemoteV3AnisetteProvider","")
-builder = builder.replace("impl AnisetteProvider + Send + Sync", "impl crate::LocalProvider + Send + Sync")
+builder = builder.replace("impl AnisetteProvider + Send + Sync", "impl crate::ApprovedProvider + Send + Sync")
 builder = builder[:builder.index("    /// Set an anisette provider")] + builder[builder.index("    pub fn anisette_provider"):]
 builder = builder[:builder.index("        let anisette_generator = match")] + """
         if debug || self.proxy_url.is_some() { bail!("unsafe configuration"); }
-        let anisette_generator = self.anisette_generator.ok_or_else(|| report!("local provider required"))?;
+        let anisette_generator = self.anisette_generator.ok_or_else(|| report!("approved provider required"))?;
 """ + builder[builder.index("        AppleAccount::new("):]
 write("auth/builder.rs",builder.replace("Some(10)","Some(0)").replace("AnisetteDataGenerator, AnisetteProvider","AnisetteDataGenerator"))
 gs = read("auth/grandslam.rs")
@@ -52,11 +56,12 @@ gs = gs[:gs.index("        #[cfg(not(feature = \"wasm\"))]\n        let cert")] 
 """ + gs[gs.index("    }\n}\n\npub trait GrandSlamErrorChecker"):]
 gs = gs.replace('result.get_str("em").unwrap_or("Unknown error").to_string()', 'String::new()')
 gs = gs.replace(".attach_with(|| resp.clone())","").replace(".attach(pretty_print_dictionary(&dict))","")
+gs=gs.replace("bail!(SideloadError::AuthWithMessage(",'crate::bridge::status(result.get_signed_integer("ec").unwrap_or(-1)); bail!(SideloadError::AuthWithMessage(')
 write("auth/grandslam.rs",gs.replace("use reqwest::{\n    ClientBuilder,", "use reqwest::{"))
 account = read("auth/apple_account.rs").split("fn censor_email(")[0]
 account = account.replace("censor_email(&self.email)", '"[redacted]"').replace(".attach_with(|| SensitivePlistAttachment::new(spd.clone()))","")
 account = account.replace("{PlistDataExtract, SensitivePlistAttachment}", "PlistDataExtract")
-account = account.replace('.context("Failed to get anisette client info")?', '.map_err(|_| report!("local provider unavailable"))?')
+account = account.replace('.context("Failed to get anisette client info")?', '.map_err(|_| report!("approved provider unavailable"))?')
 account = account[:account.index("        if status != 200 {",account.index('let token: Dictionary'))] + """
         crate::policy::check_token_status(status)?;
 """ + account[account.index("        let token_dict = token"):]
@@ -94,7 +99,11 @@ dev = dev[:dev.index("        let (dict, server_error)")] + """
     }
 }
 """
+dev=dev.replace("    token: AppToken,","    pub(crate) token: AppToken,",1).replace("    adsid: String,","    pub(crate) adsid: String,",1)
 write("dev/developer_session.rs",dev.replace("    SideloadError,","").replace("use tracing::{error, warn};","").replace("AnisetteDataGenerator, AnisetteProvider","AnisetteDataGenerator").replace("use tokio::sync::RwLock;",""))
+sys.dont_write_bytecode=True
+import v3
+v3.generate(read,write)
 for path in (out/"src").rglob("*.rs"):
     # Native targets only. Do not compile any wasm proxy variant.
     code = path.read_text()

@@ -1,4 +1,4 @@
-// This isolated crate has no exported credential API. Keep upstream types private.
+// Only the typed device bridge is exported. Never pass raw upstream errors through it.
 #![allow(dead_code)]
 mod anisette;
 mod auth;
@@ -14,7 +14,7 @@ mod dev {
 }
 
 // Only adapters audited inside this crate may implement this trait. No blanket impl.
-trait LocalProvider: anisette::AnisetteProvider + Send + Sync + 'static {}
+trait ApprovedProvider: anisette::AnisetteProvider + Send + Sync + 'static {}
 
 #[derive(Debug, thiserror::Error)]
 enum SideloadError {
@@ -30,3 +30,5 @@ enum SideloadError {
 
 #[cfg(test)]
 mod tests;
+mod bridge;
+mod provider;

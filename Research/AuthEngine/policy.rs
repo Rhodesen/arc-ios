@@ -12,6 +12,8 @@ pub(crate) enum Failure {
     Redirect,
     #[error("HTTP 401")]
     Unauthorized,
+    #[error("Service unavailable")]
+    Unavailable,
     #[error("Transport failed")]
     Transport,
 }
@@ -44,8 +46,10 @@ fn allowed(url: &Url) -> bool {
 }
 
 fn check_response(response: reqwest::Response) -> Result<reqwest::Response, Failure> {
+    crate::bridge::status(response.status().as_u16() as i64);
     match response.status().as_u16() {
         300..=399 => Err(Failure::Redirect),
+        503 => Err(Failure::Unavailable),
         401 => Err(Failure::Unauthorized),
         _ => Ok(response),
     }
@@ -91,12 +95,16 @@ pub(crate) fn check_developer_response(
         .and_then(plist::Value::as_signed_integer)
     {
         Some(0) => Ok(()),
-        Some(code) => Err(crate::SideloadError::DeveloperError(code)),
+        Some(code) => {
+            crate::bridge::status(code);
+            Err(crate::SideloadError::DeveloperError(code))
+        }
         None => Err(crate::SideloadError::InvalidResponse),
     }
 }
 
 pub(crate) fn check_token_status(status: i64) -> Result<(), crate::SideloadError> {
+    crate::bridge::status(status);
     match status {
         200 => Ok(()),
         code => Err(crate::SideloadError::TokenRejected(code)),

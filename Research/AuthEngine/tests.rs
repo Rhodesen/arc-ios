@@ -20,7 +20,7 @@ fn run<T>(f: impl Future<Output = T>) -> T {
 }
 
 struct Unavailable(Arc<AtomicUsize>);
-impl crate::LocalProvider for Unavailable {}
+impl crate::ApprovedProvider for Unavailable {}
 #[async_trait::async_trait]
 impl AnisetteProvider for Unavailable {
     async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
@@ -46,7 +46,7 @@ fn provider_required() {
             .err()
             .unwrap()
             .to_string()
-            .contains("local provider required")
+            .contains("approved provider required")
     );
 }
 
@@ -137,6 +137,7 @@ fn redirects_and_http_errors_are_sanitized() {
         (301, Failure::Redirect),
         (307, Failure::Redirect),
         (401, Failure::Unauthorized),
+        (503, Failure::Unavailable),
     ] {
         let count = Arc::new(AtomicUsize::new(0));
         let client = offline(count.clone(), status);
@@ -223,4 +224,48 @@ fn token_rejection_distinct_from_transport_failure() {
     ));
     assert!(crate::policy::check_token_status(0).is_err());
     assert!(crate::policy::check_token_status(200).is_ok());
+}
+
+#[test]
+fn pin_one_https_origin() {
+    for bad in [
+        "http://example.org",
+        "https://a:b@example.org",
+        "https://example.org/?key=1",
+        "https://example.org/path",
+        "https://example.org#abc",
+        "https://gsa.apple.com",
+        "https://user@example.org",
+        "https://localhost",
+    ] {
+        assert!(crate::provider::origin(bad).is_err());
+    }
+    assert_eq!(
+        crate::provider::origin("https://example.org/").unwrap(),
+        "https://example.org"
+    );
+}
+#[test]
+fn provider_wire_contract() {
+    use crate::provider::audit;
+    let fixture = r#"{"identifier":"synthetic","adi_pb":"fixture"}"#;
+    assert!(audit(fixture, false));
+    assert!(!audit(fixture, true));
+    for key in [
+        "password",
+        "session",
+        "code",
+        "token",
+        "email",
+        "privateKey",
+    ] {
+        let mut v: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        v[key] = "fixture".into();
+        assert!(!audit(&v.to_string(), false));
+        assert!(!audit(&v.to_string(), true));
+    }
+    assert!(audit(r#"{"identifier":"fixture"}"#, true));
+    assert!(audit(r#"{"spim":"fixture"}"#, true));
+    assert!(audit(r#"{"ptm":"fixture","tk":"fixture"}"#, true));
+    assert!(!audit(r#"{"identifier":{"secret":1}}"#, true));
 }
