@@ -2,6 +2,9 @@ name: Simulator plist selection
 on:
   workflow_dispatch:
     inputs:
+      restore_only:
+        type: boolean
+        default: false
       picker_only:
         type: boolean
         default: false
@@ -18,13 +21,17 @@ permissions:
   contents: read
 jobs:
   picker:
-    runs-on: ${{ inputs.picker_only && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (inputs.picker_only || inputs.restore_only) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check paired record after simulator termination and reinstall
+        if: inputs.restore_only
+        run: bash CI/Picker/restore.sh
       - name: Run isolated picker test
+        if: "!inputs.restore_only"
         run: |
           set -eo pipefail
           cd CI/Picker
