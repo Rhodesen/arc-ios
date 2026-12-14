@@ -105,3 +105,10 @@ GitHub macOS 26、Xcode 26.6，iPhone 17 Pro 模拟器。每轮同一被测应�
 | Xcode 16.4 真机目标 | 49183527802 | 17 项回归通过，arm64 未签名，92533 字节。SHA-256 527342afb87dcb69929130cb47324d00e800211e076d67840edc8c287947e257 |
 
 49174809533 多文件并存时出现 URL 解析失败；-1005 也可能只是清理旧文件后更新时间失败，必须结合具体操作。不能据此认定手机同因。49179147722 重复读取一度失败；回调内限长读取并清理副本后重测通过。49183535787 旧断言把应用显示的名称当成仍存在的文件项，已限定为带大小的网格项。最后通过的测试提交 14163e2 对比构建 c3e9ae9 的应用及模块无差异。多文件目录稳定性、iCloud 和 iOS 27 真机仍 UNVERIFIED。
+
+### D10 · P03-A-IMPORT
+
+- [真机目标构建](https://github.com/Rhodesen/arc-ios/actions/runs/49198022164) c745a8c。Swift 测试 Linux 和 macOS 各 18/18。下载复查未签名 arm64 IPA，版本 11，Scene、Viewer、属性列表、XML 和两种配对扩展注册通过。
+- [首次集成](https://github.com/Rhodesen/arc-ios/actions/runs/49198030782) 整体失败。应用内 testRealSelection 在五个文件共存时 4/4 通过，合成 plist 连续两次、mobiledevicepairing 保存回读、无效 XML 拒绝。另一用例在来源应用分享菜单没找到目标，未验证系统文件 App。
+- iOS 26.5 [冷启动](https://github.com/Rhodesen/arc-ios/actions/runs/49200491446) 列出 Arca，未见确认按钮。[下一次](https://github.com/Rhodesen/arc-ios/actions/runs/49202381085) 前台等待超时。这一系统的外部入口未通过，不能从日志归因到用户设备。
+- [文件 App 实测](https://github.com/Rhodesen/arc-ios/actions/runs/49204502416) bfed8f2 改用 macOS 15、Xcode 26.3、iOS 26.2，区分启动等待与权限弹窗，应用源码与打包版一致。初始启动有模拟器报错，最终 testOpenIn 通过。长按 → Open With → Arca，已运行 mobiledevicepairing 和冷启动 plist 分别读到 289 字节、识别 RPPairing、钥匙串保存回读。mobiledevicepair 取消显示未更改。两套 UI 测试均来自独立来源应用的本机目录，不覆盖真实 iCloud、第三方提供器、重签或 iPhone。未验证设备认证。
