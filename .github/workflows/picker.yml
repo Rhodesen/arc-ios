@@ -40,6 +40,9 @@ jobs:
           plutil -extract UIFileSharingEnabled raw "$bundle/Info.plist"
           plutil -extract LSSupportsOpeningDocumentsInPlace raw "$bundle/Info.plist"
           xcrun simctl install "$device" "$bundle"
+          # Let SpringBoard finish first launch before XCTest starts its launch deadline.
+          xcrun simctl launch "$device" org.example.FixtureSource Sample.plist
+          sleep 8
           xcrun simctl spawn "$device" log stream --level debug --style compact --predicate 'eventMessage CONTAINS "PickerLab" OR ((process CONTAINS "Document" OR subsystem CONTAINS "FileProvider") AND (eventMessage CONTAINS[c] "select" OR eventMessage CONTAINS[c] "denied" OR eventMessage CONTAINS[c] "ignore" OR eventMessage CONTAINS[c] "failed"))' > "$RUNNER_TEMP/events" 2>/dev/null &
           stream=$!
           code=0
