@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   picker:
-    runs-on: macos-15
+    runs-on: ${{ inputs.picker_only && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,7 +28,9 @@ jobs:
         run: |
           set -eo pipefail
           cd CI/Picker
-          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
+          if compgen -G "/Applications/Xcode_26*.app" > /dev/null; then
+            export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
+          fi
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
           if ! ruby -rxcodeproj -e "exit" 2>/dev/null; then
