@@ -143,3 +143,7 @@ Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/�
 
 [独立启动检查](https://github.com/Rhodesen/arc-ios/actions/runs/49286387694) SIMULATOR_VERIFIED 3/3。模拟器隔离副本使用虚构文件直接走 importDocument、钥匙串和原启动界面，三个进程分别验证首次保存、强制结束后重开、原包覆盖安装后重开。后两次无文件名，标签显示已有记录、已保存、已加载、未认证、未连接。未执行第三方重签或真实设备认证。
 [选择器第一次](https://github.com/Rhodesen/arc-ios/actions/runs/49275590420) 首次断言超时但后续画面已回读成功，随后两次通过，第四次未找到导入按钮。[再测](https://github.com/Rhodesen/arc-ios/actions/runs/49281578392) XCTest 合成点击超时。整组未通过，和独立恢复测试分开记录。
+
+### D13 · DEVICE_VERIFIED / USER_ACCEPTED
+
+用户正式验收 iOS 27.0.1：Surge、LocalDevVPN 两条路径的回环和认证、两者切换、重启后恢复显示、免重复导入认证及只读查询、本机自配对、导入无闪退。依据为用户真机报告，未推断两种导入入口各自覆盖率、其他代理、跨团队重签或免费签名。此前 XCTest 超时记录仍有效。

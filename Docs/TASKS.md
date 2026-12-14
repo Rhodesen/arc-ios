@@ -13,8 +13,12 @@ P01-02 | DONE | 对两项上游记录固定版本、许可、技术边界和未�
 P01-03 | DONE | 给出路径判定表和真机正反例，逐条列出预期结果及停止条件
 P01-04 | DONE | USER_ACCEPTED
 P01-05 | DONE | 已验证公开同步及历史身份脱敏
-P02-A | DONE | 通用选择、匿名类型检查、并发取消和脱敏单测通过，Linux 验证
-P02-B | REVIEW | BUILD_PASSED，未签名 IPA 已上传，界面运行待手机确认
-P02-C | TESTING | D12 真机复开读服务通过；D13 待验证本机 RP 端口发现、换网、LocalDevVPN 与 Surge 分项结果
-P03-A | TESTING | 已有 RP 凭据复用、配对验证、隧道、RSD、只读响应 DEVICE_VERIFIED；自配对未验。P04 未批准
-P03-A-IMPORT | DONE | D10 共享导入及回读 DEVICE_VERIFIED，冻结。系统打开与应用内选择各自真机归属均 UNVERIFIED
+P02-A | DONE | UNIT_TEST_PASSED / USER_ACCEPTED，基础逻辑与脱敏
+P02-B | DONE | DEVICE_VERIFIED / USER_ACCEPTED，D13 诊断应用
+P02-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED，Surge 与 LocalDevVPN、切换及重启
+P03-A | DONE | DEVICE_VERIFIED / USER_ACCEPTED，已有凭据自动复用、本机自配对、认证与只读服务
+P03-A-IMPORT | DONE | DEVICE_VERIFIED / USER_ACCEPTED，导入无闪退、重启状态正确；选择器自动化超时另记
+P04-A | IN_PROGRESS | 离线运行库、许可、初始化、持久化、更新、免费签名与 iOS 27.0.1 验证
+P04-B | TODO | A 通过后才验证登录、双重认证与会话恢复
+P04-C | TODO | B 通过后验证团队和开发者服务只读请求
+P04-D | TODO | 隐私、安全、重启、网络异常与真机验收

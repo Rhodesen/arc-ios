@@ -31,3 +31,12 @@ P02 取代原测试优先级。先试用户现有路径，LocalDevVPN 作为已�
 | Surge | 导入 RPPairing | 既有测试环境，D12 成功路径归属待确认 |
 | LocalDevVPN | 导入 RPPairing | UNVERIFIED，暂无独立实测 |
 | 任一路径 | 本机自配对 | UNVERIFIED，不能用导入结果替代 |
+
+D13 用户验收更新（覆盖 D12 的待确认项）：
+
+| iOS 27.0.1 | 证据 | 范围 |
+|---|---|---|
+| Surge | DEVICE_VERIFIED / USER_ACCEPTED | 现有路径回环与认证 |
+| LocalDevVPN | DEVICE_VERIFIED / USER_ACCEPTED | 回环、认证及与 Surge 互切 |
+| 文件导入与本机自配对 | DEVICE_VERIFIED / USER_ACCEPTED | 导入无闪退，复开免导入认证和只读查询，自配对可用 |
+| 其他代理 | UNVERIFIED | 不外推 |
