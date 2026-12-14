@@ -1,4 +1,8 @@
-# P02-C + P03-A · IN_PROGRESS
+# P04-A · BLOCKED
+
+D13 已验收冻结。本地提供方缺少来源和许可均已核实的运行库，详见 [可行性记录](Research/LOCAL_ANISETTE.md)。P04-B 至 D 未启动。
+
+## 历史进度
 
 D2 四次均在发送前 EOF，L2。D3 新增本机记录管理，网络请求未变。未证实断连原因。待真机确认导入、重启、删除。身份及只读服务仍 UNVERIFIED。
 

@@ -147,3 +147,9 @@ Linux Swift 18/18，Rust release 4/4。界面状态提取测试确认已保存/�
 ### D13 · DEVICE_VERIFIED / USER_ACCEPTED
 
 用户正式验收 iOS 27.0.1：Surge、LocalDevVPN 两条路径的回环和认证、两者切换、重启后恢复显示、免重复导入认证及只读查询、本机自配对、导入无闪退。依据为用户真机报告，未推断两种导入入口各自覆盖率、其他代理、跨团队重签或免费签名。此前 XCTest 超时记录仍有效。
+
+### P04-A
+
+[Actions 49333204981](https://github.com/Rhodesen/arc-ios/actions/runs/49333204981) · 8f7819c · macos-15-intel、Xcode 16.4、iOS SDK 18.5。独立 UIKit 实验 BUILD_PASSED，未签名 iPhone arm64 与模拟器构建成功。真机目标未携带描述文件、.so 或 .pb。
+
+模拟器首次启动和终止进程后重启均通过预设断言。每次使用新目录，空目录和分别缺一个库时真实构造函数抛出 librariesNotFound。两个同名空文件仅通过存在性检查，未加载执行。未发起认证、未验证跨启动持久化。真实本地生成 BLOCKED，免费签名与 iOS 27.0.1 真机 UNVERIFIED。见[依赖与解锁条件](Research/LOCAL_ANISETTE.md)。

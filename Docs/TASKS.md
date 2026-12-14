@@ -18,7 +18,7 @@ P02-B | DONE | DEVICE_VERIFIED / USER_ACCEPTED，D13 诊断应用
 P02-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED，Surge 与 LocalDevVPN、切换及重启
 P03-A | DONE | DEVICE_VERIFIED / USER_ACCEPTED，已有凭据自动复用、本机自配对、认证与只读服务
 P03-A-IMPORT | DONE | DEVICE_VERIFIED / USER_ACCEPTED，导入无闪退、重启状态正确；选择器自动化超时另记
-P04-A | IN_PROGRESS | 离线运行库、许可、初始化、持久化、更新、免费签名与 iOS 27.0.1 验证
+P04-A | BLOCKED | 离线运行库、许可、初始化、持久化、更新、免费签名与 iOS 27.0.1 验证
 P04-B | TODO | A 通过后才验证登录、双重认证与会话恢复
 P04-C | TODO | B 通过后验证团队和开发者服务只读请求
 P04-D | TODO | 隐私、安全、重启、网络异常与真机验收

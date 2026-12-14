@@ -38,3 +38,5 @@ D3 结构参考 [minimuxer](https://github.com/SideStore/minimuxer/tree/f7799c48
 D11 例外更新：实际静态链接 crates.io idevice 0.1.68（MIT，见 Research/TransportPrototype/RP）。SideStore 的分支、minimuxer 和 SideStore 应用只对照，未复制。Rust 1.93.1，Cargo.lock 固定校验和，关闭默认功能，启用 ring、tcp、remote_pairing、rsd、tunnel_tcp_stack。iOS 依赖清单许可证为 MIT、Apache-2.0、ISC、BSD、Unicode 等宽松许可或可选许可。构建收集许可文本，另补 idevice 和仅清单及 README 声明 MIT 的 plist-macro，IPA 校验通知文件的摘要。升级须复查许可证及协议。此为测试集成，未独立审计上游密码学或确认重签环境。
 
 D12 取代 D11 的 crates.io idevice。复用 [SideStore 固定的设备库](https://github.com/SideStore/minimuxer/blob/f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb/DeviceGateway/Package.swift) 对应的 [idevice 0.1.68-ss-3e55c84](https://github.com/SideStore/idevice/tree/3e55c8486b2057e40c1f74aaaa1155c82341cf76) MIT 源码。只编译所需功能，Cargo.lock 仅此来源变更，许可通知摘要一致。SideStore、minimuxer、SideInstaller、LocalDevVPN 仅作调用链与配置参考，不复制业务或 UI。配对文件导入、钥匙串仍由 D10 本地实现负责。
+
+P04-A 仅 [隔离实验](Research/LOCAL_ANISETTE.md) 使用 AnisetteKit db8b410（LICENSE 为 AGPL-3.0）和其清单锁定的 Unicorn 2.1.4-xcf-a53ddc9（GPL-2.0，SwiftPM SHA-256 核验）。组合分发许可和 ADI 资源权利未确认，不发布链接产物，不接入 D13。SideSign、AltSign 未确认独立授权，仅对照。
