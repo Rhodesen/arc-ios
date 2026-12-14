@@ -94,9 +94,9 @@ final class PickerTests: XCTestCase {
             print("PickerLab labels",files.staticTexts.allElementsBoundByAccessibilityElement.map { $0.label })
         }
         app.launch()
-        app.terminate()
         files.launch()
-        for (index,name) in ["Mobile","Sample","Mirror"].enumerated() {
+        for (index,name) in ["Sample","Mobile","Mirror"].enumerated() {
+            if index == 1 { app.terminate() }
             if index > 0 { files.activate() }
             let item = files.descendants(matching:.any).matching(
                 NSPredicate(format:"label BEGINSWITH %@ AND label CONTAINS 'bytes'",name)).firstMatch
@@ -130,9 +130,20 @@ final class PickerTests: XCTestCase {
             target.tap()
             guard app.wait(for:.runningForeground,timeout:25) else { return XCTFail("Did not launch Lab") }
             let confirmation = app.buttons[index == 2 ? "取消导入" : "确认导入"]
-            guard confirmation.waitForExistence(timeout:10) else { return XCTFail("No pending file") }
+            if !confirmation.waitForExistence(timeout:5) {
+                for host in [app, XCUIApplication(bundleIdentifier:"com.apple.springboard")] {
+                    let allow = host.alerts.buttons["Allow"].firstMatch
+                    if allow.exists && allow.isHittable { allow.tap() }
+                }
+            }
+            guard confirmation.waitForExistence(timeout:20) else {
+                let trace = app.staticTexts["ImportTrace"]
+                print("PickerLab missing",index,trace.exists ? trace.label : "no scene UI",app.buttons.allElementsBoundByAccessibilityElement.map { $0.label })
+                XCTFail("No pending file")
+                continue
+            }
             let trace = app.staticTexts["ImportTrace"]
-            XCTAssertTrue(trace.label.contains(index == 0 ? "冷启动" : "已运行"))
+            XCTAssertTrue(trace.label.contains(index == 1 ? "冷启动" : "已运行"))
             confirmation.tap()
             let expected = index == 2 ? "已取消" : "保存并回读成功"
             let ok = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",expected)).firstMatch.waitForExistence(timeout:15)
