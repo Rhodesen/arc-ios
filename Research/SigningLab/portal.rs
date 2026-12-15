@@ -639,12 +639,12 @@ mod portal_tests {
             token: base.token.clone(),
             adsid: "adsidB".into(),
         };
-        assert_eq!(SessionKey::from_saved(&base), SessionKey::from_saved(&base));
-        assert_ne!(SessionKey::from_saved(&base), SessionKey::from_saved(&diff_origin));
-        assert_ne!(SessionKey::from_saved(&base), SessionKey::from_saved(&diff_token));
-        assert_ne!(SessionKey::from_saved(&base), SessionKey::from_saved(&diff_account));
+        assert!(SessionKey::from_saved(&base) == SessionKey::from_saved(&base));
+        assert!(SessionKey::from_saved(&base) != SessionKey::from_saved(&diff_origin));
+        assert!(SessionKey::from_saved(&base) != SessionKey::from_saved(&diff_token));
+        assert!(SessionKey::from_saved(&base) != SessionKey::from_saved(&diff_account));
         diff_origin.origin = base.origin.clone();
-        assert_eq!(SessionKey::from_saved(&base), SessionKey::from_saved(&diff_origin));
+        assert!(SessionKey::from_saved(&base) == SessionKey::from_saved(&diff_origin));
     }
 
     #[test]
