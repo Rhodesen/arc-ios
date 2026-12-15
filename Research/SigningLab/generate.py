@@ -22,20 +22,6 @@ replace(
     "    async fn send_dev_request_internal(",
     "    pub(crate) async fn send_dev_request_internal(",
 )
-# Export CachedAnisettePayload type alias from upstream AnisetteDataResponse without modifying frozen AuthEngine
-ani_mod = out / "src/anisette/mod.rs"
-ani_text = ani_mod.read_text()
-m_ani = re.search(r"AnisetteData\(([^)]+)\)", ani_text)
-assert m_ani, "AnisetteData variant not found in anisette/mod.rs"
-payload_ty = m_ani.group(1).strip()
-ani_text += f"\npub(crate) type CachedAnisettePayload = {payload_ty};\n"
-if payload_ty != "HeaderMap" and f"struct {payload_ty}" in ani_text:
-    idx = ani_text.find(f"struct {payload_ty}")
-    line_start = ani_text.rfind("\n", 0, idx) + 1
-    prev_block = ani_text[max(0, line_start - 160):line_start]
-    if "Clone" not in prev_block:
-        ani_text = ani_text[:line_start] + "#[derive(Clone)]\n" + ani_text[line_start:]
-ani_mod.write_text(ani_text)
 with (out / "src/bridge.rs").open("a") as f:
     f.write("\nmod portal {\n" + (base / "portal.rs").read_text() + "\n}\n")
 replace(out / "src/bridge.rs", "mod portal {", "pub(crate) mod portal {")

@@ -1,7 +1,6 @@
 use super::*;
 use crate::anisette::{
-    AnisetteClientInfo, AnisetteDataGenerator, AnisetteDataResponse, AnisetteProvider,
-    CachedAnisettePayload,
+    AnisetteClientInfo, AnisetteData, AnisetteDataGenerator, AnisetteDataResponse, AnisetteProvider,
 };
 use crate::dev::device_type::DeveloperDeviceType::Any;
 use base64::prelude::*;
@@ -71,7 +70,7 @@ impl SessionKey {
 
 struct CachedAnisette {
     fetched_at: Instant,
-    payload: CachedAnisettePayload,
+    data: AnisetteData,
 }
 
 struct CachedMacProvider {
@@ -109,17 +108,17 @@ impl AnisetteProvider for CachedMacProvider {
             && entry.fetched_at.elapsed() < ANISETTE_CACHE_TTL
         {
             self.cache_hits.fetch_add(1, Ordering::Relaxed);
-            return Ok(AnisetteDataResponse::AnisetteData(entry.payload.clone()));
+            return Ok(AnisetteDataResponse::Data(entry.data.clone()));
         }
         self.anisette_calls.fetch_add(1, Ordering::Relaxed);
         let fresh = self.inner.get_anisette_data().await?;
         match fresh {
-            AnisetteDataResponse::AnisetteData(payload) => {
+            AnisetteDataResponse::Data(data) => {
                 *guard = Some(CachedAnisette {
                     fetched_at: Instant::now(),
-                    payload: payload.clone(),
+                    data: data.clone(),
                 });
-                Ok(AnisetteDataResponse::AnisetteData(payload))
+                Ok(AnisetteDataResponse::Data(data))
             }
             other => Ok(other),
         }
