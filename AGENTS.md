@@ -1,6 +1,8 @@
 # 协作规则
 
-当前只推进 P05 签名资源及本地 IPA 签名。冻结 d13-device-verified 和 p04-device-verified 的已验收核心，仅增量桥接，禁止切换已批准的 Mac 辅助服务。保留 P04 钥匙串身份。仅允许最小 UIKit 测试。暂停正式 UI、本地 Anisette、容器、多开、插件及 P06。
+产品核心哲学：**Lightweight · Powerful · Free · Flexible**（轻量、强大、自由、灵活，兼具高稳定性、安全性和长期可维护性）。参考 SideStore、SideSign、Zeus、LCSign、Feather、zsign、LiveContainer 等成熟经验，但不照搬其历史债、冗余依赖或低效实现；不以代码量、依赖数、并发数或概念堆砌衡量先进性，模块按需初始化并解耦（签名核心不绑定 UIKit、Apple ID、VPN 或容器）。
+
+当前只推进 P05 签名资源及本地 IPA 签名优化。冻结 d13-device-verified 和 p04-device-verified 的已验收协议核心（允许优化外层生命周期、调度、缓存与按需调用，禁止重写已验收协议实现），禁止切换已批准的 Mac 辅助服务。保留 P04 钥匙串身份。仅允许最小 UIKit 测试。暂停正式 UI、本地 Anisette、容器、多开、插件及 P06。
 - 每次写入真实开发者资源前只读预检、展示影响并取得设备端确认。状态变化重新确认。不得撤销证书、上传签名材料或自动重试未知结果的写操作。账户证书列表不证明持有私钥。签名、安装、运行须分别验收。
 
 - 开始时依次读本文件、Docs/PROGRESS.md、Docs/TASKS.md 对应条目，再按需读直接相关文档与源码。用精确搜索和 git diff，避免全库扫描。

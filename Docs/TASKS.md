@@ -24,11 +24,11 @@ P04-A | BLOCKED | 仅暂停 Android 候选，独立引擎可继续。待核实�
 P04-B | DONE | DEVICE_VERIFIED / USER_ACCEPTED · Apple ID 登录与开发者服务授权。双重认证单独分支未报告
 P04-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED · 免费团队及证书、App IDs、描述文件真实读取
 P04-D | DONE | DEVICE_VERIFIED / USER_ACCEPTED · Keychain 持久化、重启及免密码会话重验。过期及异常分支另验
-P05-A | TESTING | 证书列表、密钥及 CSR、私钥匹配与有效期、确认后申请、额度错误和防重复
-P05-B | TESTING | 同步、稳定映射、剩余额度、扩展取舍及部分注册恢复
-P05-C | TESTING | 桥接 D13 可信设备服务确认本机真实 UDID（含配对恢复/导入/自配对，支持单/多/无设备列表描述文件，拒绝非 UDID）、注册、团队描述文件生成与复用、权限与签名链核验
-P05-D | TESTING | IPA 复制模式选择器与 Scene/文件打开方式导入、zsign 本机嵌套签名、归档安全及输出验证
-P05-E | TESTING | 自有样例真机首签及重复签名，确认无多余资源消耗。不得推断安装与运行
+P05-A | TESTING | 证书列表、密钥及 CSR、私钥匹配与有效期、确认后申请、额度错误和防重复；长生命周期 PortalRuntime 会话复用与 P04 冷启动本地优先
+P05-B | TESTING | 4 态 App ID 额度模型（含未知额度诚实展示与错误码 37 处理）、稳定映射、扩展类型精准识别、App Groups 独立映射、语义权限引擎与部分写入恢复
+P05-C | TESTING | 桥接 D13 可信设备服务确认本机真实 UDID（绑定配对指纹持久化，区分缓存与在线态）、SigningMaterialProvider（Apple/本地证书离线/缓存零请求）与描述文件语义校验
+P05-D | TESTING | IPA 单次解包与扩展原地移除、原生零拷贝代码页哈希校验、流式封包 SHA-256/CRC 校验、SignedAppBundle 输出与单页确认界面
+P05-E | TESTING | 自有样例与多权限/多扩展 IPA 真机首签及重复签名，确认网络请求降幅、冷启动速度及资源复用。不得推断安装与运行
 
 ### 独立 UI 线（暂停，状态保留在暂停前节点）
 

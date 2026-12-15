@@ -211,3 +211,13 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - **iPhone `arm64` 构建与产物独立复核**：`ArcaAuth` 与 `Probe` 均验证为 `arm64`、`platform IOS`、无签名。下载 [未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49644955656/artifacts/16930192662)（ZIP 4,369,725 字节，解压 `Arca-P05.ipa` 4,386,911 字节），本地计算 SHA-256 `ebcbca7553756c00950002e64148d652d1337cad7c723f17584d606e3c9fbd38` 与 CI 完全一致。核验包内仅含 `ArcaAuth`、`Info.plist`、`Notices.txt`（含 `isideload`、`idevice`、`zsign`、`MiniZip`、`OpenSSL` 许可）及 `Probe.fixture`（8,981 字节，干净无宿主声明）；核验 `CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=3`、`NSBonjourServices`、Scene 入口、IPA/配对文档类型、`LSSupportsOpeningDocumentsInPlace=true`、未开 `UIFileSharingEnabled` 且二进制零敏感路径/标记。
   - *(注：此前试跑 `49613988020` 修复测试断言抛出闭包，`49615682597` 修复宿主测试继承 iOS 部署目标，`49616914623` 补齐 `ARCA_TEST_PORT` 临时不受信任 TLS 服务端，随后 `49644955656` 全绿通过。)*
 - 仍未验证项（UNVERIFIED）：真机 iOS 真实系统文件选择器点选 IPA、“文件 → 打开方式”冷/热启动导入 IPA、真机 Surge/LocalDevVPN 经 D13 获取真实本机 UDID、真实 Apple 开发证书/App ID/描述文件预检与签名、安装及运行。上述主机与单元测试及临时证书签名结果均不代替真机或真实 Apple 签名验收。
+
+## P05 深度优化、兼容性重构与轻量化 · 2026-12-15
+
+- 本地 Linux 环境静态检查（Debian 13 x86_64，无本地 Swift/Rust/Clang/Xcode）：
+  - `bash -n` 校验 `build.sh`、`offline.sh`、`native.sh` 通过（`SOURCE_VERIFIED`）。
+  - `python3 -m py_compile` 校验 `generate.py`、`assemble.py`、`adapt.py`、`fixtures.py` 通过（`SOURCE_VERIFIED`）。
+  - `generate.py` 对 `AuthEngine/Lab.swift` + `Panel.swift` 全部 5 处锚点匹配唯一性通过（1/1）；`P5.h` 与 `portal.rs`/`Key.cpp`/`Archive.cpp` 全部 C ABI 符号对齐；签名核心 4 文件零 `import UIKit` 依赖。
+  - 冻结目录核验：`Research/AuthEngine`、`Research/TransportPrototype`、`Modules/TransportKit` 相对 `HEAD` 零差异。
+- macOS GitHub Actions 编译、单测、离线微基准与产物复核：待推送并触发 `.github/workflows/signing-lab.yml` 后补录实测数据（当前标记 `UNVERIFIED`）。
+- 真机验收（冷启动耗时、真实 Apple 签名材料、App Groups 实测、权限运行时生效）：`UNVERIFIED`（运行时生效属 P06）。

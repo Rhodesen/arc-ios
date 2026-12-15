@@ -1,4 +1,15 @@
-# P05 · 本地签名真机阻塞修复（TESTING，待真机验收）
+# P05 · 深度优化、兼容性重构与长期工程规范（TESTING，待 CI 与真机验收）
+
+在保留此前 UDID 识别与 IPA 导入修复及冻结核心（`d13-device-verified`、`p04-device-verified` 零改动）的前提下，完成了 P05 深度优化与兼容性重构（构建号升至 4，沿用 `org.example.arca.authlab` 与既有钥匙串，无需卸载旧版或重新登录）：
+1. **核心哲学与边界确立**：将 `Lightweight · Powerful · Free · Flexible` 原则写入 `AGENTS.md`、`Docs/ARCHITECTURE.md` 与 `ADR-15`；保留固定 MIT/Apache-2.0/zlib 栈，拒绝引入 `SideSign` 的 AGPL/GPLv2/Unicorn 及重复归档库。
+2. **会话性能与 P04 冷启动优化**：在 `portal.rs` 实现 `PortalRuntime`（复用 Tokio Runtime、`reqwest::Client`、`AnisetteClientInfo`、`GrandSlam`、25 秒 Anisette 头缓存、按 `(origin, adsid, sha256(token), record_id)` 隔离、`arca_portal_cancel`/`arca_portal_invalidate`、结构化 `stage+code+readonly` 诊断与网络计数）；在 `generate.py`/`Panel.swift` 实现 P04 冷启动本地状态优先（不阻塞首屏、不无条件联网、不前后台重验）。
+3. **UDID 持久化与 `SigningMaterialProvider`**：D13 确认后的 UDID 绑定 RPPairing SHA-256 指纹持久化至 Keychain，普通切后台不清空，明确区分缓存 UDID 与 D13 在线态；抽象 `SigningMaterialProvider`（`AppleAccountProvider`、`CachedMaterialProvider` 本地有效缓存零网络请求、`LocalCertificateProvider` 纯离线本地证书签名）。
+4. **不可变 `SigningPlan`、4 态额度模型与语义权限引擎**：区分免费/付费/未知团队及 4 态额度（`noNewRegistrationNeeded`/`sufficient`/`exhausted`/`unknown`，缺失 `availableQuantity` 不再误判为 0；正确识别错误码 37）；确认后直接执行最小必要写入（消除二次完整预检）与 `PartialWriteLedger` 局部恢复；新增语义权限引擎与独立 App Groups 映射（保留多组不合并、支持通配符/数组/嵌套/钥匙串前缀重写、显式确认可选降级、保守拦截私有/未知与免费核能力、对 `increased-memory-limit` 实行 SideStore `#1616` 5 阶段追踪，严禁强签描述文件未授权权限）。
+5. **单次解包、原生校验、`SignedAppBundle` 与极简单页界面**：IPA 单次解包 + 扩展按 `NSExtensionPointIdentifier` 精准分类与可逆原地移除（同步清理 `SC_Info/Manifest.plist`）；新增原生 C++ 零拷贝页哈希校验（`p5_verify_pages`）与流式封包 SHA-256/CRC 校验（`p5_pack_verified`，消除二次落盘 `checked/`）；优先输出已验证 `SignedAppBundle` 并按需导出 IPA；重构 `Panel.swift` 为「导入 IPA → 单页签名计划 → 确认并签名 → 按需导出」极简流程。
+
+当前保持 **TESTING** 状态，待 GitHub Actions macOS 编译测试及用户真机验收。真实 Apple 账户签名、热缓存实测、真机冷启动与权限运行时生效仍为 `UNVERIFIED`，禁止进入 P06。
+
+## 前一里程碑：P05 真机阻塞修复（f6ae18d / 653a0e4）
 
 已完成 P05 真机验收暴露的两个阻塞问题修复（保持 `d13-device-verified` 与 `p04-device-verified` 核心零修改，采用构建期增量桥接）：
 1. **本机真实 UDID 识别（问题 A）**：新增 `Research/SigningLab/device.rs` 与 `DeviceAndImport.swift`，复用 D13 已验收的 RP + CDTunnel + RSD + 可信 Lockdown 链路读取 `UniqueDeviceID`（并与 RSD `Properties["UniqueDeviceID"]` 交叉核验），支持在 P05 面板内恢复/导入/自配对 RPPairing 记录及单次 Bonjour 回环端口发现。严格校验 UDID 格式（仅接受 40 位十六进制或 `8-16` 十六进制，拒绝 ECID、序列号、UUID/配对标识），不再强制宿主 `embedded.mobileprovision` 仅含单个设备，不从多设备列表中任意挑选，无法唯一确认时安全停止且不写入 Apple 账户。

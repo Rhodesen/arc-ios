@@ -110,3 +110,14 @@ D01 / P04-A3 隔离验证：模拟 Library 单项 Refresh 只改变对应应用�
 Concept 03 整改取代 D01 的续签模拟测试。一次模拟器构建验证默认无账户、无应用、额度未获取、无可用续签按钮、状态无虚报。隔离的 UI 测试夹具验证单项按钮尺寸、双列容器、详情与菜单，不写业务状态。保存默认浅/深色与明确标注的测试截图。仅类型检查设备桥接，不构建真机 IPA。禁止下载 APK 和使用真实账户。
 
 P04-E1 只运行隔离 Rust 实验。用固定 isideload 源码验证缺少本地提供方、提供方失败、调试和代理配置、非 Apple 目标、重定向、无效证书及服务端错误内容。所有输入合成，禁止真实出网认证。需证实本地失败时零请求，HTTP 401 与 Apple -80046 可区分且无正文。构建不含远程模块，不代表已获得可用本地提供方。
+
+## P05 深度优化验收测试矩阵（A–F）
+
+所有条目按实际证据独立标注验证等级（`UNVERIFIED` / `SOURCE_VERIFIED` / `BUILD_PASSED` / `UNIT_TEST_PASSED` / `SIMULATOR_VERIFIED` / `DEVICE_VERIFIED` / `USER_ACCEPTED`），严禁将单测、模拟、临时证书或编译成功冒充真实 Apple 接口或真机验收。
+
+- **A. 基础回归**：P04 登录及会话恢复、P04 本地优先冷启动（无网络启动）、D13 配对及可信设备服务、Surge/LocalDevVPN 回环、IPA 系统选择器（复制模式）、Files 冷/热启动外部导入、既有 Keychain 兼容性。
+- **B. 签名材料**：免费/付费/未知团队分类、4 态 App ID 额度（含缺失 `availableQuantity` 诚实展示与错误码 37 处理）、有效证书复用、证书失效/错配拦截、描述文件复用及失效重拉、`CachedMaterialProvider` 零请求热签、`LocalCertificateProvider` 纯离线本地签名。
+- **C. IPA 类型与权限**：自有最简测试应用、含 Framework/dylib/多扩展应用（精准 `NSExtensionPointIdentifier` 识别与单次解包原地移除）、多 App Groups 独立映射（不合并）、`beta-reports-active` 清理、可选付费能力降级确认、免费核 VPN/私有/未知权限保守拦截、`increased-memory-limit` 5 阶段追踪（严禁强签未授权权限）、7 类恶意 ZIP 防护。
+- **D. 故障注入与恢复**：请求超时（只读 vs 写入未知状态）、HTTP 401 / `-80046` 缓存失效、503 只读单次退避、账户部分写入 `PartialWriteLedger` 恢复不重复注册、`SubmissionGuard` 重复提交拦截、取消传播、磁盘空间不足拦截、缓存损坏安全降级、1 bit 签名篡改拦截。
+- **E. 性能与资源**：多轮中位数离线微基准（单次解包、zsign 签名、原生零拷贝 `p5_verify_pages` vs 旧 Swift `Data.subdata` 循环、流式 `p5_pack_verified` 无二次落盘解压）、安装包体积对比。
+- **F. 真机验收（需用户实机操作，安装运行属 P06）**：真实 iPhone 冷启动可交互耗时、文件选择器与外部导入、D13 本机 UDID 获取与切后台持久化、真实 Apple 账户预检/签名/导出、重复签名资源复用与网络请求统计、实际描述文件授权结果。安装后运行及 `os_proc_available_memory()` 验证属 P06，不在 P05 宣称完成。

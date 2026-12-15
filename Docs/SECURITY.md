@@ -53,3 +53,11 @@ D12：回环握手不传入凭据；读取服务时才传入已有记录。只�
 - 构造器调试默认关闭。[HTTP 构造](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/grandslam.rs#L239-L266) 可在调试时放宽 TLS，未见 Apple 专属跳转策略；[开发者错误输出](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/dev/developer_session.rs#L128-L149) 会把服务端文本传给日志接口。正式集成必须移除远程缺省分支、禁止敏感日志和调试 TLS，限制初始请求与跳转，实测无提供方、超时和无效记录时均无第三方出口。现未引入或接触真实凭据。
 - [Apple 开发者协议的可执行代码条款](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/#b331) 对下载执行和解释代码分别作限制，不等于 Apple Music 组件再分发许可。当前未取得明确的组件嵌入授权，亦未解决 [AGPL 与固定 GPLv2 组件组合分发问题](https://github.com/mahee96/AnisetteKit/issues/1)。禁止据此推导所有私人实验均违法。构建期提取、首次自动获取都不能解决独立执行授权及 Apple 开发者令牌接受性。仍需要可核实的许可或经批准的替代提供方。
 - [同一修订的响应处理](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/grandslam.rs#L177-L195) 先将非成功 HTTP 状态转换为错误，解析失败又可能附上正文。禁止将底层错误链交给 UI 或日志。HTTP 401 只取数值和发起阶段；[令牌状态](https://github.com/nab138/isideload/blob/aa13fece9b77eee5f16c682a1e36d3306a9befc9/isideload/src/auth/apple_account.rs#L583-L590) 只允许结构化读取错误码，不从整段错误文本猜测 -80046。两者目前均无真机结果。
+
+### P05 深度优化安全边界
+
+- **会话与缓存隔离**：`PortalRuntime` 按 `(origin, adsid, sha256(token), record_id)` 隔离缓存，绝不跨账户或跨服务来源复用认证材料；Anisette 头缓存上限 25 秒，收到 `401`/`-80046` 或 Anisette 异常立即清空缓存并失效会话；继续维持严格 TLS 验证，不自动切换未获准的辅助服务，密码/验证码/开发者令牌/私钥绝不发往 Anisette。
+- **写入安全与局部恢复**：仅对只读 `provider::info` 503 允许单次退避重试；所有写操作（`issue`/`enroll`/`register`/`addGroup`/`assignGroup`/`updateId`/`profile`）严格要求 `confirmed == true` 且零自动重试，超时后停止并保留 `PartialWriteLedger` 供重新预检复用，严禁自动撤销任何已有证书，严禁引入 `revoke`/`delete` 路由。
+- **权限与描述文件安全**：放弃 4 键硬编码白名单，但绝不使用简单字典交集；私有/受限与未识别权限默认保守拦截，免费账户核心 VPN/NetworkExtension 权限拦截，可选付费能力降级必须用户显式勾选确认；任何未被 Apple 已签名描述文件（Apple Root CA + `"Provisioning Profile Signing"` CMS 校验）实际授权的权限严禁签入 Mach-O。
+- **完整性与归档安全**：保留全部 7 项恶意 ZIP 防护（路径穿越、绝对路径、反斜杠、重复项、符号链接、解压炸弹、大小与条目数上限）及磁盘空间预检；原生零拷贝 `p5_verify_pages` 与流式 `p5_pack_verified`（单次写入 + `unzOpen64` 流式 CRC32/SHA-256 校验，失败自动删除残余文件）在消除二次落盘解压的同时保持不低于原实现的密码学校验覆盖率。
+- **本机身份缓存安全**：持久化 UDID 绑定 RPPairing SHA-256 指纹存于 `WhenUnlockedThisDeviceOnly` 钥匙串；配对更换/删除、宿主描述文件冲突或缓存损坏时立即失效，绝不接受 ECID/序列号/UUID。

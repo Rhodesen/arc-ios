@@ -50,3 +50,19 @@ P08 前按验证需要逐项试验。逻辑边界不保证进程隔离。
 SwiftPM 的 TransportManager actor 只接收明确授权的 IPv4 端点。现有路径、仍获授权的 60 秒内存缓存、有来源的提示、手动地址依次去重，单轮最多四个，每个一次。空输入不猜地址。相同请求共享任务，其他并发请求返回 busy。调用 invalidate 取消整个轮次，丢弃旧结果并清缓存。前后台 setActive 控制准入。手动 Retry 启动新轮次。
 
 Probe 在独立任务用非阻塞 POSIX TCP，Darwin 与 Linux 条件编译，25 毫秒轮询取消、每阶段 3 秒上限。选择共享实现便于实测相同帧逻辑。L0 仅候选，L1 随 L2 建连成立，不独立推断。L3 核对 QueryType 类型（XML 或二进制 plist），限制 64 KiB、平面字符串字典、最多 16 键。其他设备协议不在本次支持范围。明确配对错误停止，未知语义拒绝。未认证，不进入 L4。回送服务及 peer 错误仅保留分类，未直接观测时不得报告。诊断仅导出等级和固定枚举。
+
+## 产品工程哲学与 P05 签名核心边界
+
+Arca 长期架构目标：**Lightweight · Powerful · Free · Flexible**（轻量、强大、自由、灵活、高稳定、高安全、长期可维护）。借鉴 SideStore、SideSign、Zeus、LCSign、Feather、zsign、LiveContainer 的成熟经验，但不照搬历史技术债、冗余依赖或未经验证的上游假设。
+
+P05 签名核心严格解耦材料获取与本地签名执行（零 UIKit 依赖）：
+
+- **长生命周期会话运行时（`PortalRuntime`）**：复用 Tokio `current_thread` Runtime、`reqwest::Client` 连接池、`AnisetteClientInfo` 与 `GrandSlam`；Anisette 认证头按 25 秒 TTL 缓存并按 `(origin, adsid, sha256(token), record_id)` 隔离，支持显式取消（`arca_portal_cancel`）与会话失效（`arca_portal_invalidate`）。
+- **P04 冷启动本地优先**：启动只读 Keychain 状态，不触发无条件网络认证与前后台重验，按需联网。
+- **本机身份持久化**：D13 验证通过的真实 UDID 绑定 RPPairing SHA-256 指纹持久化至本机 Keychain，明确区分“已缓存 UDID”与“D13 当前在线连接”，普通前后台切换不清空。
+- **签名材料提供方（`SigningMaterialProvider`）**：
+  - `AppleAccountProvider`：4 态 App ID 额度模型（`noNewRegistrationNeeded` / `sufficient` / `exhausted` / `unknown`）、App Groups 按原组独立映射、局部写入恢复账本（`PartialWriteLedger`）、确认后直接执行最小必要操作（不再二次完整预检）。
+  - `CachedMaterialProvider`：本地有效证书、已确认设备与未过期且满足权限的描述文件齐全时零网络请求签名。
+  - `LocalCertificateProvider`：纯离线本地私钥/证书/描述文件签名，不依赖 Apple ID、VPN 或 Anisette。
+- **不可变计划与语义权限引擎（`SigningPlan` / `EntitlementEngine`）**：按组件分析基础身份、分发元数据、可配置能力、可选付费降级、核心付费阻断、私有受限与未知权限；遵循 Apple TN3125 与 SideStore `#1616` 5 阶段追踪，严禁向 Mach-O 强行签入描述文件未授权的权限。
+- **单次解包与 `SignedAppBundle` 输出**：IPA 单次解包、扩展原地切换/移除（同步清理 `SC_Info/Manifest.plist`）、原生 C++ 零拷贝 4 KiB 代码页 SHA-256 校验（`p5_verify_pages`）与流式封包校验（`p5_pack_verified`，消除二次落盘解压 `checked/`）；默认输出已验证 `SignedAppBundle`（为 P06 直接安装解耦），按需导出 IPA。
