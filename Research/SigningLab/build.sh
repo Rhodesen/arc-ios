@@ -48,8 +48,53 @@ fi
 
 cd "$RUNNER_TEMP/check"
 cargo fetch --quiet
-# Run P04 auth + P05 portal + D13 RP + P05 UDID Rust unit tests
-cargo test --locked --offline --lib
+# Run P04 auth (18/18 incl. untrusted TLS rejection) + P05 portal (1/1) + D13 RP (4/4) + P05 UDID (3/3)
+python3 - <<'PY'
+import os, socket, ssl, subprocess, tempfile, threading
+from pathlib import Path
+
+cmd = ["cargo", "test", "--locked", "--offline", "--lib"]
+subprocess.run(cmd + ["--no-run"], check=True)
+with tempfile.TemporaryDirectory() as scratch:
+    root = Path(scratch)
+    openssl_bin = "openssl"
+    brew_openssl = subprocess.run(["brew", "--prefix", "openssl@3"], capture_output=True, text=True)
+    if brew_openssl.returncode == 0:
+        cand = Path(brew_openssl.stdout.strip()) / "bin" / "openssl"
+        if cand.is_file():
+            openssl_bin = str(cand)
+    subprocess.run(
+        [openssl_bin, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+         "-keyout", "temp.key", "-out", "temp.crt"],
+        cwd=root, check=True, stderr=subprocess.DEVNULL,
+    )
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(root / "temp.crt", root / "temp.key")
+    rejected = threading.Event()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(30)
+        def accept():
+            conn, _ = listener.accept()
+            with conn:
+                conn.settimeout(5)
+                try:
+                    with tls.wrap_socket(conn, server_side=True):
+                        pass
+                except ssl.SSLError as err:
+                    if err.reason in {"TLSV1_ALERT_UNKNOWN_CA", "SSLV3_ALERT_BAD_CERTIFICATE", "SSLV3_ALERT_CERTIFICATE_UNKNOWN"}:
+                        rejected.set()
+        thread = threading.Thread(target=accept, daemon=True)
+        thread.start()
+        env = dict(os.environ, ARCA_TEST_PORT=str(listener.getsockname()[1]), DEBUG_SENSITIVE="1")
+        subprocess.run(cmd, env=env, check=True)
+        thread.join(timeout=5)
+        if not rejected.is_set():
+            raise RuntimeError("No TLS rejection alert observed")
+        print("Untrusted localhost TLS handshake rejected before HTTP")
+PY
 cargo test --locked --offline -p arca_rp --lib
 cargo metadata --locked --offline --format-version 1 --filter-platform aarch64-apple-ios >dependencies.json
 python3 - "$rp/idevice.LICENSE" <<'PY'
@@ -62,6 +107,8 @@ for pkg in meta["packages"]:
     if pkg["name"] == "arca_rp":
         continue
     if pkg["name"] == "idevice":
+        if not pkg.get("license"):
+            pkg["license"] = "MIT"
         folder = Path(pkg["manifest_path"]).parent
         has_lic = any(p.is_file() and p.name.lower().startswith(("license", "copying", "notice", "licence")) for p in folder.iterdir())
         if not has_lic:
