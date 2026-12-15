@@ -31,12 +31,16 @@ unset CC CXX FLAGS
 
 # Run host-side zsign + P05 UDID/IPA/quota/ZIP/signing regression tests on macOS
 if openssl_host=$(brew --prefix openssl@3 2>/dev/null) && [[ -d "$openssl_host/include" ]]; then
-    cd ../zsign-host
-    export CC=clang CXX=clang++
-    export FLAGS="-O0 -I$openssl_host/include"
-    bash "$lab/native.sh"
-    unset CC CXX FLAGS
-    (cd "$lab" && bash offline.sh "$RUNNER_TEMP/zsign-host")
+    (
+        # The workflow exports an iOS deployment target for Rust. Host tests must target macOS.
+        unset IPHONEOS_DEPLOYMENT_TARGET
+        cd "$RUNNER_TEMP/zsign-host"
+        export CC=clang CXX=clang++
+        export FLAGS="-O0 -I$openssl_host/include"
+        bash "$lab/native.sh"
+        unset CC CXX FLAGS
+        cd "$lab" && bash offline.sh "$RUNNER_TEMP/zsign-host"
+    )
 fi
 
 # Run frozen D13 TransportKit XCTest regression (18/18)
