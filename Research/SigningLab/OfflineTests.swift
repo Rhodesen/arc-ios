@@ -118,14 +118,16 @@ func testIPAImportAndPickerSession(_ root: URL) throws {
     try Data("PK-synthetic-ipa".utf8).write(to: pickerCopy)
     let dest1 = workArea.appendingPathComponent("out1.ipa")
     try IPAImportPolicy.copyIntoWorkspace(pickerCopy, to: dest1, fromPicker: true, temporary: tempArea)
-    precondition(try Data(contentsOf: dest1) == Data("PK-synthetic-ipa".utf8))
+    let got1 = try Data(contentsOf: dest1)
+    precondition(got1 == Data("PK-synthetic-ipa".utf8))
     precondition(!fm.fileExists(atPath: pickerCopy.path), "Verified picker temporary copy should be cleaned up")
 
     let externalFile = externalArea.appendingPathComponent("shared.ipa")
     try Data("PK-external-ipa".utf8).write(to: externalFile)
     let dest2 = workArea.appendingPathComponent("out2.ipa")
     try IPAImportPolicy.copyIntoWorkspace(externalFile, to: dest2, fromPicker: false, temporary: tempArea)
-    precondition(try Data(contentsOf: dest2) == Data("PK-external-ipa".utf8))
+    let got2 = try Data(contentsOf: dest2)
+    precondition(got2 == Data("PK-external-ipa".utf8))
     precondition(fm.fileExists(atPath: externalFile.path), "External user IPA must NEVER be deleted")
 
     // Empty file, wrong extension, missing file, directory, symlink must all be rejected
