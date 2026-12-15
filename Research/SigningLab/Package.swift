@@ -429,9 +429,10 @@ final class Package {
         }
 
         let tSign = Date()
-        let signed = materials.identity.key.withUnsafeBytes {
+        let keyBytes = materials.identity.signingKeyMaterial
+        let signed = keyBytes.withUnsafeBytes {
             p5_sign(app.path, assets.path, Int32(activeParts.count),
-                    $0.bindMemory(to: UInt8.self).baseAddress, Int32(materials.identity.key.count))
+                    $0.bindMemory(to: UInt8.self).baseAddress, Int32(keyBytes.count))
         }
         try check(signed == 1, "zsign 签名失败，原包未修改")
         let signMs = Int(Date().timeIntervalSince(tSign) * 1000)

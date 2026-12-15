@@ -498,7 +498,7 @@ func makeSyntheticProfileDict(team: String, udid: String, mappedBundle: String, 
     ]
 }
 
-func testProvidersCachingAndRecovery(_ root: URL, _ input: URL, _ cert: Data, _ privKey: Data) throws {
+func testProvidersCachingAndRecovery(_ root: URL, _ input: URL, _ cert: Data, _ privKey: Data, _ keyBundle: Data) throws {
     let udid = "00008110-001A2B3C4D5E6F78"
     let team = "FIXTURE"
     let device = ResolvedDevice(udid: udid, source: .cachedTrustedService)
@@ -524,7 +524,7 @@ func testProvidersCachingAndRecovery(_ root: URL, _ input: URL, _ cert: Data, _ 
     let localProvider = LocalCertificateProvider(
         team: team,
         teamTier: .paid,
-        identity: Identity(key: privKey, cert: cert),
+        identity: Identity(key: privKey, cert: cert, p12Data: keyBundle),
         profilesByOriginalBundleID: [
             "org.example.probe": prof0Raw,
             "org.example.probe.share": prof1Raw
@@ -760,6 +760,7 @@ func runOfflineBenchmarks(_ root: URL, _ input: URL, _ cert: Data, _ keyBundle: 
 
         let cert = try Data(contentsOf: root.appendingPathComponent("leaf"))
         let privKey = try Data(contentsOf: root.appendingPathComponent("private.der"))
+        let keyBundle = try Data(contentsOf: root.appendingPathComponent("bundle"))
         try testEntitlementsAndAppGroups(cert)
 
         // Legacy profile field completeness & Apple Root CA rejection
@@ -799,7 +800,7 @@ func runOfflineBenchmarks(_ root: URL, _ input: URL, _ cert: Data, _ keyBundle: 
         let original = try Data(contentsOf: input)
 
         // End-to-end providers, caching, recovery & offline LocalCertificateProvider
-        try testProvidersCachingAndRecovery(root, input, cert, privKey)
+        try testProvidersCachingAndRecovery(root, input, cert, privKey, keyBundle)
 
         // Double arm64 signing, CMS, native page & special hashes, tamper, round-trip & source preservation
         let signWork = root.appendingPathComponent("double-sign-work")
@@ -807,7 +808,6 @@ func runOfflineBenchmarks(_ root: URL, _ input: URL, _ cert: Data, _ keyBundle: 
         let pkg = try Package(input: input, work: signWork)
         try pkg.checkRights()
         precondition(pkg.parts.count == 2 && pkg.images.count == 4)
-        let keyBundle = try Data(contentsOf: root.appendingPathComponent("bundle"))
         for _ in 1...2 {
             let done = keyBundle.withUnsafeBytes {
                 p5_sign(pkg.app.path, root.path, 2, $0.bindMemory(to: UInt8.self).baseAddress, Int32(keyBundle.count))

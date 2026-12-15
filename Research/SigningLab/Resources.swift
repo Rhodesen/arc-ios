@@ -218,6 +218,15 @@ func planIDs(team: String, bundles: [String], response: Dict, now: Date = Date()
 struct Identity {
     let key: Data
     let cert: Data
+    let p12Data: Data?
+
+    init(key: Data, cert: Data, p12Data: Data? = nil) {
+        self.key = key
+        self.cert = cert
+        self.p12Data = p12Data
+    }
+
+    var signingKeyMaterial: Data { p12Data ?? key }
 }
 
 /// Backward-compatible single-component profile validator (delegates to EntitlementEngine).
