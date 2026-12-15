@@ -7,7 +7,7 @@
 4. **不可变 `SigningPlan`、4 态额度模型与语义权限引擎**：区分免费/付费/未知团队及 4 态额度（`noNewRegistrationNeeded`/`sufficient`/`exhausted`/`unknown`，缺失 `availableQuantity` 不再误判为 0；正确识别错误码 37）；确认后直接执行最小必要写入（消除二次完整预检）与 `PartialWriteLedger` 局部恢复；新增语义权限引擎与独立 App Groups 映射（保留多组不合并、支持通配符/数组/嵌套/钥匙串前缀重写、显式确认可选降级、保守拦截私有/未知与免费核能力、对 `increased-memory-limit` 实行 SideStore `#1616` 5 阶段追踪，严禁强签描述文件未授权权限）。
 5. **单次解包、原生校验、`SignedAppBundle` 与极简单页界面**：IPA 单次解包 + 扩展按 `NSExtensionPointIdentifier` 精准分类与可逆原地移除（同步清理 `SC_Info/Manifest.plist`）；新增原生 C++ 零拷贝页哈希校验（`p5_verify_pages`）与流式封包 SHA-256/CRC 校验（`p5_pack_verified`，消除二次落盘 `checked/`）；优先输出已验证 `SignedAppBundle` 并按需导出 IPA；重构 `Panel.swift` 为「导入 IPA → 单页签名计划 → 确认并签名 → 按需导出」极简流程。
 
-当前保持 **TESTING** 状态，待 GitHub Actions macOS 编译测试及用户真机验收。真实 Apple 账户签名、热缓存实测、真机冷启动与权限运行时生效仍为 `UNVERIFIED`，禁止进入 P06。
+当前保持 **TESTING** 状态，已完成 CI 全绿构建与产物复核，等待用户真机验收：[d136f05 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49670765403)（Xcode 16.4 / iOS SDK 18.5，P04+P05 Rust 21/21、D13 RP+UDID Rust 7/7、D13 TransportKit XCTest 18/18、P05 主机 Swift/zsign/OpenSSL 7/7 测试组与 5 轮离线微基准全通），[未签名 IPA（产物 16943085629）](https://github.com/Rhodesen/arc-ios/actions/runs/49670765403/artifacts/16943085629)（4,514,694 字节，SHA-256 `cffa18146d3fc2c1bd68e9b977f315e47fe43be8e4db6bb3e2890b1a12fe514f`）已下载独立核验。真实 Apple 账户签名、热缓存网络实测、真机冷启动与权限运行时生效仍为 `UNVERIFIED`，禁止进入 P06。
 
 ## 前一里程碑：P05 真机阻塞修复（f6ae18d / 653a0e4）
 

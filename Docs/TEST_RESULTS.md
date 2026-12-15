@@ -219,5 +219,21 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - `python3 -m py_compile` 校验 `generate.py`、`assemble.py`、`adapt.py`、`fixtures.py` 通过（`SOURCE_VERIFIED`）。
   - `generate.py` 对 `AuthEngine/Lab.swift` + `Panel.swift` 全部 5 处锚点匹配唯一性通过（1/1）；`P5.h` 与 `portal.rs`/`Key.cpp`/`Archive.cpp` 全部 C ABI 符号对齐；签名核心 4 文件零 `import UIKit` 依赖。
   - 冻结目录核验：`Research/AuthEngine`、`Research/TransportPrototype`、`Modules/TransportKit` 相对 `HEAD` 零差异。
-- macOS GitHub Actions 编译、单测、离线微基准与产物复核：待推送并触发 `.github/workflows/signing-lab.yml` 后补录实测数据（当前标记 `UNVERIFIED`）。
-- 真机验收（冷启动耗时、真实 Apple 签名材料、App Groups 实测、权限运行时生效）：`UNVERIFIED`（运行时生效属 P06）。
+- GitHub Actions `macos-15-intel` 实测（提交 `d136f05`，[Actions 49670765403](https://github.com/Rhodesen/arc-ios/actions/runs/49670765403)，Xcode 16.4 / Build 16F6 / iOS SDK 18.5，日志凭据扫描 0 泄露）：
+  - **P05 主机 Swift + zsign + OpenSSL 单元测试（`OfflineTests.swift`）**：7/7 测试组全通（`UNIT_TEST_PASSED`）：
+    1. 本机 UDID 格式校验、单/多/无设备列表描述文件、错配拦截、持久化 UDID 绑定配对指纹缓存及失效、`ExtensionDescriptor` 扩展点分类、`DiskSpaceGuard`。
+    2. IPA 分类、复制模式临时清理、外部原件保留、异常文件/iCloud 拦截与选择器生命周期。
+    3. `TeamTier`（free/paid/unknown）、4 态 App ID 额度模型（含缺失 `availableQuantity` 不等于 0、显式 0 阻断）与结构化 `PortalError`（401 / -80046 / 503 / 37 / 35 / 超时只读与写入区分 / 取消）。
+    4. 语义级权限引擎：多组 App Groups 独立映射不合并、`beta-reports-active` 自动清理、通配符与多钥匙串组重映射、SideStore `#1616` 5 阶段追踪（未获描述文件授权严禁签入 Mach-O）、可选付费能力降级确认、免费核 VPN/私有/未知权限保守拦截。
+    5. 7 项恶意 ZIP 防护与非 Apple 根证书描述文件拒绝。
+    6. `LocalCertificateProvider` 纯离线本地签名（0 Apple ID / VPN / Anisette / 网络）、`AppleAccountProvider` 局部写入账本恢复与无二次预检、`SubmissionGuard` 防重、`CachedMaterialProvider` 热缓存 0 网络请求、单次解包可逆扩展切换与原地移除。
+    7. `arm64` 连签两次 + CMS 证书钉扎 + 原生零拷贝页哈希 + 特殊槽 + 1 bit 篡改拦截 + 流式封包验证 + 输入 IPA 不变。
+  - **离线可复现微基准（5 轮中位数，`macos-15-intel` 实测）**：
+    - Fixture IPA：解包 `23.69 ms`（19.36–208.67）、签名 `91.85 ms`（39.91–408.16）、校验 `3.33 ms`（2.99–4.55）、流式封包+SHA-256/CRC32 校验 L1 `11.77 ms`（6.69–53.65，无 `checked/` 二次落盘解压）。
+    - 8 MiB（2,048 页）CodeDirectory 哈希：原生 C++ 零拷贝 `p5_verify_pages` 中位数 `50.06 ms`（45.43–61.58）vs 旧 Swift `Data.subdata` 循环 `64.37 ms`（55.70–72.28）（中位数降低 22.2%，零每页 Swift `Data` 堆分配；前次试跑 `49668234976` 实测 `32.70 ms` vs `50.64 ms`，降幅 35.4%）。
+  - **D13 TransportKit XCTest 回归（`Tests/local.py`）**：18/18 通过（`LabTests` 12/12、`RecordTests` 6/6，0 失败，`UNIT_TEST_PASSED`）。
+  - **P04 认证 + P05 `PortalRuntime` Rust 回归（`cargo test --lib`）**：21/21 通过（P04 18/18 含本机不受信任 TLS 握手在 HTTP 前拒绝 + P05 3/3：`consent_and_no_revocation`、`session_key_isolates_accounts_and_origins`、`error_code_does_not_leak_http_200`，`UNIT_TEST_PASSED`）。
+  - **D13 RP + P05 UDID Rust 单元测试（`cargo test -p arca_rp --lib`）**：7/7 通过（`UNIT_TEST_PASSED`）。
+  - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：`ArcaAuth`（11,338,752 字节）与 `Probe` 均为 `arm64`、`platform IOS`、无签名。下载 [未签名 IPA 产物 16943085629](https://github.com/Rhodesen/arc-ios/actions/runs/49670765403/artifacts/16943085629)（ZIP 4,497,729 字节，解压 `Arca-P05.ipa` 4,514,694 字节，较上版 4,386,911 字节增长 127,783 字节 / +2.9%，零新增第三方依赖），本地独立计算 SHA-256 `cffa18146d3fc2c1bd68e9b977f315e47fe43be8e4db6bb3e2890b1a12fe514f` 与 CI 完全一致。核验条目严格为 `ArcaAuth`、`Info.plist`（`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=4`、Scene/IPA/配对/Bonjour 声明完整且未开启 `UIFileSharingEnabled`）、`Notices.txt`（含 `isideload`、`idevice`、`zsign`、`MiniZip`、`OpenSSL`）与 `Probe.fixture`（8,981 字节，干净无宿主声明），二进制零 `/Users/`、`/root/`、私钥或 Token 标记。
+  - *(注：此前试跑 `49664259287` 对齐上游 `AnisetteDataResponse::Data(AnisetteData)` 变体名，`49665323487` 为 `Identity` 补充可选 `p12Data` 以支持测试合成非 WWDR CA 链，`49668234976` 改为显式 `==`/`!=` 保持 `SessionKey` 不可 `Debug` 格式化，随后 `49670765403` 全绿通过。)*
+- 仍未验证项（`UNVERIFIED`）：真机冷启动可交互实测耗时、真机真实系统文件选择器与外部导入、真机 Surge/LocalDevVPN 经 D13 获取并持久化 UDID、真实 Apple 账户首签/热签网络请求实测、真实 App Groups 远端创建与关联、实际下载描述文件对 `increased-memory-limit` 的授权结果；安装与运行时生效验证属 P06。
