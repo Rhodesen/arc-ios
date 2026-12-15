@@ -4,6 +4,7 @@
 #include <openssl/rsa.h>
 #include <openssl/x509v3.h>
 #include <openssl/sha.h>
+#include <openssl/crypto.h>
 #include <memory>
 #include <cstring>
 #include <string>
@@ -73,4 +74,19 @@ int p5_cms(const uint8_t *cmsData,int len,const uint8_t *dir,int size,const uint
     auto s=CMS_get0_signers(cms.get());
     bool ok=s&&sk_X509_num(s)==1&&X509_cmp(sk_X509_value(s,0),cert.get())==0;
     sk_X509_free(s);return ok;
+}
+// Zero-copy 4 KiB code page SHA-256 verification against CodeDirectory hashes.
+int p5_verify_pages(const uint8_t *macho,int macho_len,int code_limit,const uint8_t *hashes,int page_count){
+    if(!macho||!hashes||macho_len<=0||code_limit<=0||code_limit>macho_len||page_count<=0)return 0;
+    int expected=(code_limit+4095)/4096;
+    if(page_count!=expected)return 0;
+    uint8_t digest[SHA256_DIGEST_LENGTH];
+    for(int i=0;i<page_count;++i){
+        int start=i*4096;
+        int len=code_limit-start;
+        if(len>4096)len=4096;
+        SHA256(macho+start,(size_t)len,digest);
+        if(CRYPTO_memcmp(digest,hashes+(size_t)i*SHA256_DIGEST_LENGTH,SHA256_DIGEST_LENGTH)!=0)return 0;
+    }
+    return 1;
 }

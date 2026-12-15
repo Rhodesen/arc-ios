@@ -47,13 +47,73 @@ enum TrustedDeviceResult: Equatable {
 
 enum DeviceResolutionSource: Equatable {
     case trustedService
+    case cachedTrustedService
     case singleDeviceHostProfile
 
     var label: String {
         switch self {
-        case .trustedService: return "可信设备服务（D13）"
+        case .trustedService: return "可信设备服务（D13 在线确认）"
+        case .cachedTrustedService: return "已持久化本机 UDID（绑定当前配对指纹，D13 当前未连接）"
         case .singleDeviceHostProfile: return "单设备宿主描述文件"
         }
+    }
+
+    var isLiveD13Connected: Bool {
+        self == .trustedService
+    }
+}
+
+struct CachedDeviceIdentity: Codable, Equatable {
+    let udid: String
+    let pairingFingerprint: String
+    let verifiedAt: Date
+}
+
+enum DeviceIdentityCache {
+    static let storageKey = "device.udid.v1"
+
+    static func fingerprint(of pairingRecord: Data) -> String {
+        sha(pairingRecord).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func save(udid: String, pairingRecord: Data, in vault: Vault, now: Date = Date()) throws {
+        try check(DeviceUDID.isValid(udid), "拒绝持久化无效 UDID")
+        let entry = CachedDeviceIdentity(
+            udid: udid,
+            pairingFingerprint: fingerprint(of: pairingRecord),
+            verifiedAt: now
+        )
+        let data = try JSONEncoder().encode(entry)
+        try vault.store(data, storageKey)
+    }
+
+    static func loadValid(
+        pairingRecord: Data?,
+        hostProfile: HostProfileDevices,
+        from vault: Vault
+    ) -> CachedDeviceIdentity? {
+        guard let pairingRecord, !pairingRecord.isEmpty else { return nil }
+        guard let data = try? vault.read(storageKey),
+              let entry = try? JSONDecoder().decode(CachedDeviceIdentity.self, from: data),
+              DeviceUDID.isValid(entry.udid) else {
+            return nil
+        }
+        guard entry.pairingFingerprint == fingerprint(of: pairingRecord) else {
+            return nil
+        }
+        switch hostProfile {
+        case .single(let single):
+            guard single.caseInsensitiveCompare(entry.udid) == .orderedSame else { return nil }
+        case .multiple(let list):
+            guard list.contains(where: { $0.caseInsensitiveCompare(entry.udid) == .orderedSame }) else { return nil }
+        case .noDeviceList, .missing, .invalid:
+            break
+        }
+        return entry
+    }
+
+    static func invalidate(in vault: Vault) {
+        _ = try? vault.store(Data(), storageKey)
     }
 }
 
@@ -359,5 +419,188 @@ struct PickerSession {
     mutating func reset() {
         activeToken = nil
         activePurpose = nil
+    }
+}
+
+struct ExtensionDescriptor: Equatable {
+    let folderName: String
+    let bundleID: String
+    let displayName: String
+    let extensionPoint: String?
+    let typeLabel: String
+    let impactSummary: String
+    let isCoreLikely: Bool
+
+    static func inspect(folderName: String, bundleID: String, info: Dict) -> ExtensionDescriptor {
+        let display = (info["CFBundleDisplayName"] as? String)
+            ?? (info["CFBundleName"] as? String)
+            ?? folderName.replacingOccurrences(of: ".appex", with: "")
+        let nsExt = info["NSExtension"] as? Dict
+        let exExt = info["EXAppExtensionAttributes"] as? Dict
+        let point = (nsExt?["NSExtensionPointIdentifier"] as? String)
+            ?? (exExt?["EXExtensionPointIdentifier"] as? String)
+        let (label, impact, core) = classify(point: point)
+        return ExtensionDescriptor(
+            folderName: folderName,
+            bundleID: bundleID,
+            displayName: display,
+            extensionPoint: point,
+            typeLabel: label,
+            impactSummary: impact,
+            isCoreLikely: core
+        )
+    }
+
+    private static func classify(point: String?) -> (String, String, Bool) {
+        guard let p = point, !p.isEmpty else {
+            return (
+                "未声明扩展点",
+                "未声明 NSExtensionPointIdentifier，移除后可能导致主应用部分协作功能不可用（无法保证无影响）。",
+                false
+            )
+        }
+        switch p {
+        case "com.apple.share-services":
+            return (
+                "分享扩展（Share Extension）",
+                "移除后系统“分享”菜单中将不再显示该应用入口；主应用本体通常仍可运行，但具体依赖主应用实现，无法保证完全无影响。",
+                false
+            )
+        case "com.apple.widgetkit-extension", "com.apple.widget-extension":
+            return (
+                "桌面/锁屏小组件（Widget）",
+                "移除后桌面小组件、锁屏组件或实时活动将不可用，主应用核心页面通常仍可打开。",
+                false
+            )
+        case "com.apple.usernotifications.service", "com.apple.usernotifications.content-extension":
+            return (
+                "通知服务/内容扩展",
+                "移除后富媒体推送预览、推送内容解密或自定义通知界面将失效。",
+                false
+            )
+        case "com.apple.networkextension.packet-tunnel",
+             "com.apple.networkextension.app-proxy",
+             "com.apple.networkextension.dns-proxy",
+             "com.apple.networkextension.filter-data",
+             "com.apple.networkextension.filter-control":
+            return (
+                "网络扩展（NetworkExtension）",
+                "属于核心网络能力扩展，移除后 VPN/代理/流量过滤等核心功能将失效；且免费 Apple 开发者账户通常无法签发此类权限。",
+                true
+            )
+        case "com.apple.fileprovider-nonui", "com.apple.fileprovider-ui", "com.apple.fileprovider-actionsui":
+            return (
+                "文件提供者扩展（File Provider）",
+                "移除后无法在系统“文件”App 中浏览或提供该应用的云端/本地文件。",
+                false
+            )
+        case "com.apple.keyboard-service":
+            return (
+                "系统键盘扩展（Keyboard）",
+                "移除后无法在系统输入法列表中启用该键盘，若应用以键盘为主体则核心功能不可用。",
+                true
+            )
+        case "com.apple.intents-service", "com.apple.intents-ui-service":
+            return (
+                "Siri / 快捷指令扩展（Intents）",
+                "移除后 Siri 语音控制及快捷指令自动化动作将不可用。",
+                false
+            )
+        case "com.apple.Safari.web-extension", "com.apple.Safari.content-blocker":
+            return (
+                "Safari 扩展 / 内容拦截器",
+                "移除后 Safari 浏览器内的扩展或拦截规则将不可用。",
+                false
+            )
+        case "com.apple.authentication-services-credential-provider-ui",
+             "com.apple.authentication-services-account-authentication-modification-ui":
+            return (
+                "密码自动填充扩展（AutoFill）",
+                "移除后系统密码/验证码自动填充将不可用。",
+                false
+            )
+        case "com.apple.broadcast-services-upload", "com.apple.broadcast-services-setupui":
+            return (
+                "屏幕录制/直播推流扩展",
+                "移除后系统录屏广播功能将不可用。",
+                false
+            )
+        case "com.apple.callkit.call-directory":
+            return (
+                "来电识别/拦截扩展（CallKit）",
+                "移除后系统来电号码识别与拦截功能将不可用。",
+                false
+            )
+        case "com.apple.ui-services":
+            return (
+                "操作扩展（Action Extension）",
+                "移除后系统操作菜单中的快捷处理入口将不可用。",
+                false
+            )
+        case "com.apple.message-payload-provider":
+            return (
+                "iMessage 扩展",
+                "移除后 iMessage 信息应用内的贴纸或扩展不可用。",
+                false
+            )
+        case "com.apple.photo-editing":
+            return (
+                "照片编辑扩展",
+                "移除后无法在系统“照片”内直接调用该应用编辑。",
+                false
+            )
+        case "com.apple.quicklook.preview", "com.apple.quicklook.thumbnail":
+            return (
+                "快速查看/缩略图扩展（QuickLook）",
+                "移除后系统预览与文件缩略图生成将不可用。",
+                false
+            )
+        default:
+            return (
+                "扩展（\(p)）",
+                "扩展点 \(p)，移除后依赖该扩展的功能将不可用，无法保证对主应用完全无影响。",
+                false
+            )
+        }
+    }
+}
+
+enum DiskSpaceGuard {
+    static let minimumBufferBytes: Int64 = 64 * 1024 * 1024 // 64 MiB
+
+    static func requiredBytes(forInputSize size: Int64, includeExport: Bool = true) -> Int64 {
+        let multiplier: Int64 = includeExport ? 4 : 3
+        return max(minimumBufferBytes, size.saturatingMultiplied(by: multiplier))
+    }
+
+    static func ensureAvailable(at directory: URL, required: Int64, availableOverride: Int64? = nil) throws {
+        let available: Int64
+        if let override = availableOverride {
+            available = override
+        } else {
+            let values = try? directory.resourceValues(forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey,
+                .volumeAvailableCapacityKey
+            ])
+            if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 {
+                available = important
+            } else if let plain = values?.volumeAvailableCapacity, plain > 0 {
+                available = Int64(plain)
+            } else {
+                return
+            }
+        }
+        if available < required {
+            let needMB = max(1, (required + 1_048_575) / 1_048_576)
+            let availMB = max(0, available / 1_048_576)
+            throw Issue("可用存储空间不足（需约 \(needMB) MiB，当前剩余 \(availMB) MiB）。请清理空间后重试，未写入账户。")
+        }
+    }
+}
+
+private extension Int64 {
+    func saturatingMultiplied(by rhs: Int64) -> Int64 {
+        let (val, overflow) = self.multipliedReportingOverflow(by: rhs)
+        return overflow ? Int64.max : val
     }
 }

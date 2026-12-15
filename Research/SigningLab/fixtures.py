@@ -8,7 +8,10 @@ with zipfile.ZipFile("source.ipa","w") as z:
     for folder,exe,suffix in [("PlugIns/Share.appex","Probe",".share"),("Frameworks/Embed.framework","Embed",".framework")]:
         path="Payload/Probe.app/"+folder+"/"
         z.write(exe,path+exe)
-        z.writestr(path+"Info.plist",plistlib.dumps(dict(info,CFBundleIdentifier=info["CFBundleIdentifier"]+suffix,CFBundleExecutable=exe)))
+        ext_info=dict(info,CFBundleIdentifier=info["CFBundleIdentifier"]+suffix,CFBundleExecutable=exe)
+        if folder.endswith(".appex"):
+            ext_info["NSExtension"]={"NSExtensionPointIdentifier":"com.apple.share-services"}
+        z.writestr(path+"Info.plist",plistlib.dumps(ext_info))
     z.write("Embed","Payload/Probe.app/Frameworks/Local.dylib")
 for i,name in enumerate(["../escape","/absolute","Payload/../test","Payload/a\\b","Payload/item","Payload/link","Payload/big"]):
     with zipfile.ZipFile(str(i)+".zip","w",compression=zipfile.ZIP_DEFLATED) as z:

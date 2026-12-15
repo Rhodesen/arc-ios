@@ -1,10 +1,15 @@
 import UniformTypeIdentifiers
 import Network
+import os.signpost
+
+private let signingSignpostLog = OSLog(subsystem: "org.example.arca.signing", category: .pointsOfInterest)
 
 struct SigningVault: Vault {
     func query(_ id: String) -> Dict {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "arca.signing.v1",
-         kSecAttrAccount as String: id, kSecAttrSynchronizable as String: false]
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "arca.signing.v1",
+         kSecAttrAccount as String: id,
+         kSecAttrSynchronizable as String: false]
     }
     func read(_ id: String) throws -> Data? {
         var q = query(id)
@@ -17,7 +22,10 @@ struct SigningVault: Vault {
     }
     func store(_ data: Data, _ id: String) throws {
         let q = query(id)
-        let attrs: Dict = [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: data]
+        let attrs: Dict = [
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecValueData as String: data
+        ]
         var code = SecItemAdd(q.merging(attrs) { _, v in v } as CFDictionary, nil)
         if code == errSecDuplicateItem && !id.hasSuffix(".key") {
             code = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
@@ -132,9 +140,7 @@ private final class LoopbackDiscovery: NSObject, NetServiceDelegate {
         done?(value)
     }
 
-    func cancel() {
-        finish(nil)
-    }
+    func cancel() { finish(nil) }
 
     func stop() {
         complete = nil
@@ -232,6 +238,8 @@ private final class TrustedDeviceBridge: @unchecked Sendable {
 private enum ExternalHandoff {
     static var pending: (url: URL, cold: Bool)?
     static weak var activePanel: SigningPanel?
+    static let sharedCache = ResourceCache()
+    static let sharedGuard = SubmissionGuard()
 }
 
 @objc(ArcaSigningScene)
@@ -255,10 +263,33 @@ final class SigningScene: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+// MARK: - P04 Cold-Start Local-First Optimization (No Unconditional Network Auth on Launch)
+
 extension Lab {
+    func loadLocalSessionState() {
+        let t0 = Date()
+        do {
+            guard let saved = try CredentialStore.load(), let origin = saved["origin"] as? String else {
+                restore.isHidden = true
+                forget.isHidden = true
+                status.text = "尚未登录（本地状态优先，冷启动不联网）"
+                return
+            }
+            address.text = origin
+            restore.isHidden = false
+            forget.isHidden = false
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            status.text = "本地已保存会话（未在启动时在线重验 · \(ms) ms）\n辅助服务：\(origin)\n可直接进入「本地签名与资源预检」，或按需点击「重新验证已保存会话」。"
+        } catch {
+            restore.isHidden = true
+            forget.isHidden = true
+            status.text = "无法读取钥匙串，请在解锁后重试。"
+        }
+    }
+
     @objc func signingLab() {
         if busy {
-            status.text = "正在恢复或验证 P04 会话，请稍候完成后再进入本地签名…"
+            status.text = "正在执行认证任务，请稍候完成后再进入本地签名…"
             return
         }
         openSigningPanel(incoming: nil)
@@ -268,11 +299,13 @@ extension Lab {
         do {
             let saved = try CredentialStore.load()
             if saved == nil && incoming?.kind != .pairing {
-                throw Issue("未找到 P04 会话，请先完成 Apple ID 登录（或检查覆盖安装时的签名身份与 Bundle ID）。")
+                throw Issue("未找到本地已保存的 Apple 会话，请先完成登录（或检查覆盖安装时的签名身份与 Bundle ID）。")
             }
             let panel = SigningPanel()
             if let saved {
-                panel.manager = Materials(api: Portal(saved: saved), vault: SigningVault())
+                panel.portal = Portal(saved: saved) { updated in
+                    _ = try? CredentialStore.save(updated)
+                }
             }
             panel.modalPresentationStyle = .fullScreen
             ExternalHandoff.activePanel = panel
@@ -303,7 +336,7 @@ extension Lab {
         }
         if busy {
             ExternalHandoff.pending = (url, cold)
-            status.text = "已收到外部文件（\(url.lastPathComponent)），等待会话恢复后打开…"
+            status.text = "已收到外部文件（\(url.lastPathComponent)），等待当前认证完成后打开…"
             return
         }
         openSigningPanel(incoming: (url, kind, cold))
@@ -320,10 +353,29 @@ extension Lab {
     }
 }
 
+// MARK: - Lightweight Single-Page Confirmation Panel
+
 final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
-    var manager: Materials?
-    let label = UILabel(), deviceStatus = UILabel(), buttons = UIStackView()
-    let ipField = UITextField(), portField = UITextField()
+    var portal: Portal?
+    private let vault = SigningVault()
+    private let scroll = UIScrollView()
+    private let contentStack = UIStackView()
+    let label = UILabel()
+    let deviceStatus = UILabel()
+    private let planStack = UIStackView()
+    private let advancedContainer = UIStackView()
+    let buttons = UIStackView()
+    let ipField = UITextField()
+    let portField = UITextField()
+    private let forceRefreshSwitch = UISwitch()
+    private var advancedExpanded = false
+
+    private var activePackage: Package?
+    private var activePlan: SigningPlan?
+    private var activeBundle: SignedAppBundle?
+    private var allowDegradations = false
+    private var activeResolvedDevice: ResolvedDevice?
+
     var work: URL?
     var working = false
     private var manualPort = false
@@ -335,35 +387,84 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
     private weak var activePicker: UIDocumentPickerViewController?
     private var activePickerToken: UUID?
     private var pendingPairingURL: URL?
-    let queue = DispatchQueue(label: "arca.sign.local")
+    let queue = DispatchQueue(label: "arca.sign.local", qos: .userInitiated)
     let sample = Bundle.main.url(forResource: "Probe", withExtension: "fixture")
 
     private static let savedIPKey = "arca.p05.device.ip"
 
+    static func clearResourceCaches() {
+        let v = SigningVault()
+        ExternalHandoff.sharedCache.invalidate(vault: v)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
 
-        let scroll = UIScrollView()
+        let rootStack = UIStackView()
+        rootStack.axis = .vertical
+        rootStack.spacing = 10
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(rootStack)
+
         scroll.keyboardDismissMode = .onDrag
+        contentStack.axis = .vertical
+        contentStack.spacing = 10
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(contentStack)
+
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .body)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(label)
+        contentStack.addArrangedSubview(label)
+
+        planStack.axis = .vertical
+        planStack.spacing = 8
+        contentStack.addArrangedSubview(planStack)
 
         deviceStatus.numberOfLines = 0
         deviceStatus.font = .preferredFont(forTextStyle: .footnote)
         deviceStatus.textColor = .secondaryLabel
 
+        setupAdvancedContainer()
+
+        buttons.axis = .vertical
+        buttons.spacing = 6
+
+        rootStack.addArrangedSubview(scroll)
+        rootStack.addArrangedSubview(deviceStatus)
+        rootStack.addArrangedSubview(advancedContainer)
+        rootStack.addArrangedSubview(buttons)
+
+        NSLayoutConstraint.activate([
+            rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            rootStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            rootStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            contentStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            contentStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            contentStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor)
+        ])
+
+        label.text = "Arca P05 · 轻量本地签名\n导入 IPA 后将单页展示扩展、权限兼容与账户资源影响，确认后直接执行最小必要操作并输出已验证签名包。"
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(didBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(didResume), name: UIApplication.didBecomeActiveNotification, object: nil)
+
+        restoreCachedUDIDIfValid()
+        refreshDeviceStatus()
+        reset()
+    }
+
+    private func setupAdvancedContainer() {
+        advancedContainer.axis = .vertical
+        advancedContainer.spacing = 6
+        advancedContainer.isHidden = true
+
         let endpointRow = UIStackView()
         endpointRow.axis = .horizontal
         endpointRow.spacing = 8
-        endpointRow.distribution = .fill
         ipField.placeholder = "本机回环 IP"
         ipField.text = UserDefaults.standard.string(forKey: Self.savedIPKey) ?? "10.7.0.1"
         ipField.keyboardType = .decimalPad
@@ -380,47 +481,42 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         endpointRow.addArrangedSubview(ipField)
         endpointRow.addArrangedSubview(portField)
 
-        buttons.axis = .vertical
-        buttons.spacing = 6
-        stack.addArrangedSubview(scroll)
-        stack.addArrangedSubview(deviceStatus)
-        stack.addArrangedSubview(endpointRow)
-        stack.addArrangedSubview(buttons)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-            label.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-            label.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            label.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            label.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor)
-        ])
-        label.text = "P05 · 本地签名\n首次建议使用自有测试应用。预检只读，确认后才可写入。支持通过 D13 可信设备服务确认本机 UDID，并支持应用内选择或“文件 → 打开方式”导入 IPA 与配对文件。"
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(didBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        center.addObserver(self, selector: #selector(didResume), name: UIApplication.didBecomeActiveNotification, object: nil)
-        refreshDeviceStatus()
-        reset()
+        let refreshRow = UIStackView()
+        refreshRow.axis = .horizontal
+        refreshRow.spacing = 8
+        let refreshLbl = UILabel()
+        refreshLbl.text = "强制在线同步 Apple 资源（跳过本地有效缓存）"
+        refreshLbl.font = .preferredFont(forTextStyle: .footnote)
+        refreshLbl.numberOfLines = 0
+        forceRefreshSwitch.isOn = false
+        refreshRow.addArrangedSubview(refreshLbl)
+        refreshRow.addArrangedSubview(forceRefreshSwitch)
+
+        advancedContainer.addArrangedSubview(endpointRow)
+        advancedContainer.addArrangedSubview(refreshRow)
     }
 
     deinit {
         activeRP?.stop()
         activeDiscovery?.stop()
+        Portal.cancelActive()
         NotificationCenter.default.removeObserver(self)
     }
 
     @objc private func didBackground() {
+        // Stop in-flight probes cleanly, but DO NOT wipe persisted valid UDID!
         activeRP?.stop()
         activeRP = nil
         activeDiscovery?.cancel()
         activeDiscovery = nil
-        verifiedUDID = nil
-        verifiedSource = nil
+        if verifiedSource == .trustedService {
+            verifiedSource = .cachedTrustedService
+        }
         refreshDeviceStatus()
     }
 
     @objc private func didResume() {
+        restoreCachedUDIDIfValid()
         refreshDeviceStatus()
     }
 
@@ -429,15 +525,25 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         if field === ipField, let text = field.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             UserDefaults.standard.set(text, forKey: Self.savedIPKey)
         }
-        verifiedUDID = nil
-        verifiedSource = nil
         refreshDeviceStatus()
     }
 
-    func showFeedback(_ message: String) {
-        DispatchQueue.main.async {
-            self.label.text = message
+    private func restoreCachedUDIDIfValid() {
+        let hostProfile = inspectHostProfile()
+        let pairing = PairingVault.loadRecord().data
+        if let cached = DeviceIdentityCache.loadValid(pairingRecord: pairing, hostProfile: hostProfile, from: vault) {
+            if verifiedUDID == nil {
+                verifiedUDID = cached.udid
+                verifiedSource = .cachedTrustedService
+            }
+        } else if verifiedSource == .cachedTrustedService {
+            verifiedUDID = nil
+            verifiedSource = nil
         }
+    }
+
+    func showFeedback(_ message: String) {
+        DispatchQueue.main.async { self.label.text = message }
     }
 
     private func refreshDeviceStatus() {
@@ -446,30 +552,49 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         if verifiedUDID != nil, let source = verifiedSource {
             udidLine = "本机 UDID：已确认（\(source.label)）"
         } else {
-            udidLine = "本机 UDID：尚未确认（预检时自动通过 D13 查询）"
+            udidLine = "本机 UDID：尚未确认（首次预检将通过 D13 查询并持久化）"
         }
-        deviceStatus.text = "D13 设备识别 · \(pairing)\n\(udidLine)"
+        deviceStatus.text = "设备与回环 · \(pairing)\n\(udidLine)"
     }
 
-    func clear() { buttons.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+    func clearButtons() { buttons.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+    func clearPlanUI() { planStack.arrangedSubviews.forEach { $0.removeFromSuperview() } }
 
-    func add(_ name: String, _ action: @escaping () -> Void) {
+    @discardableResult
+    func addButton(_ name: String, enabled: Bool = true, _ action: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system)
         b.setTitle(name, for: .normal)
+        b.isEnabled = enabled
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         buttons.addArrangedSubview(b)
+        return b
     }
 
     func reset() {
         working = false
         pendingPairingURL = nil
-        clear()
-        if let folder = work {
-            do { try fm.removeItem(at: folder); work = nil }
-            catch { label.text = (label.text ?? "") + "\n临时目录清理失败，请重新启动应用。" }
+        activePackage = nil
+        activePlan = nil
+        allowDegradations = false
+        activeResolvedDevice = nil
+        if let bundle = activeBundle {
+            bundle.cleanup()
+            activeBundle = nil
         }
+        clearButtons()
+        clearPlanUI()
+        if let folder = work {
+            if fm.fileExists(atPath: folder.path) {
+                do { try fm.removeItem(at: folder) }
+                catch { label.text = (label.text ?? "") + "\n临时目录清理失败，请重新启动应用。" }
+            }
+            work = nil
+        }
+        restoreCachedUDIDIfValid()
         refreshDeviceStatus()
-        add("预检自有测试应用") { [weak self] in
+
+        addButton("导入 IPA") { [weak self] in self?.presentPicker(for: .ipaImport) }
+        addButton("预检自有测试应用") { [weak self] in
             guard let self else { return }
             guard let sample = self.sample else {
                 self.label.text = "未找到内置自有测试应用 Probe.fixture。"
@@ -477,15 +602,28 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             }
             self.prepare(sample, fromPicker: false, builtinFixture: true, preAcquiredScope: false)
         }
-        add("导入 IPA") { [weak self] in self?.presentPicker(for: .ipaImport) }
-        add("确认本机 UDID（D13）") { [weak self] in self?.verifyLocalUDID() }
-        add("导入配对文件（D13）") { [weak self] in self?.presentPicker(for: .pairingImport) }
-        if !PairingVault.exists() {
-            add("本机自配对（无记录时）") { [weak self] in self?.confirmSelfPairing() }
-        } else {
-            add("删除本机配对副本") { [weak self] in self?.confirmDeletePairing() }
+        addButton(advancedExpanded ? "收起高级与设备选项 ▾" : "高级与设备选项（D13 / 配对 / 缓存）▸") { [weak self] in
+            guard let self else { return }
+            self.advancedExpanded.toggle()
+            self.advancedContainer.isHidden = !self.advancedExpanded
+            self.reset()
         }
-        add("返回账户") { [weak self] in self?.dismiss(animated: true) }
+        if advancedExpanded {
+            addButton("重新校验本机 UDID（D13）") { [weak self] in self?.verifyLocalUDID() }
+            addButton("导入配对文件（D13）") { [weak self] in self?.presentPicker(for: .pairingImport) }
+            if !PairingVault.exists() {
+                addButton("本机自配对（无记录时）") { [weak self] in self?.confirmSelfPairing() }
+            } else {
+                addButton("删除本机配对副本") { [weak self] in self?.confirmDeletePairing() }
+            }
+            addButton("清理本地团队缓存") { [weak self] in
+                guard let self else { return }
+                Self.clearResourceCaches()
+                Portal.invalidateSession()
+                self.label.text = "已清理本地会话与团队缓存（保留钥匙串私钥、证书及已确认 UDID）。"
+            }
+        }
+        addButton("返回账户") { [weak self] in self?.dismiss(animated: true) }
     }
 
     // MARK: - Picker Types & Presentation (SideStore + D10 Verified Copy Mode)
@@ -525,11 +663,9 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         picker.delegate = self
         activePicker = picker
         activePickerToken = token
-        if purpose == .ipaImport {
-            label.text = "正在打开 IPA 文件选择器…\n若系统未返回，可在“文件”中长按 .ipa 选择“共享 / 打开方式” → Arca P05。"
-        } else {
-            label.text = "正在打开配对文件选择器…\n若系统未返回，可在“文件”中长按配对文件选择“打开方式” → Arca P05。"
-        }
+        label.text = purpose == .ipaImport
+            ? "正在打开 IPA 文件选择器…\n若系统未返回，可在“文件”中长按 .ipa 选择“共享 / 打开方式” → Arca P05。"
+            : "正在打开配对文件选择器…\n若系统未返回，可在“文件”中长按配对文件选择“打开方式” → Arca P05。"
         present(picker, animated: true) {
             picker.presentationController?.delegate = self
         }
@@ -547,7 +683,7 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             if case .dismissedWithoutCallback(let purpose) = event {
                 let kindName = purpose == .ipaImport ? "IPA" : (purpose == .pairingImport ? "配对文件" : "导出")
                 self.label.text = "\(kindName)选择器已关闭且未收到系统回调。请重试，或在“文件”应用中使用“打开方式” → Arca P05。"
-                if !self.working { self.reset() }
+                if !self.working && self.activeBundle == nil { self.reset() }
             }
         }
     }
@@ -562,12 +698,22 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         activePickerToken = nil
         if case .cancelled(let purpose) = event {
             switch purpose {
-            case .ipaImport: label.text = "已取消导入 IPA。"
-            case .pairingImport: label.text = "已取消导入配对文件，未更改钥匙串。"
-            case .ipaExport: label.text = "已取消导出，签名产物已清理。"
+            case .ipaImport:
+                label.text = "已取消导入 IPA。"
+                reset()
+            case .pairingImport:
+                label.text = "已取消导入配对文件，未更改钥匙串。"
+                reset()
+            case .ipaExport:
+                if let bundle = activeBundle {
+                    renderSignedBundleResult(bundle)
+                    label.text = "已取消导出。已签名的 .app 产物仍保留，可再次点击导出或清理。"
+                } else {
+                    label.text = "已取消导出。"
+                    reset()
+                }
             }
         }
-        reset()
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -580,7 +726,7 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         activePickerToken = nil
         switch event {
         case .picked(.ipaExport, _):
-            label.text = "已导出签名 IPA。未执行安装。"
+            label.text = "已导出签名 IPA（未执行安装，运行时验证属于 P06）。"
             reset()
         case .picked(.ipaImport, let url):
             let scoped = url.startAccessingSecurityScopedResource()
@@ -617,19 +763,20 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         switch kind {
         case .ipa:
             let scoped = url.startAccessingSecurityScopedResource()
-            label.text = "收到外部 IPA（\(tag)）：\(url.lastPathComponent)\n正在安全复制到工作区并只读检查…"
+            label.text = "收到外部 IPA（\(tag)）：\(url.lastPathComponent)\n正在安全复制到工作区并只读分析…"
             prepare(url, fromPicker: false, builtinFixture: false, preAcquiredScope: scoped)
         case .pairing:
             pendingPairingURL = url
-            clear()
+            clearButtons()
+            clearPlanUI()
             label.text = "收到外部配对文件（\(tag)）：\(url.lastPathComponent)\n确认后才会读取并替换本机配对副本。"
-            add("确认导入配对文件") { [weak self] in
+            addButton("确认导入配对文件") { [weak self] in
                 guard let self, let pending = self.pendingPairingURL else { return }
                 self.pendingPairingURL = nil
                 let scoped = pending.startAccessingSecurityScopedResource()
                 self.importPairing(pending, fromPicker: false, preAcquiredScope: scoped)
             }
-            add("取消导入") { [weak self] in
+            addButton("取消导入") { [weak self] in
                 self?.pendingPairingURL = nil
                 self?.label.text = "已取消导入配对文件，未更改本机记录。"
                 self?.reset()
@@ -652,7 +799,8 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             return
         }
         working = true
-        clear()
+        clearButtons()
+        clearPlanUI()
         label.text = "正在读取并校验配对文件：\(url.lastPathComponent)…"
         let cleanup = ImportFile.removable(url, picker: fromPicker, temporary: fm.temporaryDirectory)
         let readBlock: () -> Result<Data, Error> = {
@@ -682,7 +830,6 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
                 return try coordinated.get()
             }
         }
-        // Consume temporary picker copy before UIKit reclaims it; external URLs coordinate off main thread.
         let immediate = cleanup ? readBlock() : nil
         queue.async {
             var steps = [String]()
@@ -694,6 +841,7 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
                 let bytes = try (immediate ?? readBlock()).get()
                 append("读取成功 · \(bytes.count) 字节")
                 try ImportFile.process(bytes, report: append, save: PairingVault.saveImported)
+                DeviceIdentityCache.invalidate(in: self.vault)
                 DispatchQueue.main.async {
                     self.verifiedUDID = nil
                     self.verifiedSource = nil
@@ -734,18 +882,20 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             return
         }
         working = true
-        clear()
+        clearButtons()
+        clearPlanUI()
         label.text = "正在发起本机自配对…"
         let bridge = TrustedDeviceBridge(store: PairingVault.addSelfPaired) { [weak self] _, line in
             self?.label.text = "本机自配对 · " + line
         }
         activeRP = bridge
-        add("取消自配对") { [weak self] in
+        addButton("取消自配对") { [weak self] in
             self?.activeRP?.stop()
             self?.label.text = "正在取消本机自配对…"
         }
         queue.async {
             let code = bridge.createSelfPairing(ip: ep.ip, port: ep.port)
+            if code == 0 { DeviceIdentityCache.invalidate(in: self.vault) }
             DispatchQueue.main.async {
                 self.activeRP = nil
                 self.verifiedUDID = nil
@@ -758,14 +908,15 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
 
     private func confirmDeletePairing() {
         guard !working, presentedViewController == nil else { return }
-        let alert = UIAlertController(title: "删除本机配对副本？", message: "原始配对文件不受影响。", preferredStyle: .alert)
+        let alert = UIAlertController(title: "删除本机配对副本？", message: "原始配对文件不受影响；已缓存的 UDID 也会一并清除。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
             guard let self else { return }
             if PairingVault.delete() {
+                DeviceIdentityCache.invalidate(in: self.vault)
                 self.verifiedUDID = nil
                 self.verifiedSource = nil
-                self.label.text = "本机配对副本已删除。"
+                self.label.text = "本机配对副本及 UDID 缓存已删除。"
             } else {
                 self.label.text = "配对副本删除失败，请解锁后重试。"
             }
@@ -774,7 +925,7 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         present(alert, animated: true)
     }
 
-    // MARK: - Trusted Device UDID Resolution (D13)
+    // MARK: - Trusted Device UDID Resolution (D13 + Persistent Fingerprint Cache)
 
     private func inspectHostProfile() -> HostProfileDevices {
         guard let file = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
@@ -807,14 +958,13 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         return discovered
     }
 
-    /// Runs off the main thread. Queries D13 trusted Lockdown UniqueDeviceID with optional single Bonjour retry.
-    private func queryTrustedDeviceSync(ipText: String, portText: String, manualPort: Bool) -> TrustedDeviceResult {
+    private func queryTrustedDeviceSync(ipText: String, portText: String, manualPort: Bool) -> (result: TrustedDeviceResult, record: Data?) {
         let loaded = PairingVault.loadRecord()
         guard let record = loaded.data else {
-            return .noPairingRecord
+            return (.noPairingRecord, nil)
         }
         guard let ep = RPEndpoint(ipText, portText) else {
-            return .unavailable(RPEndpoint.message(for: 4))
+            return (.unavailable(RPEndpoint.message(for: 4)), record)
         }
         func attempt(port: UInt16) -> (code: Int32, udid: String?, stage: Int32) {
             let bridge = TrustedDeviceBridge { [weak self] _, line in
@@ -835,9 +985,30 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             }
         }
         if res.code == 0, let udid = res.udid {
-            return .resolved(udid)
+            return (.resolved(udid), record)
         }
-        return .unavailable(RPEndpoint.message(for: res.code))
+        return (.unavailable(RPEndpoint.message(for: res.code)), record)
+    }
+
+    private func resolveDeviceSync(ipText: String, portText: String, manualPort: Bool, forceD13: Bool) throws -> ResolvedDevice {
+        let hostProfile = inspectHostProfile()
+        let pairing = PairingVault.loadRecord().data
+
+        if !forceD13 {
+            if let udid = verifiedUDID, let src = verifiedSource, DeviceUDID.isValid(udid) {
+                return ResolvedDevice(udid: udid, source: src)
+            }
+            if let cached = DeviceIdentityCache.loadValid(pairingRecord: pairing, hostProfile: hostProfile, from: vault) {
+                return ResolvedDevice(udid: cached.udid, source: .cachedTrustedService)
+            }
+        }
+
+        let (trusted, record) = queryTrustedDeviceSync(ipText: ipText, portText: portText, manualPort: manualPort)
+        let resolved = try DeviceIdentityResolver.resolve(trusted: trusted, hostProfile: hostProfile)
+        if resolved.source == .trustedService, let record {
+            try? DeviceIdentityCache.save(udid: resolved.udid, pairingRecord: record, in: vault)
+        }
+        return resolved
     }
 
     private func verifyLocalUDID() {
@@ -847,48 +1018,70 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
         let portText = portField.text ?? ""
         let isManual = manualPort
         working = true
-        clear()
-        label.text = "正在通过 D13 可信设备服务确认本机 UDID…"
-        add("取消") { [weak self] in
+        clearButtons()
+        clearPlanUI()
+        label.text = "正在通过 D13 可信设备服务重新校验本机 UDID…"
+        addButton("取消") { [weak self] in
             self?.activeRP?.stop()
             self?.activeDiscovery?.cancel()
             self?.label.text = "正在取消本机 UDID 查询…"
         }
         queue.async {
             do {
-                let hostProfile = self.inspectHostProfile()
-                let trusted = self.queryTrustedDeviceSync(ipText: ipText, portText: portText, manualPort: isManual)
-                let resolved = try DeviceIdentityResolver.resolve(trusted: trusted, hostProfile: hostProfile)
+                let resolved = try self.resolveDeviceSync(ipText: ipText, portText: portText, manualPort: isManual, forceD13: true)
                 DispatchQueue.main.async {
                     self.verifiedUDID = resolved.udid
                     self.verifiedSource = resolved.source
-                    self.label.text = "本机 UDID 已确认（来源：\(resolved.source.label)）。未写入 Apple 账户。"
+                    self.label.text = "本机 UDID 已确认并绑定当前配对指纹（\(resolved.source.label)）。未写入 Apple 账户。"
                     self.reset()
                 }
             } catch {
                 DispatchQueue.main.async {
                     self.verifiedUDID = nil
                     self.verifiedSource = nil
-                    self.label.text = (error as? Issue)?.text ?? "本机 UDID 确认失败。"
+                    DeviceIdentityCache.invalidate(in: self.vault)
+                    self.label.text = self.formatError(error)
                     self.reset()
                 }
             }
         }
     }
 
-    // MARK: - IPA Preparation, Preflight & Signing
+    // MARK: - Single-Unpack, Single-Page SigningPlan & Execution
 
     static var base: URL { fm.temporaryDirectory.appendingPathComponent("ArcaP05") }
     static func cleanup() {
-        if fm.fileExists(atPath: base.path) { do { try fm.removeItem(at: base) } catch { return } }
+        if fm.fileExists(atPath: base.path) { _ = try? fm.removeItem(at: base) }
+    }
+
+    private func formatError(_ error: Error) -> String {
+        if let pErr = error as? PortalError { return pErr.userMessage }
+        if let issue = error as? Issue { return issue.text }
+        return "本地处理或网络操作失败，请检查格式、网络、权限与可用空间。"
     }
 
     func fail(_ error: Error) {
-        let message = (error as? Issue)?.text ?? "本地文件处理失败，请检查格式、权限和可用空间。"
+        let message = formatError(error)
         DispatchQueue.main.async {
+            self.working = false
             self.label.text = message
             self.reset()
         }
+    }
+
+    private func makeProvider(forceOnline: Bool) throws -> CachedMaterialProvider {
+        guard let portal else {
+            throw Issue("未找到本地 Apple 会话，请先返回账户页面登录。")
+        }
+        let apple = AppleAccountProvider(
+            api: portal,
+            vault: vault,
+            accountFingerprint: portal.accountFingerprint,
+            cache: ExternalHandoff.sharedCache,
+            guardLock: ExternalHandoff.sharedGuard,
+            forceOnlineRefresh: forceOnline
+        )
+        return CachedMaterialProvider(upstream: apple)
     }
 
     func prepare(_ input: URL, fromPicker: Bool, builtinFixture: Bool, preAcquiredScope: Bool) {
@@ -897,31 +1090,48 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
             label.text = "当前已有任务正在执行，请稍后再试。"
             return
         }
-        guard manager != nil else {
+        guard portal != nil else {
             if preAcquiredScope { input.stopAccessingSecurityScopedResource() }
-            label.text = "未找到 P04 会话，请先返回账户页面完成登录。"
+            label.text = "未找到本地 Apple 会话，请先返回账户页面完成登录。"
             reset()
             return
         }
         working = true
-        clear()
-        label.text = builtinFixture ? "正在检查内置测试应用和本机签名条件…" : "正在读取并检查 IPA：\(input.lastPathComponent)…"
+        allowDegradations = false
+        clearButtons()
+        clearPlanUI()
+        label.text = builtinFixture ? "正在解包内置测试应用并生成签名计划…" : "正在安全导入并单次解包 \(input.lastPathComponent)…"
+        addButton("取消") { [weak self] in
+            self?.activeRP?.stop()
+            self?.activeDiscovery?.cancel()
+            Portal.cancelActive()
+            self?.label.text = "正在取消…"
+        }
+
         let folder = Self.base.appendingPathComponent(UUID().uuidString)
         work = folder
         let copy = folder.appendingPathComponent("input.ipa")
+        let ipText = ipField.text ?? ""
+        let portText = portField.text ?? ""
+        let isManual = manualPort
+        let forceOnline = forceRefreshSwitch.isOn
+
         let immediateTemp = !builtinFixture && IPAImportPolicy.removableTemporaryCopy(input, fromPicker: fromPicker, temporary: fm.temporaryDirectory)
         var stagedResult: Result<Void, Error>?
         if immediateTemp {
-            // Stage the picker's temporary Inbox copy immediately before UIKit can reclaim it.
             defer { if preAcquiredScope { input.stopAccessingSecurityScopedResource() } }
             stagedResult = Result {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
                 try IPAImportPolicy.copyIntoWorkspace(input, to: copy, fromPicker: true, temporary: fm.temporaryDirectory)
             }
         }
+
         queue.async {
             defer { if !immediateTemp && preAcquiredScope { input.stopAccessingSecurityScopedResource() } }
             do {
+                os_signpost(.begin, log: signingSignpostLog, name: "UnpackAndPlan")
+                defer { os_signpost(.end, log: signingSignpostLog, name: "UnpackAndPlan") }
+
                 if let stagedResult {
                     try stagedResult.get()
                 } else {
@@ -935,99 +1145,257 @@ final class SigningPanel: UIViewController, UIDocumentPickerDelegate, UIAdaptive
                     }
                 }
                 let pkg = try Package(input: copy, work: folder)
-                DispatchQueue.main.async { self.choose(pkg, copy, 1, []) }
+                let resolved = try self.resolveDeviceSync(ipText: ipText, portText: portText, manualPort: isManual, forceD13: false)
+                DispatchQueue.main.async {
+                    self.verifiedUDID = resolved.udid
+                    self.verifiedSource = resolved.source
+                    self.refreshDeviceStatus()
+                    self.label.text = "单次解包完成（\(pkg.unpackMs) ms），正在生成签名计划…"
+                }
+                let tPre = Date()
+                let provider = try self.makeProvider(forceOnline: forceOnline)
+                let plan = try provider.preparePlan(package: pkg, device: resolved, allowDegradations: false)
+                let preMs = Int(Date().timeIntervalSince(tPre) * 1000)
+
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.activePackage = pkg
+                    self.activeResolvedDevice = resolved
+                    self.activePlan = plan
+                    self.renderSinglePagePlan(plan, preflightMs: preMs)
+                }
             } catch {
                 self.fail(error)
             }
         }
     }
 
-    func choose(_ pkg: Package, _ copy: URL, _ i: Int, _ removed: Set<String>) {
-        clear()
-        if i < pkg.parts.count {
-            let ext = pkg.parts[i]
-            label.text = "扩展 \(ext.id)\n移除将禁用该扩展提供的小组件、分享等对应功能，依赖它的应用也可能异常。"
-            add("保留") { [weak self] in self?.choose(pkg, copy, i + 1, removed) }
-            add("仅从输出中移除") { [weak self] in self?.choose(pkg, copy, i + 1, removed.union([ext.folder.lastPathComponent])) }
-            add("取消") { [weak self] in self?.reset() }
-            return
-        }
-        guard let manager else {
-            fail(Issue("未找到 P04 会话，未写入账户。"))
-            return
-        }
-        let cachedUDID = verifiedUDID
-        let cachedSource = verifiedSource
-        let ipText = ipField.text ?? ""
-        let portText = portField.text ?? ""
-        let isManual = manualPort
-        label.text = "正在确认本机 UDID 并只读同步证书、App IDs、设备与描述文件…"
+    private func rebuildPlanInPlace() {
+        guard let pkg = activePackage, let resolved = activeResolvedDevice, !working else { return }
+        working = true
+        let allowDeg = allowDegradations
+        let forceOnline = forceRefreshSwitch.isOn
+        clearButtons()
+        label.text = "正在按当前扩展与权限选项更新签名计划（不重复解包 IPA）…"
         queue.async {
             do {
-                var plan = pkg
-                if !removed.isEmpty {
-                    try fm.removeItem(at: pkg.root)
-                    plan = try Package(input: copy, work: pkg.work, remove: removed)
+                let tPre = Date()
+                let provider = try self.makeProvider(forceOnline: forceOnline)
+                let plan = try provider.preparePlan(package: pkg, device: resolved, allowDegradations: allowDeg)
+                let preMs = Int(Date().timeIntervalSince(tPre) * 1000)
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.activePlan = plan
+                    self.renderSinglePagePlan(plan, preflightMs: preMs)
                 }
-                try plan.checkRights()
-                let resolved: ResolvedDevice
-                if let cachedUDID, let cachedSource {
-                    resolved = ResolvedDevice(udid: cachedUDID, source: cachedSource)
-                } else {
-                    let hostProfile = self.inspectHostProfile()
-                    let trusted = self.queryTrustedDeviceSync(ipText: ipText, portText: portText, manualPort: isManual)
-                    resolved = try DeviceIdentityResolver.resolve(trusted: trusted, hostProfile: hostProfile)
-                    DispatchQueue.main.async {
-                        self.verifiedUDID = resolved.udid
-                        self.verifiedSource = resolved.source
-                        self.refreshDeviceStatus()
-                    }
-                }
-                DispatchQueue.main.async { self.label.text = "本机 UDID 已确认（\(resolved.source.label)），正在只读同步开发者资源…" }
-                let final = plan
-                let snapshot = try manager.preflight(final.parts.map { $0.id }, device: resolved.udid)
-                DispatchQueue.main.async { self.review(final, snapshot, source: resolved.source) }
             } catch {
                 self.fail(error)
             }
         }
     }
 
-    func review(_ pkg: Package, _ snapshot: Snapshot, source: DeviceResolutionSource) {
-        label.text = "预检完成 · 尚未写入\n本机识别：\(source.label)\n" + snapshot.summary + "\n只授权以上操作，失败时已完成的注册可能保留。"
-        add("确认上述账户操作并签名") { [weak self] in
-            guard let self, let manager = self.manager, self.buttons.arrangedSubviews.count > 0 else { return }
-            self.clear()
-            self.label.text = "重新核对资源、获取材料并在本机签名…"
-            self.queue.async {
-                do {
-                    let (identity, profiles) = try manager.confirmed(snapshot)
-                    let output = try pkg.sign(snapshot, identity, profiles)
-                    DispatchQueue.main.async {
-                        self.label.text = "签名和输出校验通过。未安装、未验证运行。"
-                        self.add("保存签名 IPA") { [weak self] in
-                            guard let self, let token = self.pickerSession.begin(.ipaExport) else {
-                                self?.label.text = "导出选择器已打开，请先完成当前导出。"
-                                return
-                            }
-                            let picker = UIDocumentPickerViewController(forExporting: [output], asCopy: true)
-                            self.activePicker = picker
-                            self.activePickerToken = token
-                            picker.delegate = self
-                            self.present(picker, animated: true) {
-                                picker.presentationController?.delegate = self
-                            }
-                        }
-                        self.add("丢弃输出并返回") { [weak self] in self?.reset() }
-                    }
-                } catch {
-                    self.fail(error)
-                }
+    private func renderSinglePagePlan(_ plan: SigningPlan, preflightMs: Int) {
+        clearButtons()
+        clearPlanUI()
+
+        let cacheTag = plan.providerKind == .cachedMaterial ? "（本地有效缓存命中，0 次网络请求）" : "（已完成只读预检 · \(preflightMs) ms）"
+        label.text = "单页签名计划 · 尚未写入\(cacheTag)\n\n" + plan.summary
+
+        // Inline extension switches (reversible, zero re-unpack!)
+        if let pkg = activePackage, !pkg.allExtensions.isEmpty {
+            let header = UILabel()
+            header.text = "应用扩展选择（关闭后将在签名时原地移除，不重新解包）："
+            header.font = .preferredFont(forTextStyle: .subheadline)
+            header.numberOfLines = 0
+            planStack.addArrangedSubview(header)
+
+            for ext in pkg.allExtensions {
+                let card = UIStackView()
+                card.axis = .vertical
+                card.spacing = 2
+                let topRow = UIStackView()
+                topRow.axis = .horizontal
+                topRow.spacing = 8
+
+                let titleLbl = UILabel()
+                titleLbl.text = "\(ext.displayName) · \(ext.typeLabel)\n\(ext.bundleID)"
+                titleLbl.font = .preferredFont(forTextStyle: .footnote)
+                titleLbl.numberOfLines = 0
+
+                let toggle = UISwitch()
+                toggle.isOn = !pkg.excludedExtensionNames.contains(ext.folderName)
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                    guard let self, let toggle, let p = self.activePackage else { return }
+                    var set = p.excludedExtensionNames
+                    if toggle.isOn { set.remove(ext.folderName) } else { set.insert(ext.folderName) }
+                    p.setExcludedExtensions(set)
+                    self.rebuildPlanInPlace()
+                }, for: .valueChanged)
+
+                topRow.addArrangedSubview(titleLbl)
+                topRow.addArrangedSubview(toggle)
+
+                let impactLbl = UILabel()
+                impactLbl.text = ext.impactSummary
+                impactLbl.font = .preferredFont(forTextStyle: .caption1)
+                impactLbl.textColor = ext.isCoreLikely ? .systemOrange : .secondaryLabel
+                impactLbl.numberOfLines = 0
+
+                card.addArrangedSubview(topRow)
+                card.addArrangedSubview(impactLbl)
+                planStack.addArrangedSubview(card)
             }
         }
-        add("取消，不写入") { [weak self] in
+
+        // Explicit user consent toggle for optional degradations
+        if plan.entitlementReport.requiresDegradationConsent {
+            let degRow = UIStackView()
+            degRow.axis = .horizontal
+            degRow.spacing = 8
+            let degLbl = UILabel()
+            degLbl.text = "我已知晓上述 \(plan.entitlementReport.degradations.count) 项可选权限降级风险，确认移除未授权的可选能力以继续签名"
+            degLbl.font = .preferredFont(forTextStyle: .footnote)
+            degLbl.textColor = .systemOrange
+            degLbl.numberOfLines = 0
+
+            let degSwitch = UISwitch()
+            degSwitch.isOn = allowDegradations
+            degSwitch.addAction(UIAction { [weak self, weak degSwitch] _ in
+                guard let self, let degSwitch else { return }
+                self.allowDegradations = degSwitch.isOn
+                self.rebuildPlanInPlace()
+            }, for: .valueChanged)
+
+            degRow.addArrangedSubview(degLbl)
+            degRow.addArrangedSubview(degSwitch)
+            planStack.addArrangedSubview(degRow)
+        }
+
+        let confirmTitle: String
+        if plan.entitlementReport.hasBlockers {
+            confirmTitle = "存在安全拦截权限（无法继续）"
+        } else if plan.quotaState.blocksRegistration {
+            confirmTitle = "App ID 额度不足（无法继续）"
+        } else if plan.entitlementReport.requiresDegradationConsent && !allowDegradations {
+            confirmTitle = "请先确认上方可选权限降级"
+        } else if plan.providerKind == .cachedMaterial {
+            confirmTitle = "使用本地缓存直接签名（0 网络请求）"
+        } else {
+            confirmTitle = "确认上述操作并开始签名"
+        }
+
+        addButton(confirmTitle, enabled: plan.canProceed) { [weak self] in
+            self?.executeConfirmedPlan(plan, preflightMs: preflightMs)
+        }
+        addButton("取消，不写入") { [weak self] in
             self?.label.text = "已取消，未写入账户。"
             self?.reset()
+        }
+    }
+
+    private func executeConfirmedPlan(_ plan: SigningPlan, preflightMs: Int) {
+        guard !working, let pkg = activePackage, let portal else { return }
+        working = true
+        clearButtons()
+        clearPlanUI()
+        label.text = "正在按已确认计划获取最小必要材料并执行本地签名与完整性校验…"
+        addButton("取消") { [weak self] in
+            Portal.cancelActive()
+            self?.label.text = "正在取消当前请求…"
+        }
+
+        let beforeMetrics = portal.metrics
+        let forceOnline = forceRefreshSwitch.isOn
+
+        queue.async {
+            do {
+                os_signpost(.begin, log: signingSignpostLog, name: "FulfillAndSign")
+                defer { os_signpost(.end, log: signingSignpostLog, name: "FulfillAndSign") }
+
+                let provider = try self.makeProvider(forceOnline: forceOnline)
+                let materials = try provider.fulfill(plan: plan)
+                let afterMetrics = portal.metrics
+                var runMetrics = SigningRunMetrics()
+                runMetrics.preflightMs = preflightMs
+                runMetrics.portalDelta = PortalMetrics(
+                    anisetteCalls: max(0, afterMetrics.anisetteCalls - beforeMetrics.anisetteCalls),
+                    anisetteCacheHits: max(0, afterMetrics.anisetteCacheHits - beforeMetrics.anisetteCacheHits),
+                    appleCalls: max(0, afterMetrics.appleCalls - beforeMetrics.appleCalls)
+                )
+
+                let bundle = try pkg.sign(plan: plan, materials: materials, baseMetrics: runMetrics)
+
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.activeBundle = bundle
+                    self.activePlan = nil
+                    self.activePackage = nil
+                    self.renderSignedBundleResult(bundle)
+                }
+            } catch {
+                self.fail(error)
+            }
+        }
+    }
+
+    private func renderSignedBundleResult(_ bundle: SignedAppBundle) {
+        clearButtons()
+        clearPlanUI()
+
+        var lines = [
+            "签名与完整性校验通过（已产出 SignedAppBundle，未执行安装，未验证运行）",
+            "应用标识：\(bundle.mappedRootBundleID) · 团队 \(bundle.teamID)",
+            "已校验 Mach-O：\(bundle.integrity.verifiedMachOCount) 个（原生零拷贝页哈希 + CMS 证书钉扎 + XML/DER 权限槽）",
+            "耗时统计：解包 \(bundle.metrics.unpackMs) ms · 预检 \(bundle.metrics.preflightMs) ms · 签名 \(bundle.metrics.signMs) ms · 校验 \(bundle.metrics.verifyMs) ms",
+            "网络统计：Anisette 请求 \(bundle.metrics.portalDelta.anisetteCalls)（缓存命中 \(bundle.metrics.portalDelta.anisetteCacheHits)）· Apple 请求 \(bundle.metrics.portalDelta.appleCalls)"
+        ]
+        if !bundle.capabilityStatuses.isEmpty {
+            lines.append("特殊能力 5 阶段状态：")
+            for cap in bundle.capabilityStatuses {
+                lines.append("  • \(cap.key)：描述文件授权=\(cap.grantedInProfile ? "是" : "否")，签入 Mach-O=\(cap.signedIntoMachO ? "是" : "否")，运行时=\(cap.runtimeVerification)")
+            }
+        }
+        label.text = lines.joined(separator: "\n")
+
+        addButton("按需打包并导出签名 IPA") { [weak self] in
+            self?.exportSignedBundle(bundle)
+        }
+        addButton("完成并清理工作区") { [weak self] in
+            self?.label.text = "已清理本次签名工作区。"
+            self?.reset()
+        }
+    }
+
+    private func exportSignedBundle(_ bundle: SignedAppBundle) {
+        guard !working else { return }
+        working = true
+        clearButtons()
+        label.text = "正在流式封装并校验 IPA（SHA-256 + CRC32，无二次落盘解压）…"
+        queue.async {
+            do {
+                os_signpost(.begin, log: signingSignpostLog, name: "ExportIPA")
+                defer { os_signpost(.end, log: signingSignpostLog, name: "ExportIPA") }
+                let t0 = Date()
+                let ipaURL = try bundle.exportIPA(compressionLevel: 1)
+                let packMs = Int(Date().timeIntervalSince(t0) * 1000)
+                DispatchQueue.main.async {
+                    self.working = false
+                    self.label.text = "IPA 流式封装与校验完成（\(packMs) ms），请选择保存位置。"
+                    guard let token = self.pickerSession.begin(.ipaExport) else {
+                        self.label.text = "导出选择器已打开，请先完成当前导出。"
+                        return
+                    }
+                    let picker = UIDocumentPickerViewController(forExporting: [ipaURL], asCopy: true)
+                    self.activePicker = picker
+                    self.activePickerToken = token
+                    picker.delegate = self
+                    self.present(picker, animated: true) {
+                        picker.presentationController?.delegate = self
+                    }
+                }
+            } catch {
+                self.fail(error)
+            }
         }
     }
 }

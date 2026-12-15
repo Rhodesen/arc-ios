@@ -12,7 +12,7 @@ cp -R zsign zsign-host
 python3 "$lab/generate.py" source check
 platform=(-swift-version 5 -target arm64-apple-ios16.0 -parse-as-library)
 cd check
-sources=(-import-objc-header Combined.h Lab.swift "$tk/RecordKind.swift" "$lab/DeviceAndImport.swift" "$lab/Resources.swift" "$lab/Package.swift")
+sources=(-import-objc-header Combined.h Lab.swift "$tk/RecordKind.swift" "$lab/DeviceAndImport.swift" "$lab/EntitlementsAndPlan.swift" "$lab/Resources.swift" "$lab/Package.swift")
 xcrun --sdk iphoneos swiftc "${platform[@]}" -typecheck "${sources[@]}"
 xcrun --sdk iphoneos swiftc "${platform[@]}" -O "$lab/Probe.swift" -Xlinker -no_adhoc_codesign -o Probe
 cd ..
