@@ -194,3 +194,17 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
 - Linux Swift 6.1.2、LLVM lld 19，编译自有 C 源至 arm64 iOS Mach-O。主应用、扩展、Framework、dylib 连签两次，分别校验 CMS、代码页，核对主应用签名特殊槽及扩展描述文件。验证禁用扩展、篡改检测、输出 CRC/文件哈希与输入不变。七类异常归档均被拒绝。测试端合成证书不能证明 Apple 签名链、安装或运行通过。
 - Actions 49405225106 排队未分配机器，取消后改用 P04 同款 macOS runner。[首次编译](https://github.com/Rhodesen/arc-ios/actions/runs/49406073481) 在 libc++ 路径迭代绑定临时值失败，改只读引用，Clang 复测后 [03113fb 复建](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798) Xcode 16.4 BUILD_PASSED。
 - [未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798/artifacts/16814804521) 下载后确认 3,900,976 字节，SHA-256 bc9eeb23cffd5d9a5dd22b7fd1c6db7cc63ab13edd6287db5fa43efb56765286 与 CI 一致。外层和 Probe 都为 arm64 iOS，无签名载入命令、私钥或真实描述文件。提取实际内置 Probe（8,981 字节 IPA），在 Linux 用相同签名桥接与临时证书再签两次，CMS、代码页、特殊槽、篡改检测、封包及原包不变通过。未用 Apple 实际签名材料，不计为 iPhone 签名成功。
+
+## P05 阻塞修复（UDID 识别与 IPA 导入）· 2026-12-15
+
+- 真机前轮失败记录：用户点击“预检自有测试应用”提示“当前签名描述文件无法唯一确定本机”；点击“导入 IPA”后系统文件选择器点击 IPA 无响应。
+- 本地 Linux 环境检查（Debian 13 x86_64，无本地 Swift/Rust/Clang/Xcode）：
+  - `bash -n` 静态检查 `build.sh`、`offline.sh`、`native.sh` 通过；`python3 -m py_compile` 检查 `generate.py`、`assemble.py`、`adapt.py`、`fixtures.py` 通过。
+  - `generate.py` 针对固定 `isideload aa13fece` 干跑通过，确认合并后的 `Cargo.toml`、`rp/Cargo.toml`、`Cargo.lock`（295 个锁定包，保留 P04/D13 版本）为合法 TOML，且 `Lab.swift`、`Combined.h`、`src/lib.rs` 导出 `arca_rp_probe` 与 `arca_rp_udid`。
+  - `assemble.py` 干跑通过，确认主包 `Info.plist` 保留 `org.example.arca.authlab`、版本号 `3`、`NSBonjourServices`、Scene 入口、`com.apple.itunes.ipa` 与配对文档类型声明、`LSSupportsOpeningDocumentsInPlace=true`、未启用 `UIFileSharingEnabled`，且内置 `Probe.fixture` 不携带宿主声明。
+  - 冻结目录核验：`Research/AuthEngine`、`Research/TransportPrototype`、`Modules/TransportKit` 相对 `HEAD` 零差异。
+- 新增自动化单元测试（随 `signing-lab.yml` 在 macOS runner 上执行）：
+  - Rust `arca_rp::device::tests`（3 项）：UDID 格式校验（拒绝 ECID/序列号/UUID）、Lockdown 与 RSD 交叉校验、FFI 参数/非法 IP/端口拒绝及 512 KiB 栈 EOF 安全返回。
+  - Swift `OfflineTests.swift` 新增 `testDeviceIdentityResolution` 与 `testIPAImportAndPickerSession`：覆盖单设备/多设备/无设备列表/缺失/无效宿主描述文件、D13 正常/错配/不可用安全停止、非 UDID 拒绝、`RPEndpoint` 与单次 Bonjour 重试策略、IPA 复制模式临时副本清理与外部原件保留、iCloud/符号链接/目录/空文件拒绝、选择器令牌防重入与过期/取消/滑动关闭回调状态机。
+  - 回归门禁整合至 `Research/SigningLab/build.sh`：P04 Rust 认证回归 + P05 portal 门禁 + D13 `arca_rp` 回归 + D13 `Tests/local.py`（18/18）+ macOS 主机 `offline.sh`（zsign + OpenSSL + 恶意 ZIP + UDID + IPA 导入）。
+- 待验证项：GitHub Actions macOS 编译与全套主机单测结果、真机 iOS 真实系统文件选择器点击回调、“文件 → 打开方式”冷/热启动导入 IPA、真机 Surge/LocalDevVPN 经 D13 获取真实本机 UDID、真实 Apple 开发证书/App ID/描述文件预检与签名均仍为 UNVERIFIED。

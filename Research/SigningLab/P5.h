@@ -1,10 +1,16 @@
 #pragma once
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 char *arca_portal(const char *);
 void arca_free(char *);
+int32_t arca_rp_probe(uint8_t, const uint8_t *, size_t, uint32_t, uint16_t, void *,
+                      bool (*)(void *, int32_t), bool (*)(void *, const uint8_t *, size_t));
+int32_t arca_rp_udid(const uint8_t *, size_t, uint32_t, uint16_t, void *,
+                     bool (*)(void *, int32_t), uint8_t *, size_t);
 int p5_key(uint8_t *,int);
 int p5_csr(const uint8_t *,int,uint8_t *,int);
 int p5_match(const uint8_t *,int,const uint8_t *,int);

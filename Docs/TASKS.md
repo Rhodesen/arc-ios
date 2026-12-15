@@ -26,8 +26,8 @@ P04-C | DONE | DEVICE_VERIFIED / USER_ACCEPTED · 免费团队及证书、App ID
 P04-D | DONE | DEVICE_VERIFIED / USER_ACCEPTED · Keychain 持久化、重启及免密码会话重验。过期及异常分支另验
 P05-A | TESTING | 证书列表、密钥及 CSR、私钥匹配与有效期、确认后申请、额度错误和防重复
 P05-B | TESTING | 同步、稳定映射、剩余额度、扩展取舍及部分注册恢复
-P05-C | TESTING | 本机识别、注册、团队描述文件生成与复用、权限与签名链核验
-P05-D | TESTING | zsign 本机嵌套签名、归档安全及输出验证
+P05-C | TESTING | 桥接 D13 可信设备服务确认本机真实 UDID（含配对恢复/导入/自配对，支持单/多/无设备列表描述文件，拒绝非 UDID）、注册、团队描述文件生成与复用、权限与签名链核验
+P05-D | TESTING | IPA 复制模式选择器与 Scene/文件打开方式导入、zsign 本机嵌套签名、归档安全及输出验证
 P05-E | TESTING | 自有样例真机首签及重复签名，确认无多余资源消耗。不得推断安装与运行
 
 ### 独立 UI 线（暂停，状态保留在暂停前节点）

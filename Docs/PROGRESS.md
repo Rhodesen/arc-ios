@@ -1,6 +1,14 @@
-# P05 · 本地签名真机验收前
+# P05 · 本地签名真机阻塞修复（TESTING，待真机验收）
 
-[03113fb 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798)，内置 Probe 已在 Linux 使用临时密钥连签两次，详见 TEST_RESULTS。
+已完成 P05 真机验收暴露的两个阻塞问题修复（保持 `d13-device-verified` 与 `p04-device-verified` 核心零修改，采用构建期增量桥接）：
+1. **本机真实 UDID 识别（问题 A）**：新增 `Research/SigningLab/device.rs` 与 `DeviceAndImport.swift`，复用 D13 已验收的 RP + CDTunnel + RSD + 可信 Lockdown 链路读取 `UniqueDeviceID`（并与 RSD `Properties["UniqueDeviceID"]` 交叉核验），支持在 P05 面板内恢复/导入/自配对 RPPairing 记录及单次 Bonjour 回环端口发现。严格校验 UDID 格式（仅接受 40 位十六进制或 `8-16` 十六进制，拒绝 ECID、序列号、UUID/配对标识），不再强制宿主 `embedded.mobileprovision` 仅含单个设备，不从多设备列表中任意挑选，无法唯一确认时安全停止且不写入 Apple 账户。
+2. **IPA 文件选择器与外部 URL 导入（问题 B）**：参考 SideStore 与 D10–D13 实测结论，将 IPA 选择器切换为 `com.apple.itunes.ipa` 专属 UTType + 复制模式（`asCopy: true`），在回调内立即获取安全作用域并 O(1) 暂存临时副本（仅清理可证明归本应用的临时副本，绝不删除外部原件）；新增 `SigningScene`、`CFBundleDocumentTypes`、`UTImportedTypeDeclarations` 与 `LSSupportsOpeningDocumentsInPlace`，支持从“文件”应用冷/热启动打开 `.ipa` 及配对文件；完善选择器实例令牌、滑动关闭检测与全路径错误反馈，禁止静默失败。
+
+沿用 `org.example.arca.authlab` Bundle ID 与既有 P04/P05 钥匙串（构建号升至 3），无需卸载旧版或重新登录。真实 Apple 开发证书申请、设备/App ID 注册、真机文件选择与签名仍为 UNVERIFIED，保持 TESTING 等待 CI 构建与用户真机验收，禁止进入 P06。
+
+**后续优化待办（不属于本轮范围）**：P04 冷启动自动执行 Mac 辅助服务、Apple 账户、开发者团队及权限查询耗时约 5 秒，后续需优化会话生命周期为本地状态优先、按需认证，避免无条件重复网络认证。
+
+[此前 03113fb 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49407025798)，内置 Probe 已在 Linux 使用临时密钥连签两次，详见 TEST_RESULTS。
 
 P04 用户确认七项通过，测试包源码已推送标签 p04-device-verified（dd6733b）。Apple ID 登录、开发者授权、免费团队、三类资源读取、Keychain、重启和免密码重验均 DEVICE_VERIFIED / USER_ACCEPTED。未单独报告验证码或付费团队。D13 与 P04 核心保持冻结。
 

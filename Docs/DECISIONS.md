@@ -22,3 +22,5 @@ ADR-11 · 已确认，更新 P04-A2。优先在有授权的构建阶段核实 Ap
 ADR-12 · 已确认，覆盖 P04-A2、ADR-11 关于辅助计算的限制。允许第三方 Mac V3 仅提供 Anisette，禁止代理 Apple 账户认证。将 Zeus 的会话绑定思路与 SideSign 的服务分层用于独立测试包。试用已完成安全适配的 MIT isideload 子集，保留可替换接口。默认候选及边界见 [认证说明](../Research/AuthEngine/README.md)。提供方不可用时停止，禁止自动轮换。暂停 Android、正式 UI 和 P05。
 
 ADR-13 · 用户确认 P04 真机验收，固定 p04-device-verified 于 dd6733b。P05 在临时构建目录桥接固定会话模块，沿用 Bundle ID 与钥匙串，不修改登录和通信核心。设备端确认资源计划后重新读取并比较，无证书撤销路径。仅签名用户有权处理的未加密输入。优先评估 MIT zsign 的多描述文件接口，OpenSSL 负责密钥、CSR 及验证。安装和续签等待 P06。
+
+ADR-14 · P05 本机 UDID 识别优先复用冻结 D13（`Research/TransportPrototype/RP`）的 MIT `idevice 0.1.68-ss-3e55c84` 链路，在临时构建目录以本地 `rlib` 桥接至 P05 静态库（不改 D13/P04 源码），经可信 Lockdown `GetValue("UniqueDeviceID")` 获取并严格校验 UDID 格式，与宿主描述文件交叉核验；仅当 D13 不可用且宿主描述文件唯一包含 1 台有效设备时允许回退，多设备或无设备列表时安全停止。IPA 导入参照 SideStore 与 D10 审计结论采用 `com.apple.itunes.ipa` 专属类型、复制模式及 `UIWindowSceneDelegate` 外部 URL 入口，保持 `UIFileSharingEnabled` 关闭。
