@@ -203,8 +203,11 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - `generate.py` 针对固定 `isideload aa13fece` 干跑通过，确认合并后的 `Cargo.toml`、`rp/Cargo.toml`、`Cargo.lock`（295 个锁定包，保留 P04/D13 版本）为合法 TOML，且 `Lab.swift`、`Combined.h`、`src/lib.rs` 导出 `arca_rp_probe` 与 `arca_rp_udid`。
   - `assemble.py` 干跑通过，确认主包 `Info.plist` 保留 `org.example.arca.authlab`、版本号 `3`、`NSBonjourServices`、Scene 入口、`com.apple.itunes.ipa` 与配对文档类型声明、`LSSupportsOpeningDocumentsInPlace=true`、未启用 `UIFileSharingEnabled`，且内置 `Probe.fixture` 不携带宿主声明。
   - 冻结目录核验：`Research/AuthEngine`、`Research/TransportPrototype`、`Modules/TransportKit` 相对 `HEAD` 零差异。
-- 新增自动化单元测试（随 `signing-lab.yml` 在 macOS runner 上执行）：
-  - Rust `arca_rp::device::tests`（3 项）：UDID 格式校验（拒绝 ECID/序列号/UUID）、Lockdown 与 RSD 交叉校验、FFI 参数/非法 IP/端口拒绝及 512 KiB 栈 EOF 安全返回。
-  - Swift `OfflineTests.swift` 新增 `testDeviceIdentityResolution` 与 `testIPAImportAndPickerSession`：覆盖单设备/多设备/无设备列表/缺失/无效宿主描述文件、D13 正常/错配/不可用安全停止、非 UDID 拒绝、`RPEndpoint` 与单次 Bonjour 重试策略、IPA 复制模式临时副本清理与外部原件保留、iCloud/符号链接/目录/空文件拒绝、选择器令牌防重入与过期/取消/滑动关闭回调状态机。
-  - 回归门禁整合至 `Research/SigningLab/build.sh`：P04 Rust 认证回归 + P05 portal 门禁 + D13 `arca_rp` 回归 + D13 `Tests/local.py`（18/18）+ macOS 主机 `offline.sh`（zsign + OpenSSL + 恶意 ZIP + UDID + IPA 导入）。
-- 待验证项：GitHub Actions macOS 编译与全套主机单测结果、真机 iOS 真实系统文件选择器点击回调、“文件 → 打开方式”冷/热启动导入 IPA、真机 Surge/LocalDevVPN 经 D13 获取真实本机 UDID、真实 Apple 开发证书/App ID/描述文件预检与签名均仍为 UNVERIFIED。
+- GitHub Actions `macos-15-intel` 实测（提交 `f6ae18d`，[Actions 49644955656](https://github.com/Rhodesen/arc-ios/actions/runs/49644955656)，Xcode 16.4 / Build 16F6 / iOS SDK 18.5）：
+  - **P05 主机 Swift + zsign + OpenSSL 单元测试（`OfflineTests.swift`）**：全通（UDID 格式/单多无设备列表描述文件/错配与不可用安全停止/D13 端点与单次重试、IPA 分类/复制模式临时清理/外部原件保留/异常文件与 iCloud 拦截/选择器状态机、额度与映射恢复、7 项恶意 ZIP、arm64 连签两次 + CMS/页/特殊槽哈希 + 篡改检测 + 往返一致与原包不变）。
+  - **D13 TransportKit XCTest 回归（`Tests/local.py`）**：18/18 通过（`LabTests` 12/12、`RecordTests` 6/6，0 失败）。
+  - **P04 认证 + P05 portal Rust 回归（`cargo test --lib`）**：19/19 通过（含本机不受信任 TLS 证书在 HTTP 前被拒绝，以及 `consent_and_no_revocation`）。
+  - **D13 RP + P05 UDID Rust 单元测试（`cargo test -p arca_rp --lib`）**：7/7 通过（D13 既有 4/4 + UDID 格式校验、Lockdown/RSD 交叉核验、512 KiB 小栈 EOF FFI 安全返回 3/3）。
+  - **iPhone `arm64` 构建与产物独立复核**：`ArcaAuth` 与 `Probe` 均验证为 `arm64`、`platform IOS`、无签名。下载 [未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49644955656/artifacts/16930192662)（ZIP 4,369,725 字节，解压 `Arca-P05.ipa` 4,386,911 字节），本地计算 SHA-256 `ebcbca7553756c00950002e64148d652d1337cad7c723f17584d606e3c9fbd38` 与 CI 完全一致。核验包内仅含 `ArcaAuth`、`Info.plist`、`Notices.txt`（含 `isideload`、`idevice`、`zsign`、`MiniZip`、`OpenSSL` 许可）及 `Probe.fixture`（8,981 字节，干净无宿主声明）；核验 `CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=3`、`NSBonjourServices`、Scene 入口、IPA/配对文档类型、`LSSupportsOpeningDocumentsInPlace=true`、未开 `UIFileSharingEnabled` 且二进制零敏感路径/标记。
+  - *(注：此前试跑 `49613988020` 修复测试断言抛出闭包，`49615682597` 修复宿主测试继承 iOS 部署目标，`49616914623` 补齐 `ARCA_TEST_PORT` 临时不受信任 TLS 服务端，随后 `49644955656` 全绿通过。)*
+- 仍未验证项（UNVERIFIED）：真机 iOS 真实系统文件选择器点选 IPA、“文件 → 打开方式”冷/热启动导入 IPA、真机 Surge/LocalDevVPN 经 D13 获取真实本机 UDID、真实 Apple 开发证书/App ID/描述文件预检与签名、安装及运行。上述主机与单元测试及临时证书签名结果均不代替真机或真实 Apple 签名验收。

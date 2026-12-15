@@ -4,7 +4,7 @@
 1. **本机真实 UDID 识别（问题 A）**：新增 `Research/SigningLab/device.rs` 与 `DeviceAndImport.swift`，复用 D13 已验收的 RP + CDTunnel + RSD + 可信 Lockdown 链路读取 `UniqueDeviceID`（并与 RSD `Properties["UniqueDeviceID"]` 交叉核验），支持在 P05 面板内恢复/导入/自配对 RPPairing 记录及单次 Bonjour 回环端口发现。严格校验 UDID 格式（仅接受 40 位十六进制或 `8-16` 十六进制，拒绝 ECID、序列号、UUID/配对标识），不再强制宿主 `embedded.mobileprovision` 仅含单个设备，不从多设备列表中任意挑选，无法唯一确认时安全停止且不写入 Apple 账户。
 2. **IPA 文件选择器与外部 URL 导入（问题 B）**：参考 SideStore 与 D10–D13 实测结论，将 IPA 选择器切换为 `com.apple.itunes.ipa` 专属 UTType + 复制模式（`asCopy: true`），在回调内立即获取安全作用域并 O(1) 暂存临时副本（仅清理可证明归本应用的临时副本，绝不删除外部原件）；新增 `SigningScene`、`CFBundleDocumentTypes`、`UTImportedTypeDeclarations` 与 `LSSupportsOpeningDocumentsInPlace`，支持从“文件”应用冷/热启动打开 `.ipa` 及配对文件；完善选择器实例令牌、滑动关闭检测与全路径错误反馈，禁止静默失败。
 
-沿用 `org.example.arca.authlab` Bundle ID 与既有 P04/P05 钥匙串（构建号升至 3），无需卸载旧版或重新登录。真实 Apple 开发证书申请、设备/App ID 注册、真机文件选择与签名仍为 UNVERIFIED，保持 TESTING 等待 CI 构建与用户真机验收，禁止进入 P06。
+沿用 `org.example.arca.authlab` Bundle ID 与既有 P04/P05 钥匙串（构建号升至 3），无需卸载旧版或重新登录。[f6ae18d 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49644955656)（Xcode 16.4 / iOS SDK 18.5，P04 18/18 + P05 portal 1/1、D13 RP 4/4 + UDID 3/3、D13 TransportKit 18/18、P05 主机单测与 zsign 回归全通），[未签名 IPA](https://github.com/Rhodesen/arc-ios/actions/runs/49644955656/artifacts/16930192662) 已下载独立复核。真实 Apple 开发证书申请、设备/App ID 注册、真机系统文件选择、真机 D13 获取 UDID 与真机签名仍为 UNVERIFIED，保持 TESTING 等待用户真机验收，禁止进入 P06。
 
 **后续优化待办（不属于本轮范围）**：P04 冷启动自动执行 Mac 辅助服务、Apple 账户、开发者团队及权限查询耗时约 5 秒，后续需优化会话生命周期为本地状态优先、按需认证，避免无条件重复网络认证。
 
