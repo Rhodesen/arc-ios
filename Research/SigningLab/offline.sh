@@ -17,6 +17,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 #include <stdint.h>
 void arca_free(char *p){}
 char *arca_portal(const char *p){return 0;}
+char *arca_probe_anisette(const char *p){return 0;}
 void arca_portal_cancel(void){}
 void arca_portal_invalidate(void){}
 int32_t arca_rp_probe(uint8_t a,const uint8_t *b,size_t l,uint32_t ip,uint16_t port,void *ctx,bool(*n)(void*,int32_t),bool(*s)(void*,const uint8_t*,size_t)){return 1;}
@@ -33,7 +34,7 @@ EOF
     "$openssl_bin" cms -sign -binary -nodetach -in 0.plist -signer root.pem -inkey root.key -outform DER -out 0.profile
     "$openssl_bin" cms -sign -binary -nodetach -in 1.plist -signer root.pem -inkey root.key -outform DER -out 1.profile
     xcrun swiftc -swift-version 5 -import-objc-header "$lab/P5.h" \
-        "$tk/RecordKind.swift" "$lab"/{DeviceAndImport,EntitlementsAndPlan,Resources,Package,OfflineTests}.swift \
+        "$tk/RecordKind.swift" "$lab"/{AuthState,DeviceAndImport,EntitlementsAndPlan,Resources,Package,OfflineTests}.swift \
         "$1/libsign.a" stubs.o -L"$openssl_prefix/lib" -lcrypto -lc++ -lz -o run
 else
     clang -target arm64-apple-ios16.0 -c main.c -o main.o
@@ -45,6 +46,7 @@ else
 #include <stdint.h>
 void arca_free(char *p){}
 char *arca_portal(const char *p){return 0;}
+char *arca_probe_anisette(const char *p){return 0;}
 void arca_portal_cancel(void){}
 void arca_portal_invalidate(void){}
 int32_t arca_rp_probe(uint8_t a,const uint8_t *b,size_t l,uint32_t ip,uint16_t port,void *ctx,bool(*n)(void*,int32_t),bool(*s)(void*,const uint8_t*,size_t)){return 1;}
@@ -60,7 +62,7 @@ EOF
     openssl cms -sign -binary -nodetach -in 0.plist -signer root.pem -inkey root.key -outform DER -out 0.profile
     openssl cms -sign -binary -nodetach -in 1.plist -signer root.pem -inkey root.key -outform DER -out 1.profile
     swiftc -swift-version 5 -import-objc-header "$lab/P5.h" \
-        "$tk/RecordKind.swift" "$lab"/{DeviceAndImport,EntitlementsAndPlan,Resources,Package,OfflineTests}.swift \
+        "$tk/RecordKind.swift" "$lab"/{AuthState,DeviceAndImport,EntitlementsAndPlan,Resources,Package,OfflineTests}.swift \
         "$1/libsign.a" stubs.o -lstdc++ -lcrypto -lz -o run
 fi
 ./run

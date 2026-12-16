@@ -6,6 +6,7 @@
 extern "C" {
 #endif
 char *arca_portal(const char *);
+char *arca_probe_anisette(const char *);
 void arca_portal_cancel(void);
 void arca_portal_invalidate(void);
 void arca_free(char *);

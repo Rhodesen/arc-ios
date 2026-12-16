@@ -30,6 +30,58 @@ replace(
     "crate::bridge::status(code);",
     "crate::bridge::portal::record_dev_error(code, dict); crate::bridge::status(code);",
 )
+# 1b. Enhance generated P05 Anisette recovery (-45061 safe same-origin re-provisioning) & structured
+# diagnostics without modifying frozen Research/AuthEngine source files!
+replace(
+    out / "src/anisette/mac.rs",
+    'if force{bail!("registration expired")}',
+    'if force { crate::bridge::portal::mark_reprovisioned(); } crate::bridge::portal::set_auth_substage("provisioning_ws");',
+)
+replace(
+    out / "src/anisette/mac.rs",
+    'crate::bridge::provider_begin();\n            let headers:AnisetteHeaders=',
+    'crate::bridge::provider_begin();\n            crate::bridge::portal::set_auth_substage("get_headers");\n            let headers:AnisetteHeaders=',
+)
+replace(
+    out / "src/anisette/mac.rs",
+    'return Ok(AnisetteDataResponse::IncorrectlyProvisioned);',
+    'crate::bridge::portal::record_anisette_code(-45061);\n                    return Ok(AnisetteDataResponse::IncorrectlyProvisioned);',
+)
+replace(
+    out / "src/anisette/mac.rs",
+    'let mut ws=crate::provider::Socket::connect(url).await?;',
+    'crate::bridge::portal::set_auth_substage("ws_connect");\n        let mut ws=crate::provider::Socket::connect(url).await?;',
+)
+replace(
+    out / "src/provider.rs",
+    'crate::bridge::status(response.status().as_u16() as i64);',
+    'let _st = response.status().as_u16() as i64; crate::bridge::portal::record_provider_http(_st); crate::bridge::status(_st);',
+)
+replace(
+    out / "src/provider.rs",
+    'pub async fn info(client: &Client, base: &str) -> Result<AnisetteClientInfo, Report> {',
+    'pub async fn info(client: &Client, base: &str) -> Result<AnisetteClientInfo, Report> {\n    crate::bridge::portal::set_auth_substage("client_info");',
+)
+replace(
+    out / "src/bridge.rs",
+    'fn failure() -> serde_json::Value {\n    serde_json::json!({"failed":if PROVIDER.get(){1}else{STAGE.get()},"code":CODE.get()})\n}',
+    'fn failure() -> serde_json::Value {\n    let stage = if PROVIDER.get() { 1 } else { STAGE.get() };\n    let mut obj = serde_json::json!({"failed": stage, "code": CODE.get()});\n    if stage > 0 && let Some(diag) = crate::bridge::portal::auth_diag_json() {\n        obj["diag"] = diag;\n    }\n    obj\n}',
+)
+replace(
+    out / "src/bridge.rs",
+    'Err(_) if CODE.get() == 503 => {',
+    'Err(_) if crate::bridge::portal::is_transient_provider_http() => {',
+)
+replace(
+    out / "src/bridge.rs",
+    'Ok(serde_json::json!({"saved":saved,"teams":names,"checks":checks}))',
+    'let mut ok_json = serde_json::json!({"saved":saved,"teams":names,"checks":checks});\n    if let Some(diag) = crate::bridge::portal::auth_diag_json() { ok_json["diag"] = diag; }\n    Ok(ok_json)',
+)
+replace(
+    out / "src/bridge.rs",
+    '    stage(0, notify);',
+    '    crate::bridge::portal::clear_auth_diag();\n    stage(0, notify);',
+)
 
 # 2. Bridge frozen D13 RP crate as local rlib dependency + trusted UDID query module
 rp_out = out / "rp"
@@ -148,8 +200,13 @@ replace(
 )
 replace(
     ui,
+    "                self.execute(saved,restore:false)",
+    "                // Fresh login starts with clean Anisette state so stale adi_pb never poisons a new Apple ID;\n                // existing Keychain session remains untouched until the new login succeeds.\n                self.execute(nil,restore:false)",
+)
+replace(
+    ui,
     "try CredentialStore.remove()",
-    "try CredentialStore.remove()\n                arca_portal_invalidate()\n                SigningPanel.clearResourceCaches()",
+    "try CredentialStore.remove()\n                arca_portal_invalidate()\n                SigningPanel.clearResourceCaches()\n                self.handleSessionCleared()",
 )
 replace(
     ui,
@@ -159,14 +216,15 @@ replace(
     """    func finish(_ data:Data?,restored:Bool) {
         let stopped = stopping
         setBusy(false)
-        defer { deliverPendingExternalIfNeeded() }""",
+        defer { deliverPendingExternalIfNeeded() }
+        if handleStructuredAuthFinish(data, restored: restored, stopped: stopped) { return }""",
 )
 replace(
     ui,
     'title.text = "Arca · P04"',
-    'title.text = "Arca · P05"\n        SigningPanel.cleanup()\n        let sign=UIButton(type:.system)\n        sign.setTitle("本地签名与资源预检",for:.normal)\n        sign.addTarget(self,action:#selector(signingLab),for:.touchUpInside)',
+    'title.text = "Arca · P05"\n        SigningPanel.cleanup()\n        let sign=UIButton(type:.system)\n        sign.setTitle("本地签名与资源预检",for:.normal)\n        sign.addTarget(self,action:#selector(signingLab),for:.touchUpInside)\n        let probeAni=UIButton(type:.system)\n        probeAni.setTitle("检测 Mac 辅助服务（只读）",for:.normal)\n        probeAni.addTarget(self,action:#selector(probeAnisetteService),for:.touchUpInside)',
 )
-replace(ui, "[title,status,code", "[title,sign,status,code")
+replace(ui, "[title,status,code", "[title,sign,probeAni,status,code")
 (out / "Combined.h").write_text(
     (auth / "Bridge.h").read_text() + "\n" + (base / "P5.h").read_text()
 )

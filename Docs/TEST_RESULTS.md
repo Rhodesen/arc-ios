@@ -248,3 +248,13 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - **D13 RP + P05 UDID Rust**：7/7 通过（`UNIT_TEST_PASSED`）；**D13 TransportKit XCTest**：18/18 通过（`UNIT_TEST_PASSED`）。
   - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：下载 [未签名 IPA 产物 16954814480](https://github.com/Rhodesen/arc-ios/actions/runs/49701347889/artifacts/16954814480)（ZIP 4,510,136 字节，解压 `Arca-P05.ipa` 4,527,347 字节），本地 SHA-256 `ef1a3ef016b267078d11719cf96b2e02984990aac31ad6541c5f20a75d196ae3` 与 CI 完全一致，`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=5`，条目白名单与二进制 0 隐私/凭据标记校验通过。
 - 仍未验证项（`UNVERIFIED`）：真机覆盖安装构建号 5 后的只读预检（核实当前 Apple 账户实际已注册设备数、证书状态及脱敏后 Apple 原始返回文本）与真实 Apple 签名。
+
+## P05 Apple ID 登录「Mac 辅助服务 · 未通过」专项排查与修复 · 2026-12-15
+
+- **`https://ani.sidestore.io` 实测结果（2026-12-16 UTC 03:09–03:11）**：
+  - DNS 解析 `212.56.43.84`（10.6 ms）；TLSv1.3（`TLS_AES_128_GCM_SHA256`），Let's Encrypt `YE1`，SAN `ani.sidestore.io`，有效期 `2026-12-09` 至 `2027-03-09`。
+  - `GET /v3/client_info` 连续 6 次均返回 HTTP 200（682–4971 ms，Caddy 负载均衡 `ani:6969`/`6970`/`6971`/`6972`，`anisette-v3-server (native-c 0.2.0)`），返回字段含有效 `Mac` 平台声明与可打印 ASCII `user_agent`。
+  - `wss://ani.sidestore.io/v3/provisioning_session` 返回 `HTTP 101 Switching Protocols` 并下发首帧 `{"result":"GiveIdentifier"}`。
+  - `POST /v3/get_headers` 对未注册/失效 `adi_pb` 返回 HTTP 200 `{"message":"not provisioned for this server (-45061); reprovision required: ...","result":"GetHeadersError"}`。
+- **P04/P05 差异与 Keychain 只读核验（`SOURCE_VERIFIED`）**：`Research/AuthEngine` 相对 `p04-device-verified` 认证代码 0 差异；`org.example.arca.authlab` 与 Keychain 服务/账号/4 键结构完全一致；定位到 `v3.py` `force=true` 硬拒绝 `-45061` + `Lab.swift` 新登录透传旧 `saved.record` 双重根因。
+- **本轮构建号 6 本地静态检查与 CI 验证**：本地静态检查与锚点核验完成，待确认推送并运行 `.github/workflows/signing-lab.yml` 后补录 CI 与真机结果（当前 `UNVERIFIED`）。

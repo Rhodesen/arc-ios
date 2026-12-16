@@ -240,6 +240,8 @@ private enum ExternalHandoff {
     static weak var activePanel: SigningPanel?
     static let sharedCache = ResourceCache()
     static let sharedGuard = SubmissionGuard()
+    static var authState = AuthCoordinatorState()
+    static var probingAnisette = false
 }
 
 @objc(ArcaSigningScene)
@@ -269,22 +271,185 @@ extension Lab {
     func loadLocalSessionState() {
         let t0 = Date()
         do {
-            guard let saved = try CredentialStore.load(), let origin = saved["origin"] as? String else {
+            guard let saved = try CredentialStore.load() else {
+                ExternalHandoff.authState.applyLocalKeychainInspect(origin: nil, hasRecord: false, hasToken: false)
                 restore.isHidden = true
                 forget.isHidden = true
-                status.text = "尚未登录（本地状态优先，冷启动不联网）"
+                status.text = ExternalHandoff.authState.formattedSummary(extraNote: "冷启动本地优先（0 次网络请求）")
                 return
             }
-            address.text = origin
-            restore.isHidden = false
+            let origin = saved["origin"] as? String
+            let token = saved["token"] as? String ?? ""
+            let adsid = saved["adsid"] as? String ?? ""
+            let rec = saved["record"] as? [String: Any]
+            let hasId = (rec?["identifier"] as? [Any])?.count == 16
+            let hasAdi = !((rec?["adi_pb"] as? [Any]) ?? []).isEmpty
+            if let origin, !origin.isEmpty {
+                address.text = origin
+            }
+            let hasRecord = hasId && hasAdi
+            let hasToken = !token.isEmpty && !adsid.isEmpty
+            ExternalHandoff.authState.applyLocalKeychainInspect(
+                origin: origin,
+                hasRecord: hasRecord,
+                hasToken: hasToken
+            )
+            restore.isHidden = !(hasRecord && hasToken)
             forget.isHidden = false
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            status.text = "本地已保存会话（未在启动时在线重验 · \(ms) ms）\n辅助服务：\(origin)\n可直接进入「本地签名与资源预检」，或按需点击「重新验证已保存会话」。"
+            status.text = ExternalHandoff.authState.formattedSummary(
+                extraNote: "冷启动本地状态加载完成（\(ms) ms，未联网）。可直接进入「本地签名与资源预检」，或按需检测辅助服务 / 重新验证会话。"
+            )
         } catch {
+            ExternalHandoff.authState.applyLocalKeychainInspect(
+                origin: nil,
+                hasRecord: false,
+                hasToken: false,
+                corruptedReason: "钥匙串不可读或记录格式异常，请在解锁后重试"
+            )
+            restore.isHidden = true
+            forget.isHidden = false
+            status.text = ExternalHandoff.authState.formattedSummary()
+        }
+    }
+
+    func handleSessionCleared() {
+        ExternalHandoff.authState.applySessionCleared()
+        status.text = ExternalHandoff.authState.formattedSummary(extraNote: "本机钥匙串会话已手动清除（未撤销任何证书）")
+    }
+
+    @objc func probeAnisetteService() {
+        guard !busy, !ExternalHandoff.probingAnisette else {
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "当前已有认证或检测任务正在进行…")
+            return
+        }
+        let host = (address.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else {
+            status.text = "请先填写 Mac V3 辅助服务 HTTPS 地址。"
+            return
+        }
+        ExternalHandoff.probingAnisette = true
+        ExternalHandoff.authState.anisette = .checking(origin: host)
+        status.text = ExternalHandoff.authState.formattedSummary(extraNote: "正在只读检测辅助服务（不发送任何 Apple 凭据）…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let rawPtr = host.withCString { arca_probe_anisette($0) }
+            var parsedObj: Dict = [:]
+            if let rawPtr {
+                defer { arca_free(rawPtr) }
+                let data = Data(bytes: rawPtr, count: strlen(rawPtr))
+                parsedObj = (try? JSONSerialization.jsonObject(with: data) as? Dict) ?? [:]
+            }
+            let probe = AnisetteProbeResult.parse(origin: host, json: parsedObj)
+            DispatchQueue.main.async {
+                ExternalHandoff.probingAnisette = false
+                ExternalHandoff.authState.applyAnisetteProbe(probe)
+                self.status.text = ExternalHandoff.authState.formattedSummary(
+                    extraNote: probe.reachable && probe.platformOk
+                        ? "辅助服务只读检测通过（未触碰钥匙串或 Apple 账户）"
+                        : "辅助服务异常不影响已保存的本地会话；未自动切换服务器。"
+                )
+            }
+        }
+    }
+
+    func handleStructuredAuthFinish(_ data: Data?, restored: Bool, stopped: Bool) -> Bool {
+        code.text = nil
+        view.endEditing(true)
+        let host = (address.text ?? defaultOrigin).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Refresh Keychain visibility truthfully (never wipe on error!)
+        if let existing = try? CredentialStore.load() {
+            let orig = existing["origin"] as? String ?? host
+            let tok = existing["token"] as? String ?? ""
+            let adsid = existing["adsid"] as? String ?? ""
+            let rec = existing["record"] as? [String: Any]
+            let hasRec = (rec?["identifier"] as? [Any])?.count == 16 && !((rec?["adi_pb"] as? [Any]) ?? []).isEmpty
+            ExternalHandoff.authState.keychain = .present(origin: orig, hasRecord: hasRec, hasToken: !tok.isEmpty && !adsid.isEmpty)
+            restore.isHidden = !(hasRec && !tok.isEmpty && !adsid.isEmpty)
+            forget.isHidden = false
+        } else {
             restore.isHidden = true
             forget.isHidden = true
-            status.text = "无法读取钥匙串，请在解锁后重试。"
         }
+
+        if stopped {
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "本次在线操作已取消，未改动钥匙串。")
+            return true
+        }
+        guard let data, let result = try? JSONSerialization.jsonObject(with: data) as? Dict else {
+            ExternalHandoff.authState.applyAuthFailure(
+                stageIndex: 0,
+                stageName: "认证引擎",
+                code: 0,
+                restored: restored,
+                origin: host,
+                diag: nil
+            )
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "认证引擎未返回有效结果。")
+            return true
+        }
+        if result["cancelled"] != nil {
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "已取消，未改动钥匙串。")
+            return true
+        }
+        if result["timeout"] != nil {
+            ExternalHandoff.authState.applyAuthTimeout(origin: host, restored: restored)
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "请检查网络或代理设置后重试。")
+            return true
+        }
+        let diag = AuthDiagnostic.parse(result["diag"] as? Dict)
+        if let n = result["failed"] as? Int, stages.indices.contains(n) {
+            let number = result["code"] as? Int ?? 0
+            ExternalHandoff.authState.applyAuthFailure(
+                stageIndex: n,
+                stageName: stages[n],
+                code: number,
+                restored: restored,
+                origin: host,
+                diag: diag
+            )
+            let extra = (n == 1)
+                ? "提示：可点击「检测 Mac 辅助服务（只读）」独立排查网络/代理/服务状态；已有钥匙串会话已保留。"
+                : (restored ? "提示：会话重验未完成，原钥匙串记录未删除。" : nil)
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: extra)
+            return true
+        }
+        guard let saved = result["saved"] as? Dict,
+              let teams = result["teams"] as? [Dict],
+              let checks = result["checks"] as? [Int] else {
+            status.text = ExternalHandoff.authState.formattedSummary(extraNote: "未取得完整团队响应。")
+            return true
+        }
+        let teamSummary: String
+        if teams.isEmpty {
+            teamSummary = "Apple 未返回可用团队"
+        } else {
+            teamSummary = teams.map { team in
+                let kind = ["free": "免费", "paid": "付费"][team["type"] as? String ?? ""] ?? "类型未知"
+                return (team["name"] as? String ?? "未返回名称") + "·" + kind
+            }.joined(separator: "，")
+        }
+        var savedOK = false
+        do {
+            try CredentialStore.save(saved)
+            savedOK = true
+            restore.isHidden = false
+            forget.isHidden = false
+        } catch {
+            savedOK = false
+        }
+        email.text = nil
+        ExternalHandoff.authState.applyAuthSuccess(
+            origin: host,
+            teamsSummary: teamSummary,
+            checks: checks,
+            diag: diag,
+            savedToKeychain: savedOK
+        )
+        let note = savedOK
+            ? (restored ? "已通过免密码重验并同步钥匙串" : "登录成功并已安全保存至本机钥匙串")
+            : "钥匙串保存失败，下次启动可能需要重新登录。"
+        status.text = ExternalHandoff.authState.formattedSummary(extraNote: note)
+        return true
     }
 
     @objc func signingLab() {

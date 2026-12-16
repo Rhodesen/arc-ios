@@ -1,4 +1,13 @@
-# P05 · `enroll` 错误码 5405 专项修复与结构化错误诊断（TESTING，待真机复测）
+# P05 · Apple ID 登录「Mac 辅助服务 · 未通过」根因修复与认证解耦（TESTING，待推送/CI 与真机验收）
+
+已完成 P05 构建号 5 登录「Mac 辅助服务 · 未通过」全面排查与修复（构建号升至 6，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `Research/AuthEngine` 与 `Research/TransportPrototype` 保持 0 diff）：
+1. **实测与源码根因定位**：实测 `https://ani.sidestore.io`（DNS/TLSv1.3/V3 `/v3/client_info` 与 `wss:///v3/provisioning_session` 均正常，后端为 Caddy 负载 `ani:6969–6972`）；当已有 `adi_pb` 触发 `-45061`（`GetHeadersError`）时，`v3.py` 的 `provision(force: true)` 立即硬拒绝并折叠为 `code=0`（`"Mac 辅助服务 · 未通过"`），且 `Lab.swift` 切换新 Apple ID 时仍沿用旧钥匙串中已被拒的 `adi_pb`，导致换多个号全部复现。
+2. **构建期安全修复（不改冻结核心）**：在 `generate.py` 与 `portal.rs` 中实现同获准源 `-45061` 安全自动重注册（绝不换服、严格 TLS）、透出子阶段（`client_info`/`get_headers`/`ws_connect`/`provisioning_ws`）与真实 HTTP/`-45061` 诊断、新登录（`restore: false`）使用全新 Anisette 状态且保留原钥匙串直至成功、新增 `arca_probe_anisette` 独立只读检测接口。
+3. **4 轴认证状态解耦**：新增 `Research/SigningLab/AuthState.swift`，严格分离钥匙串会话、Apple 登录态、Mac 辅助服务与开发者服务状态，确保辅助服务异常绝不清除钥匙串或误判已保存会话退出登录；补齐 12 项离线认证与状态隔离回归单测。
+
+当前保持 **TESTING**，不进入 P06。
+
+## 前一里程碑：P05 · `enroll` 错误码 5405 专项修复（ff30258 / 224c058）
 
 针对真机签名 Arca IPA 在 Apple Developer Services `enroll`（`QH65B2/ios/addDevice.action`）返回错误码 `5405` 完成专项定位与修复（构建号升至 5，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `d13-device-verified` / `p04-device-verified` 零修改）：
 1. **根因确认**：对照 `isideload aa13fece`、`SideSign 752d1ef6` 及 `iloader#715` / `AltStore#160` 原始响应，确认 `5405` 为 Apple 服务端拒绝：`Your development team has reached the maximum number of registered iPhone/iPad devices`（该开发团队设备注册数达上限）。

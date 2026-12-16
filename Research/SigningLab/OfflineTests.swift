@@ -11,6 +11,94 @@ final class MemoryVault: Vault {
     func store(_ data: Data, _ id: String) throws { values[id] = data }
 }
 
+// MARK: - 0. Decoupled Auth State, Anisette Isolation & Keychain Recovery (12 Scenarios)
+
+func testAuthStateAndAnisetteIsolation() throws {
+    let origin = "https://ani.sidestore.io"
+    var state = AuthCoordinatorState(defaultOrigin: origin)
+
+    // 1. Keychain absent on clean cold start
+    state.applyLocalKeychainInspect(origin: nil, hasRecord: false, hasToken: false)
+    precondition(state.keychain == .absent && state.appleAuth == .signedOut && state.onlineAuthCount == 0)
+
+    // 2. Keychain corrupted -> honest error, never fabricated signed-in
+    state.applyLocalKeychainInspect(origin: nil, hasRecord: false, hasToken: false, corruptedReason: "JSON decode failed")
+    if case .corrupted = state.keychain { } else { throw Issue("Expected corrupted keychain state") }
+    precondition(!state.keychain.hasSavedSession && state.appleAuth == .signedOut)
+
+    // 3. Cold-start session recovery after P05 overwrite-install (0 network calls!)
+    state.applyLocalKeychainInspect(origin: origin, hasRecord: true, hasToken: true)
+    precondition(state.keychain.hasSavedSession)
+    precondition(state.appleAuth == .savedLocallyUnverified(origin: origin))
+    precondition(state.anisette == .unchecked(origin: origin))
+    precondition(state.onlineAuthCount == 0)
+
+    // 4. Repeated cold/hot launches do not trigger online re-init
+    state.applyLocalKeychainInspect(origin: origin, hasRecord: true, hasToken: true)
+    precondition(state.onlineAuthCount == 0 && state.appleAuth == .savedLocallyUnverified(origin: origin))
+
+    // 5. Anisette -45061 / 503 failure MUST NOT mark saved Keychain session as signed-out!
+    let diag45061 = AuthDiagnostic.parse(["substage": "get_headers", "httpCode": 200, "anisetteCode": -45061, "reprovisioned": false])
+    state.applyAuthFailure(stageIndex: 1, stageName: "Mac 辅助服务", code: 0, restored: true, origin: origin, diag: diag45061)
+    precondition(state.keychain.hasSavedSession, "Anisette failure must NEVER clear Keychain state")
+    if case .unavailable(_, let sub, _, let ani, _) = state.anisette {
+        precondition(sub == "get_headers" && ani == -45061)
+    } else { throw Issue("Expected unavailable Anisette state") }
+    if case .temporarilyBlockedByAnisette(let sub, _, let ani, _) = state.appleAuth {
+        precondition(sub == "get_headers" && ani == -45061)
+    } else { throw Issue("Expected temporarilyBlockedByAnisette, not signedOut") }
+
+    // 6. Anisette malformed data (HTTP 200 but missing Mac platform field) -> degraded, Keychain intact
+    let badProbe = AnisetteProbeResult.parse(origin: origin, json: [
+        "reachable": true, "platformOk": false, "httpCode": 200, "latencyMs": 320,
+        "stage": "client_info", "error": "元数据缺少有效 Mac 平台字段"
+    ])
+    state.applyAnisetteProbe(badProbe)
+    if case .degraded = state.anisette { } else { throw Issue("Expected degraded Anisette state") }
+    precondition(state.keychain.hasSavedSession)
+
+    // 7. Anisette timeout recovery -> healthy probe restores local saved session state
+    state.applyAuthTimeout(origin: origin, restored: true)
+    precondition(state.keychain.hasSavedSession)
+    let okProbe = AnisetteProbeResult.parse(origin: origin, json: [
+        "reachable": true, "platformOk": true, "httpCode": 200, "latencyMs": 410,
+        "stage": "client_info", "error": ""
+    ])
+    state.applyAnisetteProbe(okProbe)
+    precondition(state.anisette == .healthy(origin: origin, latencyMs: 410, reprovisioned: false))
+    precondition(state.appleAuth == .savedLocallyUnverified(origin: origin))
+
+    // 8. Successful online verification (with auto-reprovisioned flag) & hot-start preservation
+    let reprovDiag = AuthDiagnostic.parse(["substage": "provisioning_ws", "httpCode": 0, "anisetteCode": 0, "reprovisioned": true])
+    state.applyAuthSuccess(origin: origin, teamsSummary: "Personal Team·免费", checks: [1, 1, 1], diag: reprovDiag, savedToKeychain: true)
+    precondition(state.appleAuth == .verifiedOnline(teamsSummary: "Personal Team·免费"))
+    precondition(state.developerPortal == .readable(certs: true, appIDs: true, profiles: true))
+    precondition(state.anisette == .healthy(origin: origin, latencyMs: 0, reprovisioned: true))
+    // Hot resume keeps verifiedOnline state!
+    state.applyLocalKeychainInspect(origin: origin, hasRecord: true, hasToken: true)
+    precondition(state.appleAuth == .verifiedOnline(teamsSummary: "Personal Team·免费"))
+
+    // 9. Network / proxy change invalidates only Anisette reachability, NOT Keychain or session
+    state.applyNetworkOrProxyChanged()
+    precondition(state.keychain.hasSavedSession && state.anisette == .unchecked(origin: origin))
+
+    // 10. Apple session expiration (401 / -80046) distinguished cleanly from Anisette failure
+    state.applyAuthFailure(stageIndex: 6, stageName: "开发者团队", code: -80046, restored: true, origin: origin, diag: nil)
+    precondition(state.appleAuth == .sessionExpired(code: -80046, stage: "开发者团队"))
+    precondition(state.developerPortal == .authRequired(code: -80046))
+    precondition(state.keychain.hasSavedSession)
+
+    // 11. Explicit manual session clear resets Keychain/Apple/Portal while keeping Anisette independent
+    state.applyAnisetteProbe(okProbe)
+    state.applySessionCleared()
+    precondition(state.keychain == .absent && state.appleAuth == .signedOut && state.developerPortal == .notChecked)
+    precondition(state.anisette == .healthy(origin: origin, latencyMs: 410, reprovisioned: false))
+
+    let summary = state.formattedSummary()
+    precondition(summary.contains("钥匙串会话") && summary.contains("Apple 认证") && summary.contains("Mac 辅助服务") && summary.contains("开发者服务"))
+    print("[PASS] Decoupled 4-axis AuthState, Anisette isolation (-45061/timeout/malformed), Keychain recovery & network switch")
+}
+
 // MARK: - A. Device UDID, Persistent Fingerprint Cache & Extensions
 
 func testDeviceIdentityAndCaching() throws {
@@ -856,6 +944,7 @@ func runOfflineBenchmarks(_ root: URL, _ input: URL, _ cert: Data, _ keyBundle: 
 @main enum Suite {
     static func main() throws {
         let root = URL(fileURLWithPath: fm.currentDirectoryPath)
+        try testAuthStateAndAnisetteIsolation()
         try testDeviceIdentityAndCaching()
         try testIPAImportAndPickerSession(root)
         try testQuotaAndPortalErrors()

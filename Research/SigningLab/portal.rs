@@ -600,6 +600,218 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
 thread_local! {
     pub static RESULT: Cell<i64> = const { Cell::new(0) };
     static DEV_ERROR: std::cell::RefCell<Option<DevErrorMeta>> = const { std::cell::RefCell::new(None) };
+    static AUTH_DIAG: std::cell::RefCell<AuthDiag> = const { std::cell::RefCell::new(AuthDiag::empty()) };
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct AuthDiag {
+    pub(crate) substage: &'static str,
+    pub(crate) http_code: i64,
+    pub(crate) anisette_code: i64,
+    pub(crate) reprovisioned: bool,
+}
+
+impl AuthDiag {
+    const fn empty() -> Self {
+        Self {
+            substage: "",
+            http_code: 0,
+            anisette_code: 0,
+            reprovisioned: false,
+        }
+    }
+}
+
+pub(crate) fn clear_auth_diag() {
+    AUTH_DIAG.with(|d| *d.borrow_mut() = AuthDiag::empty());
+}
+
+pub(crate) fn set_auth_substage(s: &'static str) {
+    AUTH_DIAG.with(|d| d.borrow_mut().substage = s);
+}
+
+pub(crate) fn record_provider_http(code: i64) {
+    AUTH_DIAG.with(|d| d.borrow_mut().http_code = code);
+}
+
+pub(crate) fn record_anisette_code(code: i64) {
+    AUTH_DIAG.with(|d| d.borrow_mut().anisette_code = code);
+}
+
+pub(crate) fn mark_reprovisioned() {
+    AUTH_DIAG.with(|d| d.borrow_mut().reprovisioned = true);
+}
+
+pub(crate) fn auth_diag_json() -> Option<serde_json::Value> {
+    AUTH_DIAG.with(|d| {
+        let diag = d.borrow();
+        if diag.substage.is_empty()
+            && diag.http_code == 0
+            && diag.anisette_code == 0
+            && !diag.reprovisioned
+        {
+            None
+        } else {
+            Some(serde_json::json!({
+                "substage": diag.substage,
+                "httpCode": diag.http_code,
+                "anisetteCode": diag.anisette_code,
+                "reprovisioned": diag.reprovisioned,
+            }))
+        }
+    })
+}
+
+pub(crate) fn is_transient_provider_http() -> bool {
+    let h = AUTH_DIAG.with(|d| d.borrow().http_code);
+    matches!(h, 502 | 503 | 504) || CODE.get() == 503
+}
+
+async fn probe_anisette_async(origin_raw: &str) -> serde_json::Value {
+    let Ok(origin) = crate::provider::origin(origin_raw) else {
+        return serde_json::json!({
+            "reachable": false,
+            "platformOk": false,
+            "httpCode": 0,
+            "latencyMs": 0,
+            "stage": "origin",
+            "error": "需要单个合法的 HTTPS 服务地址"
+        });
+    };
+    let Ok(client) = crate::policy::client() else {
+        return serde_json::json!({
+            "reachable": false,
+            "platformOk": false,
+            "httpCode": 0,
+            "latencyMs": 0,
+            "stage": "client_info",
+            "error": "本地 HTTP/TLS 客户端初始化失败"
+        });
+    };
+    let url = format!("{origin}/v3/client_info");
+    let start = Instant::now();
+    for attempt in 0..2 {
+        match tokio::time::timeout(Duration::from_secs(15), client.get(&url).send()).await {
+            Ok(Ok(resp)) => {
+                let status = resp.status().as_u16() as i64;
+                if matches!(status, 502 | 503 | 504) && attempt == 0 {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+                let latency_ms = start.elapsed().as_millis() as u64;
+                if status != 200 {
+                    return serde_json::json!({
+                        "reachable": true,
+                        "platformOk": false,
+                        "httpCode": status,
+                        "latencyMs": latency_ms,
+                        "stage": "client_info",
+                        "error": format!("辅助服务返回 HTTP {status}")
+                    });
+                }
+                match tokio::time::timeout(Duration::from_secs(10), resp.bytes()).await {
+                    Ok(Ok(body)) if body.len() <= 131072 => {
+                        match serde_json::from_slice::<AnisetteClientInfo>(&body) {
+                            Ok(v) => {
+                                let ok = v.client_info.contains("Mac")
+                                    && [&v.client_info, &v.user_agent].iter().all(|s| {
+                                        !s.is_empty()
+                                            && s.len() <= 1024
+                                            && s.bytes().all(|b| matches!(b, 32..=126))
+                                    });
+                                return serde_json::json!({
+                                    "reachable": true,
+                                    "platformOk": ok,
+                                    "httpCode": 200,
+                                    "latencyMs": latency_ms,
+                                    "stage": "client_info",
+                                    "error": if ok { "" } else { "元数据缺少有效 Mac 平台字段" }
+                                });
+                            }
+                            Err(_) => {
+                                return serde_json::json!({
+                                    "reachable": true,
+                                    "platformOk": false,
+                                    "httpCode": 200,
+                                    "latencyMs": latency_ms,
+                                    "stage": "client_info",
+                                    "error": "返回 JSON 格式无效"
+                                });
+                            }
+                        }
+                    }
+                    _ => {
+                        return serde_json::json!({
+                            "reachable": true,
+                            "platformOk": false,
+                            "httpCode": 200,
+                            "latencyMs": latency_ms,
+                            "stage": "client_info",
+                            "error": "读取响应体超时或超长"
+                        });
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                let latency_ms = start.elapsed().as_millis() as u64;
+                let kind = if e.is_timeout() {
+                    "连接或响应超时"
+                } else if e.is_connect() {
+                    "无法建立 TLS/TCP 连接（请检查网络、代理或证书）"
+                } else {
+                    "请求传输失败"
+                };
+                return serde_json::json!({
+                    "reachable": false,
+                    "platformOk": false,
+                    "httpCode": 0,
+                    "latencyMs": latency_ms,
+                    "stage": "client_info",
+                    "error": kind
+                });
+            }
+            Err(_) => {
+                if attempt == 0 {
+                    continue;
+                }
+                return serde_json::json!({
+                    "reachable": false,
+                    "platformOk": false,
+                    "httpCode": 0,
+                    "latencyMs": start.elapsed().as_millis() as u64,
+                    "stage": "timeout",
+                    "error": "连接超时（15 秒）"
+                });
+            }
+        }
+    }
+    serde_json::json!({
+        "reachable": false,
+        "platformOk": false,
+        "httpCode": 0,
+        "latencyMs": start.elapsed().as_millis() as u64,
+        "stage": "client_info",
+        "error": "辅助服务不可达"
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arca_probe_anisette(ptr: *const c_char) -> *mut c_char {
+    if ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::panic::catch_unwind(|| {
+        let origin = unsafe { CStr::from_ptr(ptr) }.to_str().ok()?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        let out = rt.block_on(probe_anisette_async(origin));
+        Some(CString::new(out.to_string()).ok()?.into_raw())
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -791,6 +1003,37 @@ mod portal_tests {
         assert!(us.contains("[redacted]"));
         assert_eq!(meta.validation, vec!["Max iPhone devices reached".to_string()]);
         clear_dev_error();
+    }
+
+    #[test]
+    fn auth_diag_tracks_substage_http_45061_and_reprovision() {
+        clear_auth_diag();
+        assert!(auth_diag_json().is_none());
+        set_auth_substage("get_headers");
+        record_provider_http(502);
+        record_anisette_code(-45061);
+        mark_reprovisioned();
+        assert!(is_transient_provider_http());
+        let j = auth_diag_json().expect("expected diag json");
+        assert_eq!(j["substage"], "get_headers");
+        assert_eq!(j["httpCode"], 502);
+        assert_eq!(j["anisetteCode"], -45061);
+        assert_eq!(j["reprovisioned"], true);
+        clear_auth_diag();
+        assert!(auth_diag_json().is_none());
+    }
+
+    #[test]
+    fn probe_anisette_rejects_invalid_origin_offline() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        for bad in ["http://ani.sidestore.io", "https://gsa.apple.com", "not-a-url"] {
+            let v = rt.block_on(probe_anisette_async(bad));
+            assert_eq!(v["reachable"], false);
+            assert_eq!(v["stage"], "origin");
+        }
     }
 
     #[test]
