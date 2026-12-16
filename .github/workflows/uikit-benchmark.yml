@@ -1,0 +1,62 @@
+name: UIKit Engineering Benchmark (Standalone)
+on:
+  workflow_dispatch:
+    inputs:
+      target_matrix:
+        description: 'Which SDK/runtime verification legs to run'
+        type: choice
+        default: both
+        options:
+          - both
+          - ios26-only
+          - fallback-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uikit-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios16-fallback:
+    if: inputs.target_matrix == 'both' || inputs.target_matrix == 'fallback-only'
+    runs-on: macos-15 # Standard hosted Apple Silicon runner ($0 on public repo; never use -large/-xlarge)
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify iOS 16.0 deployment target and iOS 16-25 native fallback
+        env:
+          XCODE_MODE: legacy16
+        run: bash Research/UIKitBenchmark/verify.sh
+      - name: Upload fallback logs, screenshots, and visual report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uikit-benchmark-ios16-fallback
+          retention-days: 14
+          if-no-files-found: warn
+          path: Research/UIKitBenchmark/artifacts/**
+
+  ios26-native:
+    if: inputs.target_matrix == 'both' || inputs.target_matrix == 'ios26-only'
+    runs-on: macos-26 # Standard hosted Apple Silicon runner ($0 on public repo; never use -large/-xlarge)
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify iOS 26+ native Liquid Glass compilation, XCUITest, and screenshots
+        env:
+          XCODE_MODE: ios26
+        run: bash Research/UIKitBenchmark/verify.sh
+      - name: Upload iOS 26 native logs, screenshots, and visual report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uikit-benchmark-ios26-native
+          retention-days: 14
+          if-no-files-found: warn
+          path: Research/UIKitBenchmark/artifacts/**
