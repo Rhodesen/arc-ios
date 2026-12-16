@@ -5,8 +5,9 @@ on:
       target_matrix:
         description: 'Which SDK/runtime verification legs to run'
         type: choice
-        default: both
+        default: device-ipa
         options:
+          - device-ipa
           - both
           - ios26-only
           - fallback-only
@@ -19,6 +20,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  device-ipa:
+    if: inputs.target_matrix == 'device-ipa'
+    runs-on: macos-26 # Standard hosted Apple Silicon runner ($0 on public repo; ~1 min unsigned arm64 IPA)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build unsigned arm64 iPhone IPA with Xcode 26+ SDK (min iOS 16.0)
+        env:
+          XCODE_MODE: ios26
+        run: bash Research/UIKitBenchmark/build-ipa.sh
+      - name: Upload unsigned UIKitBenchmark IPA and device build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: UIKitBenchmark-unsigned-ipa
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            Research/UIKitBenchmark/artifacts/UIKitBenchmark-unsigned.ipa
+            Research/UIKitBenchmark/artifacts/logs/**
+
   ios16-fallback:
     if: inputs.target_matrix == 'both' || inputs.target_matrix == 'fallback-only'
     runs-on: macos-15 # Standard hosted Apple Silicon runner ($0 on public repo; never use -large/-xlarge)
