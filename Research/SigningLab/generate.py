@@ -140,7 +140,7 @@ replace(
 replace(
     out / "src/auth/grandslam.rs",
     'crate::bridge::status(result.get_signed_integer("ec").unwrap_or(-1)); bail!(SideloadError::AuthWithMessage(',
-    'let _ec = result.get_signed_integer("ec").unwrap_or(-1);\n            crate::bridge::portal::record_apple_ec(_ec);\n            if let Some(_hsc) = result.get_signed_integer("hsc") { crate::bridge::portal::record_apple_hsc(_hsc); }\n            crate::bridge::portal::record_auth_reason("grandslam_error");\n            crate::bridge::status(_ec); bail!(SideloadError::AuthWithMessage(',
+    'let _ec = result.get_signed_integer("ec").unwrap_or(-1);\n            crate::bridge::portal::record_apple_ec(_ec);\n            if let Ok(_hsc) = result.get_signed_integer("hsc") { crate::bridge::portal::record_apple_hsc(_hsc); }\n            crate::bridge::portal::record_auth_reason("grandslam_error");\n            crate::bridge::status(_ec); bail!(SideloadError::AuthWithMessage(',
 )
 replace(
     out / "src/auth/apple_account.rs",
