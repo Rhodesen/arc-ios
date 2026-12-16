@@ -94,16 +94,20 @@ xcodebuild -project UIKitBenchmark.xcodeproj -scheme UIKitBenchmark -configurati
     > "$OUT_DIR/logs/build.log" 2>&1
 echo "L2.2 build PASS"
 
-# Select up to 2 distinct iPhone screen-size classes from the available Simulator Runtime matching SIM_MAJOR.
-# Uses Bash 3.2 compatible while-read loop (no mapfile).
+# Select up to 2 distinct iPhone screen-size classes from the available Simulator Runtime matching SIM_SDK.
+# Uses Bash 3.2 compatible while-read loop (no mapfile) and reads simctl JSON from file (heredoc owns stdin).
 DEVICES_FILE="$WORK_DIR/devices.txt"
-xcrun simctl list devices available -j | python3 - "$SIM_MAJOR" > "$DEVICES_FILE" <<'PY'
+SIMCTL_JSON="$WORK_DIR/simctl-devices.json"
+xcrun simctl list devices available -j > "$SIMCTL_JSON"
+python3 - "$SIM_SDK" "$SIMCTL_JSON" > "$DEVICES_FILE" <<'PY'
 import json
 import re
 import sys
 
-sim_major = int(sys.argv[1])
-data = json.load(sys.stdin)
+sdk_parts = [int(x) for x in sys.argv[1].split(".")[:2]]
+sim_major, sim_minor = sdk_parts[0], (sdk_parts[1] if len(sdk_parts) > 1 else 0)
+with open(sys.argv[2], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
 devices_by_runtime = data.get("devices", {})
 
 def parse_ios_version(key: str):
@@ -116,14 +120,16 @@ matching_keys = []
 for k, devs in devices_by_runtime.items():
     ver = parse_ios_version(k)
     if ver and ver[0] == sim_major and any(d.get("isAvailable") and d.get("name", "").startswith("iPhone") for d in devs):
-        matching_keys.append((ver, k))
+        exact = 1 if ver == (sim_major, sim_minor) else 0
+        not_newer = 1 if ver[1] <= sim_minor else 0
+        matching_keys.append((exact, not_newer, ver, k))
 
 if not matching_keys:
-    sys.stderr.write(f"ERROR: No available iOS {sim_major}.x Simulator runtime matches active SDK major {sim_major}.\n")
+    sys.stderr.write(f"ERROR: No available iOS {sim_major}.x Simulator runtime matches active SDK {sys.argv[1]}.\n")
     sys.exit(2)
 
 matching_keys.sort(reverse=True)
-chosen_runtime_key = matching_keys[0][1]
+chosen_runtime_key = matching_keys[0][3]
 phones = [d for d in devices_by_runtime[chosen_runtime_key] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
 
 primary_prefs = ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro"]
