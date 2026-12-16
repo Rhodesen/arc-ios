@@ -263,3 +263,14 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - **D13 RP + P05 UDID Rust**：7/7 通过（`UNIT_TEST_PASSED`）；**D13 TransportKit XCTest**：18/18 通过（`UNIT_TEST_PASSED`）。
   - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：下载 [未签名 IPA 产物 16986597124](https://github.com/Rhodesen/arc-ios/actions/runs/49770890353/artifacts/16986597124)（ZIP 4,546,425 字节，解压 `Arca-P05.ipa` 4,564,182 字节），本地 SHA-256 `0dc6d9976d059f25c173a8cb1e4ce8faf6da7cd995f989f5504c6eff75bdc2cd` 与 CI 完全一致；`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=6`，条目白名单、许可清单与二进制 0 隐私/凭据标记校验通过。
 - 仍未验证项（`UNVERIFIED`）：真机覆盖安装构建号 6 后的独立辅助服务只读检测、免密码重验（含 `-45061` 自动重注册恢复）、切换新 Apple ID 登录与真实 Apple 预检/签名。
+
+## P05 Apple ID 登录 Stage 2「Apple 账户 · 未通过」专项诊断与修复 · 2026-12-16
+
+- **真机 Build 6 复测记录**：独立只读检测 `https://ani.sidestore.io` 通过（`1291 ms`），登录已通过 Stage 1，在多个不同 Apple ID 上均于 Stage 2 返回 `"Apple 账户 · 未通过"`（无错误码），且界面 `Mac 辅助服务` 仍显示 `未检测`。
+- **源码与上游对照实证（`SOURCE_VERIFIED`）**：
+  - `Research/AuthEngine`、`Research/TransportPrototype`、`Modules/TransportKit` 相对 `p04-device-verified` 认证/通信代码 0 差异。
+  - 实时请求 `https://ani.sidestore.io/v3/client_info` 确认为 `{"client_info":"<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>","user_agent":"akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"}`；核对固定 `isideload aa13fece`（commit `a0742ec2` / Issue `#35` / PR `#26`）与 `SideSign 752d1ef6` 确认：`v3.py` 丢失现代 macOS `client_info` 升级、未实现 `MacProvider::resync`（`hsc == 434`）、上游 `req2` 复用旧 `cpd`、`bridge.rs::status` 将非 `401/503/-80046/429` 错误全部抹零为 `0`，且 `AuthState.swift` 未同步已通过的 Stage 1 状态。
+- **本地静态与生成验证（Debian Linux，`SOURCE_VERIFIED`）**：
+  - `PYTHONDONTWRITEBYTECODE=1 python3 Research/SigningLab/generate.py` 对固定 `isideload aa13fece` 完整干跑通过（全部 25 处构建期桥接锚点唯一匹配）。
+  - 待 GitHub Actions `macos-15-intel` 执行完整 Rust / Swift / XCTest 回归并构建 Build 7 `Arca-P05.ipa`（完成后补录精确通过数、SHA 与产物链接）。
+- **仍未验证项（`UNVERIFIED`）**：GitHub Actions Build 7 编译与自动化测试、真机原有 P04 会话恢复/免密码重验、真机新 Apple ID 登录（含 2FA 与团队查询）、重启恢复及失败诊断实测。

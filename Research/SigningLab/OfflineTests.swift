@@ -88,7 +88,40 @@ func testAuthStateAndAnisetteIsolation() throws {
     precondition(state.developerPortal == .authRequired(code: -80046))
     precondition(state.keychain.hasSavedSession)
 
-    // 11. Explicit manual session clear resets Keychain/Apple/Portal while keeping Anisette independent
+    // 11. Stage 2 structured Apple diagnostics (ec / hsc / HTTP / reason) & Anisette healthy axis consistency
+    var s2 = AuthCoordinatorState(defaultOrigin: origin)
+    s2.applyLocalKeychainInspect(origin: origin, hasRecord: true, hasToken: true)
+    precondition(s2.anisette == .unchecked(origin: origin))
+    let badCredDiag = AuthDiagnostic.parse([
+        "substage": "srp_complete", "httpCode": 0, "anisetteCode": 0,
+        "appleEc": -22406, "appleHsc": 0, "reason": "grandslam_error",
+        "reprovisioned": false, "resynced": false, "clientInfoUpgraded": true
+    ])
+    s2.applyAuthFailure(stageIndex: 2, stageName: "Apple 账户", code: 0, restored: false, origin: origin, diag: badCredDiag)
+    precondition(s2.anisette == .healthy(origin: origin, latencyMs: 0, reprovisioned: false), "Stage 2 failure implies Stage 1 Anisette succeeded")
+    precondition(s2.anisette.label.contains("本次认证已通过") && !s2.anisette.label.contains("0 ms"))
+    precondition(s2.appleAuth.label.contains("Apple ID 或密码错误") && s2.appleAuth.label.contains("ec=-22406") && s2.appleAuth.label.contains("SRP 密码证明校验"))
+    precondition(s2.keychain.hasSavedSession, "Failed fresh login must NEVER wipe existing Keychain session")
+
+    let sms403Diag = AuthDiagnostic.parse(["substage": "2fa_sms_send", "httpCode": 403, "appleEc": 0, "appleHsc": 0, "reason": ""])
+    s2.applyAuthFailure(stageIndex: 2, stageName: "Apple 账户", code: 0, restored: false, origin: origin, diag: sms403Diag)
+    precondition(s2.appleAuth.label.contains("HTTP 403") && s2.appleAuth.label.contains("发送短信验证码"))
+
+    let repairDiag = AuthDiagnostic.parse(["substage": "account_status", "httpCode": 0, "appleEc": 0, "appleHsc": 0, "reason": "repair_required"])
+    s2.applyAuthFailure(stageIndex: 2, stageName: "Apple 账户", code: 0, restored: false, origin: origin, diag: repairDiag)
+    precondition(s2.appleAuth.label.contains("repair"))
+
+    let transportDiag = AuthDiagnostic.parse(["substage": "grandslam_lookup", "httpCode": 0, "appleEc": 0, "appleHsc": 0, "reason": "apple_transport"])
+    s2.applyAuthFailure(stageIndex: 2, stageName: "Apple 账户", code: 0, restored: false, origin: origin, diag: transportDiag)
+    precondition(s2.appleAuth.label.contains("无法连接 Apple 认证服务器") && s2.appleAuth.label.contains("GrandSlam 节点查找"))
+
+    let resyncFailDiag = AuthDiagnostic.parse(["substage": "anisette_resync", "httpCode": 500, "appleHsc": 434, "resynced": true])
+    s2.applyAuthFailure(stageIndex: 1, stageName: "Mac 辅助服务", code: 0, restored: false, origin: origin, diag: resyncFailDiag)
+    if case .temporarilyBlockedByAnisette(let sub, let http, _, _) = s2.appleAuth {
+        precondition(sub == "anisette_resync" && http == 500)
+    } else { throw Issue("Expected Stage 1 anisette_resync failure to stay isolated") }
+
+    // 12. Explicit manual session clear resets Keychain/Apple/Portal while keeping Anisette independent
     state.applyAnisetteProbe(okProbe)
     state.applySessionCleared()
     precondition(state.keychain == .absent && state.appleAuth == .signedOut && state.developerPortal == .notChecked)
@@ -96,7 +129,7 @@ func testAuthStateAndAnisetteIsolation() throws {
 
     let summary = state.formattedSummary()
     precondition(summary.contains("钥匙串会话") && summary.contains("Apple 认证") && summary.contains("Mac 辅助服务") && summary.contains("开发者服务"))
-    print("[PASS] Decoupled 4-axis AuthState, Anisette isolation (-45061/timeout/malformed), Keychain recovery & network switch")
+    print("[PASS] Decoupled 4-axis AuthState, Stage 2 Apple diagnostics (-22406/403/repair/434/transport), Anisette isolation & Keychain recovery")
 }
 
 // MARK: - A. Device UDID, Persistent Fingerprint Cache & Extensions

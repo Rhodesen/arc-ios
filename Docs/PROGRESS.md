@@ -1,4 +1,16 @@
-# P05 · Apple ID 登录「Mac 辅助服务 · 未通过」根因修复与认证解耦（TESTING，待推送/CI 与真机验收）
+# P05 · Apple ID 登录 Stage 2「Apple 账户 · 未通过」专项修复与全链路诊断（TESTING，待推送/CI 与真机验收）
+
+已完成 P05 构建号 6 多个 Apple ID 在 Stage 2 均报 `"Apple 账户 · 未通过"`（无错误码）的源码级根因定位与修复（构建号升至 7，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `Research/AuthEngine` 与 `Research/TransportPrototype` 保持 0 diff）：
+1. **4 处耦合根因**：
+   - **过时 macOS `10.12.6` 身份冲突**：实测 `https://ani.sidestore.io/v3/client_info` 仍返回 `Mac OS X;10.12.6`（`Darwin/16.7.0`），与 `GrandSlam::base_headers` 发送的 `X-Xcode-Version: 27.0 (27A5218g)` 冲突；`AuthEngine/v3.py` 裁剪上游 `RemoteV3AnisetteProvider` 时丢失了固定 `isideload aa13fece`（commit `a0742ec2` / Issue `#35`）的现代 macOS 身份覆盖，导致 Apple GSA 拒绝现代 2FA 账户并回退到返回 HTTP 403 的 SMS 流程。
+   - **缺失 `MacProvider::resync`（`Status.hsc == 434`）**：`v3.py` 未实现 `AnisetteProvider::resync`，新登录全新注册后若 GSA 返回 `hsc == 434` 要求重同步，直接触发默认 trait `bail!("anisette resync not supported")`（并同步修复了上游 `apple_account.rs` 在 resync 后 `req2` 仍复用旧 `cpd` 的缺陷）。
+   - **Stage 2 错误码抹零（诊断失明）**：`bridge.rs::status` 仅放行 `401/503/-80046/429`，将其余全部 Apple GrandSlam `ec`、HTTP `403`/`412`、`hsc`、`repair` 与传输失败抹零为 `code=0`。
+   - **UI 轴状态不同步**：Stage ≥ 2 失败时 `AuthCoordinatorState` 未将已通过的 Stage 1 `anisette` 轴同步为 `.healthy`，导致页面仍显示 `Mac 辅助服务：未检测`。
+2. **构建期最小安全修复（冻结核心 0 diff）**：在 `generate.py`、`portal.rs` 与 `AuthState.swift` 中完成 `normalize_client_info`（严格先校验获准源 `/v3/client_info`，仅对 `Mac OS X;10.` 升级为固定 `isideload aa13fece` 现代 macOS 身份）、实现 `MacProvider::resync` 及 5 键白名单审计、全链路 Stage 1–6 脱敏诊断（按 `DIAG_ACTIVE` 门控保证 P04 18/18 单测零干扰）与精准中文错误映射，并补齐 Rust + Swift 离线回归单测。
+
+当前保持 **TESTING**，待推送并经 GitHub Actions 完成 Build 7 `Arca-P05.ipa` 构建与自动化回归后交由真机验收。不进入 P06。
+
+## 前一里程碑：P05 · Apple ID 登录「Mac 辅助服务 · 未通过」根因修复与认证解耦（33ef051 / 3d2c1ae）
 
 已完成 P05 构建号 5 登录「Mac 辅助服务 · 未通过」全面排查与修复（构建号升至 6，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `Research/AuthEngine` 与 `Research/TransportPrototype` 保持 0 diff）：
 1. **实测与源码根因定位**：实测 `https://ani.sidestore.io`（DNS/TLSv1.3/V3 `/v3/client_info` 与 `wss:///v3/provisioning_session` 均正常，后端为 Caddy 负载 `ani:6969–6972`）；当已有 `adi_pb` 触发 `-45061`（`GetHeadersError`）时，`v3.py` 的 `provision(force: true)` 立即硬拒绝并折叠为 `code=0`（`"Mac 辅助服务 · 未通过"`），且 `Lab.swift` 切换新 Apple ID 时仍沿用旧钥匙串中已被拒的 `adi_pb`，导致换多个号全部复现。

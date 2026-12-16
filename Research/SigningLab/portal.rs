@@ -124,6 +124,19 @@ impl AnisetteProvider for CachedMacProvider {
         }
     }
 
+    async fn resync(&self, sim: &str) -> Result<AnisetteDataResponse, Report> {
+        self.clear_cache().await;
+        self.anisette_calls.fetch_add(1, Ordering::Relaxed);
+        let fresh = self.inner.resync(sim).await?;
+        if let AnisetteDataResponse::Data(ref data) = fresh {
+            *self.cache.lock().await = Some(CachedAnisette {
+                fetched_at: Instant::now(),
+                data: data.clone(),
+            });
+        }
+        Ok(fresh)
+    }
+
     async fn provision(
         &mut self,
         gs: &Arc<crate::auth::grandslam::GrandSlam>,
@@ -285,6 +298,7 @@ pub(crate) fn sanitize_apple_text(raw: &str) -> Option<String> {
 
 pub(crate) fn record_dev_error(code: i64, dict: &Dictionary) {
     RESULT.set(code);
+    record_apple_ec(code);
     let http_code = dict
         .get("httpCode")
         .and_then(|v| v.as_signed_integer().or_else(|| v.as_string().and_then(|s| s.parse().ok())));
@@ -468,6 +482,7 @@ async fn get_or_build_session(
             });
         }
     };
+    let info = normalize_client_info(info);
     let gs = Arc::new(
         crate::auth::grandslam::GrandSlam::new(info.clone(), false, None)
             .await
@@ -601,6 +616,28 @@ thread_local! {
     pub static RESULT: Cell<i64> = const { Cell::new(0) };
     static DEV_ERROR: std::cell::RefCell<Option<DevErrorMeta>> = const { std::cell::RefCell::new(None) };
     static AUTH_DIAG: std::cell::RefCell<AuthDiag> = const { std::cell::RefCell::new(AuthDiag::empty()) };
+    static DIAG_ACTIVE: Cell<bool> = const { Cell::new(false) };
+}
+
+// Pinned isideload aa13fece (commit a0742ec2, Issue #35): ani.sidestore.io /v3/client_info
+// still advertises macOS 10.12.6, which Apple GSA rejects for modern 2FA accounts (forcing
+// SMS 2FA that fails with HTTP 403) and conflicts with GrandSlam's X-Xcode-Version 27.0.
+// We still fetch & validate /v3/client_info from the approved origin first, then upgrade
+// outdated Mac OS X 10.x identities to isideload's pinned modern macOS identity.
+pub(crate) const MODERN_MAC_CLIENT_INFO: &str =
+    "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+pub(crate) const MODERN_MAC_USER_AGENT: &str = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
+
+pub(crate) fn normalize_client_info(info: AnisetteClientInfo) -> AnisetteClientInfo {
+    if info.client_info.contains("Mac OS X;10.") {
+        mark_client_info_upgraded();
+        AnisetteClientInfo {
+            client_info: MODERN_MAC_CLIENT_INFO.to_string(),
+            user_agent: MODERN_MAC_USER_AGENT.to_string(),
+        }
+    } else {
+        info
+    }
 }
 
 #[derive(Clone, Default)]
@@ -608,7 +645,12 @@ pub(crate) struct AuthDiag {
     pub(crate) substage: &'static str,
     pub(crate) http_code: i64,
     pub(crate) anisette_code: i64,
+    pub(crate) apple_ec: i64,
+    pub(crate) apple_hsc: i64,
+    pub(crate) reason: &'static str,
     pub(crate) reprovisioned: bool,
+    pub(crate) resynced: bool,
+    pub(crate) client_info_upgraded: bool,
 }
 
 impl AuthDiag {
@@ -617,13 +659,27 @@ impl AuthDiag {
             substage: "",
             http_code: 0,
             anisette_code: 0,
+            apple_ec: 0,
+            apple_hsc: 0,
+            reason: "",
             reprovisioned: false,
+            resynced: false,
+            client_info_upgraded: false,
         }
     }
 }
 
 pub(crate) fn clear_auth_diag() {
     AUTH_DIAG.with(|d| *d.borrow_mut() = AuthDiag::empty());
+}
+
+pub(crate) fn begin_auth_run() {
+    clear_auth_diag();
+    DIAG_ACTIVE.set(true);
+}
+
+pub(crate) fn end_auth_run() {
+    DIAG_ACTIVE.set(false);
 }
 
 pub(crate) fn set_auth_substage(s: &'static str) {
@@ -634,12 +690,47 @@ pub(crate) fn record_provider_http(code: i64) {
     AUTH_DIAG.with(|d| d.borrow_mut().http_code = code);
 }
 
+pub(crate) fn record_apple_http(code: i64) {
+    AUTH_DIAG.with(|d| {
+        let mut diag = d.borrow_mut();
+        if (200..300).contains(&code) {
+            diag.http_code = 0;
+        } else {
+            diag.http_code = code;
+        }
+    });
+}
+
 pub(crate) fn record_anisette_code(code: i64) {
     AUTH_DIAG.with(|d| d.borrow_mut().anisette_code = code);
 }
 
+pub(crate) fn record_apple_ec(code: i64) {
+    if code != 0 {
+        AUTH_DIAG.with(|d| d.borrow_mut().apple_ec = code);
+    }
+}
+
+pub(crate) fn record_apple_hsc(code: i64) {
+    if code != 0 {
+        AUTH_DIAG.with(|d| d.borrow_mut().apple_hsc = code);
+    }
+}
+
+pub(crate) fn record_auth_reason(reason: &'static str) {
+    AUTH_DIAG.with(|d| d.borrow_mut().reason = reason);
+}
+
 pub(crate) fn mark_reprovisioned() {
     AUTH_DIAG.with(|d| d.borrow_mut().reprovisioned = true);
+}
+
+pub(crate) fn mark_resynced() {
+    AUTH_DIAG.with(|d| d.borrow_mut().resynced = true);
+}
+
+pub(crate) fn mark_client_info_upgraded() {
+    AUTH_DIAG.with(|d| d.borrow_mut().client_info_upgraded = true);
 }
 
 pub(crate) fn auth_diag_json() -> Option<serde_json::Value> {
@@ -648,7 +739,12 @@ pub(crate) fn auth_diag_json() -> Option<serde_json::Value> {
         if diag.substage.is_empty()
             && diag.http_code == 0
             && diag.anisette_code == 0
+            && diag.apple_ec == 0
+            && diag.apple_hsc == 0
+            && diag.reason.is_empty()
             && !diag.reprovisioned
+            && !diag.resynced
+            && !diag.client_info_upgraded
         {
             None
         } else {
@@ -656,10 +752,23 @@ pub(crate) fn auth_diag_json() -> Option<serde_json::Value> {
                 "substage": diag.substage,
                 "httpCode": diag.http_code,
                 "anisetteCode": diag.anisette_code,
+                "appleEc": diag.apple_ec,
+                "appleHsc": diag.apple_hsc,
+                "reason": diag.reason,
                 "reprovisioned": diag.reprovisioned,
+                "resynced": diag.resynced,
+                "clientInfoUpgraded": diag.client_info_upgraded,
             }))
         }
     })
+}
+
+pub(crate) fn auth_diag_json_if_active() -> Option<serde_json::Value> {
+    if DIAG_ACTIVE.get() {
+        auth_diag_json()
+    } else {
+        None
+    }
 }
 
 pub(crate) fn is_transient_provider_http() -> bool {
@@ -1008,12 +1117,16 @@ mod portal_tests {
     #[test]
     fn auth_diag_tracks_substage_http_45061_and_reprovision() {
         clear_auth_diag();
+        end_auth_run();
         assert!(auth_diag_json().is_none());
+        assert!(auth_diag_json_if_active().is_none());
         set_auth_substage("get_headers");
         record_provider_http(502);
         record_anisette_code(-45061);
         mark_reprovisioned();
         assert!(is_transient_provider_http());
+        // Inactive run keeps frozen P04 failure() contract untouched!
+        assert!(auth_diag_json_if_active().is_none());
         let j = auth_diag_json().expect("expected diag json");
         assert_eq!(j["substage"], "get_headers");
         assert_eq!(j["httpCode"], 502);
@@ -1021,6 +1134,68 @@ mod portal_tests {
         assert_eq!(j["reprovisioned"], true);
         clear_auth_diag();
         assert!(auth_diag_json().is_none());
+    }
+
+    #[test]
+    fn auth_diag_tracks_stage2_apple_ec_hsc_http_and_resync() {
+        begin_auth_run();
+        set_auth_substage("srp_init");
+        record_apple_hsc(434);
+        mark_resynced();
+        set_auth_substage("srp_complete");
+        record_apple_ec(-22406);
+        record_apple_http(403);
+        record_auth_reason("grandslam_error");
+        let j = auth_diag_json_if_active().expect("expected active diag");
+        assert_eq!(j["substage"], "srp_complete");
+        assert_eq!(j["appleEc"], -22406);
+        assert_eq!(j["appleHsc"], 434);
+        assert_eq!(j["httpCode"], 403);
+        assert_eq!(j["reason"], "grandslam_error");
+        assert_eq!(j["resynced"], true);
+        // HTTP 200 clears stale non-2xx httpCode without erasing appleEc
+        record_apple_http(200);
+        let j2 = auth_diag_json_if_active().expect("expected active diag");
+        assert_eq!(j2["httpCode"], 0);
+        assert_eq!(j2["appleEc"], -22406);
+        end_auth_run();
+        clear_auth_diag();
+    }
+
+    #[test]
+    fn normalize_client_info_upgrades_outdated_macos_10_only() {
+        clear_auth_diag();
+        let old = AnisetteClientInfo {
+            client_info: "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".into(),
+            user_agent: "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0".into(),
+        };
+        let upgraded = normalize_client_info(old);
+        assert_eq!(upgraded.client_info, MODERN_MAC_CLIENT_INFO);
+        assert_eq!(upgraded.user_agent, MODERN_MAC_USER_AGENT);
+        assert_eq!(auth_diag_json().unwrap()["clientInfoUpgraded"], true);
+
+        clear_auth_diag();
+        let modern = AnisetteClientInfo {
+            client_info: "<MacBookPro15,1> <Mac OS X;14.6;23G80> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".into(),
+            user_agent: "akd/1.0 CFNetwork/1498.700.2 Darwin/23.6.0".into(),
+        };
+        let kept = normalize_client_info(modern.clone());
+        assert_eq!(kept.client_info, modern.client_info);
+        assert_eq!(kept.user_agent, modern.user_agent);
+        assert!(auth_diag_json().is_none());
+    }
+
+    #[test]
+    fn provider_audit_allows_resync_schema_and_blocks_secrets() {
+        use crate::provider::audit;
+        let resync = r#"{"identifier":"a","adi_pb":"b","sim":"c","device_id":"d","md_lu":"e"}"#;
+        assert!(audit(resync, false));
+        assert!(!audit(resync, true));
+        for secret in ["password", "token", "email", "session", "code", "privateKey"] {
+            let mut v: serde_json::Value = serde_json::from_str(resync).unwrap();
+            v[secret] = "forbidden".into();
+            assert!(!audit(&v.to_string(), false));
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@ subprocess.run([sys.executable, auth / "prepare.py", src, out], check=True)
 
 
 def replace(file: Path, a: str, b: str) -> None:
-    s = file.read_text()
+    s = file.read_text().replace("\r\n", "\n")
     assert s.count(a) == 1, f"Expected unique match in {file.name}: {a!r}"
     file.write_text(s.replace(a, b))
 
@@ -30,8 +30,9 @@ replace(
     "crate::bridge::status(code);",
     "crate::bridge::portal::record_dev_error(code, dict); crate::bridge::status(code);",
 )
-# 1b. Enhance generated P05 Anisette recovery (-45061 safe same-origin re-provisioning) & structured
-# diagnostics without modifying frozen Research/AuthEngine source files!
+# 1b. Enhance generated P05 Anisette recovery (-45061 safe same-origin re-provisioning,
+# hsc 434 resync, modern macOS client_info per pinned isideload a0742ec2/Issue #35) & structured
+# Stage 1-6 diagnostics without modifying frozen Research/AuthEngine source files!
 replace(
     out / "src/anisette/mac.rs",
     'if force{bail!("registration expired")}',
@@ -49,8 +50,62 @@ replace(
 )
 replace(
     out / "src/anisette/mac.rs",
+    '        async fn get_anisette_data(&self)->Result<AnisetteDataResponse,Report>{',
+    '''        async fn resync(&self, sim: &str) -> Result<AnisetteDataResponse, Report> {
+            let record = self.record.lock().unwrap().clone();
+            let (Some(id), Some(ref blob)) = (record.identifier, record.adi_pb) else {
+                return Ok(AnisetteDataResponse::NeedsProvisioning);
+            };
+            let state = State { keychain_identifier: id, adi_pb: None };
+            let client_info = &self.info;
+            let body = serde_json::json!({
+                "identifier": BASE64_STANDARD.encode(id),
+                "adi_pb": BASE64_STANDARD.encode(blob),
+                "sim": sim,
+                "device_id": state.get_device_id(),
+                "md_lu": hex::encode(state.get_md_lu()),
+            });
+            crate::bridge::provider_begin();
+            crate::bridge::portal::set_auth_substage("anisette_resync");
+            crate::bridge::portal::mark_resynced();
+            let headers: AnisetteHeaders = crate::provider::fetch(&self.client, &self.url, Some(body.to_string())).await?;
+            if matches!(&headers, AnisetteHeaders::Headers { .. }) {
+                crate::bridge::provider_end();
+            }
+            match headers {
+                AnisetteHeaders::Headers {
+                    machine_id,
+                    one_time_password,
+                    routing_info,
+                } => Ok(AnisetteDataResponse::Data(AnisetteData {
+                    machine_id,
+                    one_time_password,
+                    routing_info,
+                    _device_description: client_info.client_info.clone(),
+                    device_unique_identifier: state.get_device_id(),
+                    _local_user_id: hex::encode(state.get_md_lu()),
+                    generated_at: SystemTime::now(),
+                })),
+                AnisetteHeaders::GetHeadersError { message } => {
+                    if message.contains("-45061") {
+                        crate::bridge::portal::record_anisette_code(-45061);
+                        return Ok(AnisetteDataResponse::IncorrectlyProvisioned);
+                    }
+                    Err(report!("Failed to resync anisette headers"))
+                }
+            }
+        }
+        async fn get_anisette_data(&self)->Result<AnisetteDataResponse,Report>{''',
+)
+replace(
+    out / "src/anisette/mac.rs",
     'let mut ws=crate::provider::Socket::connect(url).await?;',
     'crate::bridge::portal::set_auth_substage("ws_connect");\n        let mut ws=crate::provider::Socket::connect(url).await?;',
+)
+replace(
+    out / "src/provider.rs",
+    '        exact(&["identifier", "adi_pb"])',
+    '        exact(&["identifier", "adi_pb"]) || exact(&["identifier", "adi_pb", "sim", "device_id", "md_lu"])',
 )
 replace(
     out / "src/provider.rs",
@@ -63,9 +118,141 @@ replace(
     'pub async fn info(client: &Client, base: &str) -> Result<AnisetteClientInfo, Report> {\n    crate::bridge::portal::set_auth_substage("client_info");',
 )
 replace(
+    out / "src/policy.rs",
+    '    crate::bridge::status(response.status().as_u16() as i64);\n    match response.status().as_u16() {\n        300..=399 => Err(Failure::Redirect),',
+    '    let _st = response.status().as_u16() as i64;\n    crate::bridge::portal::record_apple_http(_st);\n    crate::bridge::status(_st);\n    match response.status().as_u16() {\n        300..=399 => { crate::bridge::portal::record_auth_reason("apple_redirect"); Err(Failure::Redirect) }',
+)
+replace(
+    out / "src/policy.rs",
+    '            .map_err(|_| Error::middleware(Failure::Transport))?;',
+    '            .map_err(|_| { crate::bridge::portal::record_auth_reason("apple_transport"); Error::middleware(Failure::Transport) })?;',
+)
+replace(
+    out / "src/policy.rs",
+    'pub(crate) fn check_token_status(status: i64) -> Result<(), crate::SideloadError> {\n    crate::bridge::status(status);',
+    'pub(crate) fn check_token_status(status: i64) -> Result<(), crate::SideloadError> {\n    if status != 200 { crate::bridge::portal::record_apple_ec(status); }\n    crate::bridge::status(status);',
+)
+replace(
+    out / "src/auth/grandslam.rs",
+    '        let client =\n            Self::build_reqwest_client(debug, proxy_url).context("Failed to build HTTP client")?;',
+    '        crate::bridge::portal::set_auth_substage("grandslam_lookup");\n        let client =\n            Self::build_reqwest_client(debug, proxy_url).context("Failed to build HTTP client")?;',
+)
+replace(
+    out / "src/auth/grandslam.rs",
+    'crate::bridge::status(result.get_signed_integer("ec").unwrap_or(-1)); bail!(SideloadError::AuthWithMessage(',
+    'let _ec = result.get_signed_integer("ec").unwrap_or(-1);\n            crate::bridge::portal::record_apple_ec(_ec);\n            if let Some(_hsc) = result.get_signed_integer("hsc") { crate::bridge::portal::record_apple_hsc(_hsc); }\n            crate::bridge::portal::record_auth_reason("grandslam_error");\n            crate::bridge::status(_ec); bail!(SideloadError::AuthWithMessage(',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '        let cpd = anisette_data.get_client_provided_data();\n\n        let srp_client = srp::Client::<G2048, Sha256>::new_with_options(false);',
+    '        let mut cpd = anisette_data.get_client_provided_data();\n        crate::bridge::portal::set_auth_substage("srp_init");\n\n        let srp_client = srp::Client::<G2048, Sha256>::new_with_options(false);',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '''        if let Some(sim) = resync_sim(&raw_response) {
+            debug!("Anisette resync required (hsc 434); syncing then retrying init");
+            let fresh_anisette = self
+                .anisette_generator
+                .resync(&sim)
+                .await
+                .context("Anisette resync failed")?;
+            let fresh_cpd = fresh_anisette.get_client_provided_data();
+            raw_response = self
+                .send_init_request(&gs_service_url, &fresh_cpd, &a_pub)
+                .await
+                .context("Failed to send resynced init request")?;
+        }''',
+    '''        if let Some(sim) = resync_sim(&raw_response) {
+            debug!("Anisette resync required (hsc 434); syncing then retrying init");
+            crate::bridge::portal::set_auth_substage("anisette_resync");
+            crate::bridge::portal::record_apple_hsc(434);
+            let fresh_anisette = self
+                .anisette_generator
+                .resync(&sim)
+                .await
+                .context("Anisette resync failed")?;
+            cpd = fresh_anisette.get_client_provided_data();
+            crate::bridge::portal::set_auth_substage("srp_init");
+            raw_response = self
+                .send_init_request(&gs_service_url, &cpd, &a_pub)
+                .await
+                .context("Failed to send resynced init request")?;
+        }''',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '        debug!("Sending proof login request");',
+    '        crate::bridge::portal::set_auth_substage("srp_complete");\n        debug!("Sending proof login request");',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '            .map_err(|e| report!("Negotiation failed, server proof mismatch: {}", e))?;',
+    '            .map_err(|e| { crate::bridge::portal::record_auth_reason("server_proof_mismatch"); report!("Negotiation failed, server proof mismatch: {}", e) })?;',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '"repair" => bail!("additional account action required"),',
+    '"repair" => { crate::bridge::portal::set_auth_substage("account_status"); crate::bridge::portal::record_auth_reason("repair_required"); bail!("additional account action required") }',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '_ => bail!("unsupported authentication state"),',
+    '_ => { crate::bridge::portal::set_auth_substage("account_status"); crate::bridge::portal::record_auth_reason("extra_step_unsupported"); bail!("unsupported authentication state") }',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    'bail!("Unexpected authentication status {}", code);',
+    '{ crate::bridge::portal::set_auth_substage("account_status"); crate::bridge::portal::record_apple_hsc(code); crate::bridge::portal::record_auth_reason("unexpected_hsc"); bail!("Unexpected authentication status {}", code); }',
+)
+replace(
+    out / "src/auth/apple_account.rs",
+    '    pub async fn get_app_token(&mut self, app: &str) -> Result<AppToken, Report> {',
+    '    pub async fn get_app_token(&mut self, app: &str) -> Result<AppToken, Report> {\n        crate::bridge::portal::set_auth_substage("app_token");',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '    pub(crate) async fn send_sms_2fa(&mut self, id: u32) -> Result<LoginState, Report> {',
+    '    pub(crate) async fn send_sms_2fa(&mut self, id: u32) -> Result<LoginState, Report> {\n        crate::bridge::portal::set_auth_substage("2fa_sms_send");',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '    pub(crate) async fn verify_sms_2fa(\n        &mut self,\n        code: String,\n        id: u32,\n    ) -> Result<LoginState, Report> {',
+    '    pub(crate) async fn verify_sms_2fa(\n        &mut self,\n        code: String,\n        id: u32,\n    ) -> Result<LoginState, Report> {\n        crate::bridge::portal::set_auth_substage("2fa_sms_verify");',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '    pub(crate) async fn send_trusted_device_2fa(&mut self) -> Result<(), Report> {',
+    '    pub(crate) async fn send_trusted_device_2fa(&mut self) -> Result<(), Report> {\n        crate::bridge::portal::set_auth_substage("2fa_device_send");',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '    pub(crate) async fn verify_trusted_device_2fa(\n        &mut self,\n        code: String,\n    ) -> Result<LoginState, Report> {',
+    '    pub(crate) async fn verify_trusted_device_2fa(\n        &mut self,\n        code: String,\n    ) -> Result<LoginState, Report> {\n        crate::bridge::portal::set_auth_substage("2fa_device_verify");',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '        let code = code.parse::<i32>().ok()?;',
+    '        let code = code.parse::<i32>().ok()?;\n        crate::bridge::portal::record_apple_ec(code as i64);',
+)
+replace(
+    out / "src/auth/two_factor.rs",
+    '        if (200..300).contains(&status) {\n            return Ok(SmsSendOutcome::Sent);\n        }',
+    '        if (200..300).contains(&status) {\n            return Ok(SmsSendOutcome::Sent);\n        }\n        crate::bridge::portal::record_apple_http(status as i64);',
+)
+replace(
     out / "src/bridge.rs",
     'fn failure() -> serde_json::Value {\n    serde_json::json!({"failed":if PROVIDER.get(){1}else{STAGE.get()},"code":CODE.get()})\n}',
-    'fn failure() -> serde_json::Value {\n    let stage = if PROVIDER.get() { 1 } else { STAGE.get() };\n    let mut obj = serde_json::json!({"failed": stage, "code": CODE.get()});\n    if stage > 0 && let Some(diag) = crate::bridge::portal::auth_diag_json() {\n        obj["diag"] = diag;\n    }\n    obj\n}',
+    'fn failure() -> serde_json::Value {\n    let stage = if PROVIDER.get() { 1 } else { STAGE.get() };\n    let mut obj = serde_json::json!({"failed": stage, "code": CODE.get()});\n    if stage > 0 && let Some(diag) = crate::bridge::portal::auth_diag_json_if_active() {\n        obj["diag"] = diag;\n    }\n    obj\n}',
+)
+replace(
+    out / "src/bridge.rs",
+    '    let p = MacProvider {\n        url: input.origin.clone(),\n        client,\n        info,\n        record: record.clone(),\n    };',
+    '    let info = crate::bridge::portal::normalize_client_info(info);\n    let p = MacProvider {\n        url: input.origin.clone(),\n        client,\n        info,\n        record: record.clone(),\n    };',
+)
+replace(
+    out / "src/bridge.rs",
+    '    stage(6, notify);\n    let teams = session.list_teams().await?;',
+    '    stage(6, notify);\n    crate::bridge::portal::set_auth_substage("list_teams");\n    let teams = session.list_teams().await?;',
 )
 replace(
     out / "src/bridge.rs",
@@ -75,12 +262,17 @@ replace(
 replace(
     out / "src/bridge.rs",
     'Ok(serde_json::json!({"saved":saved,"teams":names,"checks":checks}))',
-    'let mut ok_json = serde_json::json!({"saved":saved,"teams":names,"checks":checks});\n    if let Some(diag) = crate::bridge::portal::auth_diag_json() { ok_json["diag"] = diag; }\n    Ok(ok_json)',
+    'let mut ok_json = serde_json::json!({"saved":saved,"teams":names,"checks":checks});\n    if let Some(diag) = crate::bridge::portal::auth_diag_json_if_active() { ok_json["diag"] = diag; }\n    Ok(ok_json)',
+)
+replace(
+    out / "src/bridge.rs",
+    '    impl Drop for Reset {\n        fn drop(&mut self) {\n            *ACTIVE.lock().unwrap() = None\n        }\n    }',
+    '    impl Drop for Reset {\n        fn drop(&mut self) {\n            crate::bridge::portal::end_auth_run();\n            *ACTIVE.lock().unwrap() = None\n        }\n    }',
 )
 replace(
     out / "src/bridge.rs",
     '    stage(0, notify);',
-    '    crate::bridge::portal::clear_auth_diag();\n    stage(0, notify);',
+    '    crate::bridge::portal::begin_auth_run();\n    stage(0, notify);',
 )
 
 # 2. Bridge frozen D13 RP crate as local rlib dependency + trusted UDID query module

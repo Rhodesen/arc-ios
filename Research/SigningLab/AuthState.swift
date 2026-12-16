@@ -16,8 +16,9 @@ enum AnisetteServiceStatus: Equatable {
         case .checking(let origin):
             return "检测中（\(origin)）…"
         case .healthy(let origin, let ms, let reprov):
+            let timing = ms > 0 ? "\(ms) ms" : "本次认证已通过"
             let extra = reprov ? " · 已自动刷新注册材料" : ""
-            return "可用（\(origin) · \(ms) ms\(extra)）"
+            return "可用（\(origin) · \(timing)\(extra)）"
         case .degraded(let origin, let sub, let http, let ani, let reason):
             return "受限（\(origin) · \(Self.formatDetail(substage: sub, http: http, ani: ani, reason: reason))）"
         case .unavailable(let origin, let sub, let http, let ani, let reason):
@@ -29,8 +30,19 @@ enum AnisetteServiceStatus: Equatable {
         switch raw {
         case "client_info": return "元数据 /v3/client_info"
         case "get_headers": return "获取认证头 /v3/get_headers"
+        case "anisette_resync": return "Anisette 重同步 /v3/get_headers (434)"
         case "provisioning_ws", "ws_connect": return "注册通道 WebSocket 连接"
         case "ws_step_0", "ws_step_1", "ws_step_2", "ws_step_3": return "设备注册握手（\(raw)）"
+        case "grandslam_lookup": return "GrandSlam 节点查找"
+        case "srp_init": return "SRP 初始握手"
+        case "srp_complete": return "SRP 密码证明校验"
+        case "account_status": return "账户登录状态检查"
+        case "2fa_device_send": return "发送受信任设备验证码"
+        case "2fa_device_verify": return "校验设备验证码"
+        case "2fa_sms_send": return "发送短信验证码"
+        case "2fa_sms_verify": return "校验短信验证码"
+        case "app_token": return "获取开发者令牌"
+        case "list_teams": return "查询开发者团队"
         case "timeout": return "请求超时"
         case "origin": return "服务地址校验"
         case "": return "辅助服务阶段"
@@ -140,23 +152,121 @@ struct AuthDiagnostic: Equatable {
     let substage: String
     let httpCode: Int?
     let anisetteCode: Int?
+    let appleEc: Int?
+    let appleHsc: Int?
+    let reason: String
     let reprovisioned: Bool
+    let resynced: Bool
+    let clientInfoUpgraded: Bool
 
     static func parse(_ dict: Dict?) -> AuthDiagnostic? {
         guard let dict else { return nil }
         let sub = dict["substage"] as? String ?? ""
         let http = dict["httpCode"] as? Int
         let ani = dict["anisetteCode"] as? Int
+        let ec = dict["appleEc"] as? Int
+        let hsc = dict["appleHsc"] as? Int
+        let reason = dict["reason"] as? String ?? ""
         let reprov = (dict["reprovisioned"] as? Bool) ?? false
-        if sub.isEmpty && (http == nil || http == 0) && (ani == nil || ani == 0) && !reprov {
+        let resynced = (dict["resynced"] as? Bool) ?? false
+        let upgraded = (dict["clientInfoUpgraded"] as? Bool) ?? false
+        if sub.isEmpty
+            && (http == nil || http == 0)
+            && (ani == nil || ani == 0)
+            && (ec == nil || ec == 0)
+            && (hsc == nil || hsc == 0)
+            && reason.isEmpty
+            && !reprov
+            && !resynced
+            && !upgraded
+        {
             return nil
         }
         return AuthDiagnostic(
             substage: sub,
             httpCode: (http == 0) ? nil : http,
             anisetteCode: (ani == 0) ? nil : ani,
-            reprovisioned: reprov
+            appleEc: (ec == 0) ? nil : ec,
+            appleHsc: (hsc == 0) ? nil : hsc,
+            reason: reason,
+            reprovisioned: reprov,
+            resynced: resynced,
+            clientInfoUpgraded: upgraded
         )
+    }
+
+    static func describeAppleFailure(code: Int, diag: AuthDiagnostic?) -> String {
+        let ec = diag?.appleEc ?? (code != 0 ? code : nil)
+        let hsc = diag?.appleHsc
+        let http = diag?.httpCode
+        let reason = diag?.reason ?? ""
+
+        let primary: String
+        if let ec {
+            switch ec {
+            case -22406, -20101:
+                primary = "Apple ID 或密码错误"
+            case -22411:
+                primary = "Apple 认证频率受限，请稍后再试"
+            case -22421:
+                primary = "Apple 拒绝此次认证（可能触发风控、辅助数据不匹配或账号受限）"
+            case -20209, -29004:
+                primary = "Apple ID 已锁定或受限，请先在 appleid.apple.com 解锁"
+            case -21669:
+                primary = "双重认证验证码错误"
+            case -22979, -22981:
+                primary = "短信验证码冷却中，请使用刚收到的验证码或稍后重试"
+            case -28248:
+                primary = "当前受信任手机号不可用于短信验证"
+            case -80046:
+                primary = "Apple 认证材料被拒"
+            case 429:
+                primary = "Apple 请求频率受限"
+            case 503:
+                primary = "Apple 服务暂不可用"
+            default:
+                primary = "Apple 返回业务错误"
+            }
+        } else if reason == "repair_required" {
+            primary = "Apple 要求先在官方页面完成账户安全设置或条款确认（repair）"
+        } else if reason == "extra_step_unsupported" {
+            primary = "Apple 要求额外网页安全验证步骤（不支持自动跳过）"
+        } else if reason == "apple_transport" {
+            primary = "无法连接 Apple 认证服务器（请检查网络、代理或系统时间/TLS）"
+        } else if reason == "apple_redirect" {
+            primary = "Apple 接口返回异常跳转（已被安全策略拦截）"
+        } else if reason == "server_proof_mismatch" {
+            primary = "SRP 服务器校验失败"
+        } else if reason == "unexpected_hsc" {
+            primary = "Apple 返回非常规登录状态"
+        } else if let http {
+            switch http {
+            case 403: primary = "Apple 拒绝该认证请求（HTTP 403）"
+            case 429: primary = "Apple 请求频率受限（HTTP 429）"
+            case 503: primary = "Apple 服务暂不可用（HTTP 503）"
+            default: primary = "Apple 接口返回 HTTP \(http)"
+            }
+        } else {
+            primary = "未通过"
+        }
+
+        var tags = [String]()
+        if let sub = diag?.substage, !sub.isEmpty {
+            tags.append("环节=\(AnisetteServiceStatus.substageLabel(sub))")
+        }
+        if let ec {
+            tags.append("ec=\(ec)")
+        }
+        if let hsc {
+            tags.append("hsc=\(hsc)")
+        }
+        if let http {
+            tags.append("HTTP \(http)")
+        }
+        if diag?.resynced == true {
+            tags.append("已触发434重同步")
+        }
+        return tags.isEmpty ? primary : "\(primary) [\(tags.joined(separator: " · "))]"
     }
 }
 
@@ -304,16 +414,31 @@ struct AuthCoordinatorState: Equatable {
             return
         }
 
+        // Stage >= 2 means Stage 1 (Mac 辅助服务) already succeeded before Apple auth failed.
+        if stageIndex >= 2 {
+            switch anisette {
+            case .unchecked, .checking:
+                anisette = .healthy(origin: origin, latencyMs: 0, reprovisioned: diag?.reprovisioned ?? false)
+            default:
+                break
+            }
+        }
+
         // Apple token / session rejected (401 / -80046)
-        if code == 401 || code == -80046 {
-            appleAuth = .sessionExpired(code: code, stage: stageName)
-            developerPortal = .authRequired(code: code)
+        let effectiveCode = code != 0 ? code : (diag?.appleEc ?? diag?.httpCode ?? 0)
+        if effectiveCode == 401 || effectiveCode == -80046 {
+            appleAuth = .sessionExpired(code: effectiveCode, stage: stageName)
+            developerPortal = .authRequired(code: effectiveCode)
             return
         }
 
-        // Other Apple auth / 2FA / team query failure (preserve Keychain!)
-        let hint = code == 503 ? "Apple 服务暂不可用" : code == 429 ? "Apple 请求受限" : "未通过"
-        appleAuth = .failed(stage: stageName, code: code, detail: restored ? "\(hint)（原会话未删除）" : hint)
+        // Other Apple auth / 2FA / team query failure (preserve Keychain & surface exact sub-stage/code!)
+        let detail = AuthDiagnostic.describeAppleFailure(code: code, diag: diag)
+        appleAuth = .failed(
+            stage: stageName,
+            code: effectiveCode,
+            detail: restored ? "\(detail)（原会话未删除）" : detail
+        )
     }
 
     mutating func applyAuthTimeout(origin: String, restored: Bool) {

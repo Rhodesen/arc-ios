@@ -407,9 +407,16 @@ extension Lab {
                 origin: host,
                 diag: diag
             )
-            let extra = (n == 1)
-                ? "提示：可点击「检测 Mac 辅助服务（只读）」独立排查网络/代理/服务状态；已有钥匙串会话已保留。"
-                : (restored ? "提示：会话重验未完成，原钥匙串记录未删除。" : nil)
+            let extra: String?
+            if n == 1 {
+                extra = "提示：可点击「检测 Mac 辅助服务（只读）」独立排查网络/代理/服务状态；已有钥匙串会话已保留。"
+            } else if restored {
+                extra = "提示：会话重验未完成，原钥匙串记录未删除。"
+            } else if ExternalHandoff.authState.keychain.hasSavedSession {
+                extra = "提示：本次登录未通过，原有本机钥匙串会话未改动。"
+            } else {
+                extra = nil
+            }
             status.text = ExternalHandoff.authState.formattedSummary(extraNote: extra)
             return true
         }
