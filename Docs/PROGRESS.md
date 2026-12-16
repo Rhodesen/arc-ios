@@ -5,7 +5,7 @@
 2. **防资源浪费顺序调整**：`AppleAccountProvider.fulfill` 改为先 `enroll`、再 `issue` 证书、后 App Groups / App IDs / 描述文件，避免 `5405` 消耗免费证书槽位；`enroll` 补齐 `DTDK_Platform: "ios"`；遇到 `35`（已注册）仅执行只读 `listDevices` 复核，不盲目重试写操作。
 3. **脱敏原始错误结构与预检可见性**：`portal.rs` 保留并脱敏采集 Apple `httpCode`/`resultString`/`userString`/`validationMessages`（剔除邮箱、UDID、长十六进制/令牌）；`SigningPlan` 预检页新增团队已注册设备数量与非敏感类型汇总及 `5405` 风险提示，且 `listDevices` 匹配支持去空格/大小写/连字符归一化。
 
-当前保持 **TESTING**，待本次 CI 构建复核及用户真机只读预检确认，不进入 P06。
+当前保持 **TESTING**，已完成本次 CI 全绿构建与产物复核，等待用户真机先做只读预检核实账户设备与证书状态：[ff30258 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49701347889)（Xcode 16.4 / iOS SDK 18.5，P04+P05 Rust 22/22、D13 RP+UDID Rust 7/7、D13 TransportKit XCTest 18/18、P05 主机 Swift/zsign/OpenSSL 7/7 测试组全通），[未签名 IPA（产物 16954814480，构建号 5）](https://github.com/Rhodesen/arc-ios/actions/runs/49701347889/artifacts/16954814480)（4,527,347 字节，SHA-256 `ef1a3ef016b267078d11719cf96b2e02984990aac31ad6541c5f20a75d196ae3`）已下载独立核验。不进入 P06。
 
 ## 前一里程碑：P05 · 深度优化、兼容性重构与长期工程规范（d136f05 / 8389a61）
 

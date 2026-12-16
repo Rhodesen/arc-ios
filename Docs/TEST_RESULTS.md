@@ -242,4 +242,9 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
 
 - 真机前轮失败记录：签名 Arca 自身 IPA 预检确认后，在 `enroll`（`QH65B2/ios/addDevice.action`）阶段收到 Apple `resultCode = 5405`，程序停止后续写入。
 - 源码与上游对照验证（`SOURCE_VERIFIED`）：核对 `isideload aa13fece`、`SideSign 752d1ef6`、`nab138/iloader#715` 与 `altstoreio/AltStore#160`，确认 `5405` 为 Apple 开发团队已达最大可注册 iPhone/iPad 设备数量上限。
-- 本轮 CI 构建、新增 `5405`/`35`/脱敏错误结构单测及 `Arca-P05.ipa`（构建号 5）复核：待推送并运行 `.github/workflows/signing-lab.yml` 后补录。
+- GitHub Actions `macos-15-intel` 实测（提交 `ff30258`，[Actions 49701347889](https://github.com/Rhodesen/arc-ios/actions/runs/49701347889)，Xcode 16.4 / Build 16F6 / iOS SDK 18.5，日志凭据扫描 0 泄露）：
+  - **P05 主机 Swift + zsign + OpenSSL（`OfflineTests.swift`）**：7/7 测试组全通（`UNIT_TEST_PASSED`），新增验证 `PortalError` 5405/35 结构化诊断、`enroll` 5405 先于证书申请拦截（确认 `issue`/`register`/`addGroup`/`profile` 零调用）、`enroll` 35 只读 `listDevices` 复核（零写重试）、`listDevices` 去空格/大小写/连字符归一化匹配及预检页团队设备数量汇总。离线微基准 5 轮中位数：8 MiB 代码页零拷贝 C++ `21.17 ms` vs 旧 Swift 循环 `32.81 ms`（-35.5%），校验 `1.94 ms`，流式封包 L1 `5.26 ms`。
+  - **P04 认证 + P05 `PortalRuntime` Rust**：22/22 通过（含新增 `record_dev_error_captures_sanitized_5405_structure` 校验 `5405`/`httpCode`/`resultString`/`validationMessages` 采集及邮箱/UDID 脱敏，`UNIT_TEST_PASSED`）。
+  - **D13 RP + P05 UDID Rust**：7/7 通过（`UNIT_TEST_PASSED`）；**D13 TransportKit XCTest**：18/18 通过（`UNIT_TEST_PASSED`）。
+  - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：下载 [未签名 IPA 产物 16954814480](https://github.com/Rhodesen/arc-ios/actions/runs/49701347889/artifacts/16954814480)（ZIP 4,510,136 字节，解压 `Arca-P05.ipa` 4,527,347 字节），本地 SHA-256 `ef1a3ef016b267078d11719cf96b2e02984990aac31ad6541c5f20a75d196ae3` 与 CI 完全一致，`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=5`，条目白名单与二进制 0 隐私/凭据标记校验通过。
+- 仍未验证项（`UNVERIFIED`）：真机覆盖安装构建号 5 后的只读预检（核实当前 Apple 账户实际已注册设备数、证书状态及脱敏后 Apple 原始返回文本）与真实 Apple 签名。
