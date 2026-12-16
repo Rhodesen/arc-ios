@@ -1,4 +1,4 @@
-# P05 · Apple ID 登录 Stage 2「Apple 账户 · 未通过」专项修复与全链路诊断（TESTING，待推送/CI 与真机验收）
+# P05 · Apple ID 登录 Stage 2「Apple 账户 · 未通过」专项修复与全链路诊断（TESTING，待真机验收）
 
 已完成 P05 构建号 6 多个 Apple ID 在 Stage 2 均报 `"Apple 账户 · 未通过"`（无错误码）的源码级根因定位与修复（构建号升至 7，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `Research/AuthEngine` 与 `Research/TransportPrototype` 保持 0 diff）：
 1. **4 处耦合根因**：
@@ -8,7 +8,7 @@
    - **UI 轴状态不同步**：Stage ≥ 2 失败时 `AuthCoordinatorState` 未将已通过的 Stage 1 `anisette` 轴同步为 `.healthy`，导致页面仍显示 `Mac 辅助服务：未检测`。
 2. **构建期最小安全修复（冻结核心 0 diff）**：在 `generate.py`、`portal.rs` 与 `AuthState.swift` 中完成 `normalize_client_info`（严格先校验获准源 `/v3/client_info`，仅对 `Mac OS X;10.` 升级为固定 `isideload aa13fece` 现代 macOS 身份）、实现 `MacProvider::resync` 及 5 键白名单审计、全链路 Stage 1–6 脱敏诊断（按 `DIAG_ACTIVE` 门控保证 P04 18/18 单测零干扰）与精准中文错误映射，并补齐 Rust + Swift 离线回归单测。
 
-当前保持 **TESTING**，待推送并经 GitHub Actions 完成 Build 7 `Arca-P05.ipa` 构建与自动化回归后交由真机验收。不进入 P06。
+当前保持 **TESTING**，已完成本次 CI 全绿构建与产物复核，等待用户真机验收：[f753594 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49787042777)（Xcode 16.4 / iOS SDK 18.5，P04+P05 Rust 27/27、D13 RP+UDID Rust 7/7、D13 TransportKit XCTest 18/18、P05 主机 Swift/zsign/OpenSSL 8/8 测试组全通），[未签名 IPA（产物 16994337692，构建号 7）](https://github.com/Rhodesen/arc-ios/actions/runs/49787042777/artifacts/16994337692)（4,573,175 字节，SHA-256 `697fc77a0cb4b72bf976d6a1e99f42b9fcee722c9f0109a18c0b10ca0f31e827`）已下载独立核验。不进入 P06。
 
 ## 前一里程碑：P05 · Apple ID 登录「Mac 辅助服务 · 未通过」根因修复与认证解耦（33ef051 / 3d2c1ae）
 
