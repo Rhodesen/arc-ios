@@ -232,9 +232,22 @@ func testQuotaAndPortalErrors() throws {
     precondition(errTimeoutW.isUnknownWriteOutcome && errTimeoutW.userMessage.contains("服务端状态未知"))
     let errTimeoutR = PortalError(op: "ids", stage: .timeout, code: 0, readonly: true)
     precondition(!errTimeoutR.isUnknownWriteOutcome && errTimeoutR.userMessage.contains("未修改账户"))
+    let err5405 = PortalError(
+        op: "enroll",
+        stage: .apple,
+        code: 5405,
+        readonly: false,
+        httpCode: 200,
+        resultString: "Your development team has reached the maximum number of registered iPhone devices.",
+        userString: "Your development team has reached the maximum number of registered iPhone devices."
+    )
+    precondition(err5405.isDeviceLimitReached)
+    precondition(err5405.userMessage.contains("5405") && err5405.userMessage.contains("设备数量上限") && err5405.userMessage.contains("HTTP 200"))
+    let err35 = PortalError(op: "enroll", stage: .apple, code: 35, readonly: false)
+    precondition(err35.isDeviceAlreadyRegistered)
     let errCancel = PortalError(op: "ids", stage: .cancelled, code: 0, readonly: true)
     precondition(errCancel.userMessage.contains("已取消"))
-    print("[PASS] 4-state App ID quota model, TeamTier & structured PortalError diagnostics")
+    print("[PASS] 4-state App ID quota model, TeamTier & structured PortalError diagnostics (incl. 5405/35)")
 }
 
 // MARK: - C. Semantic Entitlements, App Groups & SideStore #1616 5-Stage Tracking
@@ -416,6 +429,8 @@ final class MockApplePortal: DeveloperAPI {
     var certs = [Dict]()
     var callLog = [(op: String, consent: Bool)]()
     var failOnRegisterNumber: Int?
+    var enrollError: PortalError?
+    var deviceRowsOverride: [Dict]?
     private var registerAttempts = 0
     var profilesByAppID = [String: Data]()
     var groupCounter = 0
@@ -439,8 +454,14 @@ final class MockApplePortal: DeveloperAPI {
             if let q = availableQuantity { resp["availableQuantity"] = q }
             return resp
         case "devices":
-            return ["devices": enrolledDevices.map { ["deviceNumber": $0] }]
+            if let rows = deviceRowsOverride {
+                return ["devices": rows]
+            }
+            return ["devices": enrolledDevices.map { ["deviceNumber": $0, "deviceClass": "iphone", "status": "c"] }]
         case "enroll":
+            if let err = enrollError {
+                throw err
+            }
             let num = args["deviceNumber"] as? String ?? ""
             enrolledDevices.append(num)
             return ["device": ["deviceNumber": num]]
@@ -641,7 +662,88 @@ func testProvidersCachingAndRecovery(_ root: URL, _ input: URL, _ cert: Data, _ 
     try applePkg2.applyExcludedExtensionsInPlace()
     precondition(applePkg2.parts.count == 1 && applePkg2.images.count == 3)
     precondition(!fm.fileExists(atPath: applePkg2.app.appendingPathComponent("PlugIns/Share.appex").path))
-    print("[PASS] LocalCertificateProvider (offline), AppleAccountProvider recovery, 0-network cache & single-unpack in-place removal")
+    // 5. Error 5405 on enroll MUST stop BEFORE certificate issuance, App ID registration, or profile creation!
+    let mock5405 = MockApplePortal(team: team, tierName: "Free Provisioning", cert: cert, udid: udid)
+    mock5405.certs = [] // No existing cert on team -> ensures enroll runs BEFORE issue!
+    mock5405.deviceRowsOverride = [
+        ["deviceNumber": "00008110-1111111111111111", "deviceClass": "iphone", "status": "c"],
+        ["deviceNumber": "00008110-2222222222222222", "deviceClass": "iphone", "status": "c"]
+    ]
+    mock5405.enrollError = PortalError(
+        op: "enroll",
+        stage: .apple,
+        code: 5405,
+        readonly: false,
+        httpCode: 200,
+        resultString: "Your development team has reached the maximum number of registered iPhone devices."
+    )
+    let vault5405 = MemoryVault()
+    let prov5405 = AppleAccountProvider(
+        api: mock5405,
+        vault: vault5405,
+        accountFingerprint: "acct-5405",
+        cache: ResourceCache(),
+        guardLock: SubmissionGuard(),
+        forceOnlineRefresh: true,
+        profileParser: appleParser
+    )
+    let plan5405 = try prov5405.preparePlan(package: applePkg1, device: device, allowDegradations: false)
+    precondition(plan5405.needsDevice && plan5405.registeredDeviceCount == 2)
+    precondition(plan5405.summary.contains("团队已注册 2 台") && plan5405.summary.contains("5405"))
+    let writesBefore5405 = mock5405.callLog.filter { $0.consent }.count
+    precondition(writesBefore5405 == 0)
+    try rejects { _ = try prov5405.fulfill(plan: plan5405) }
+    let writeOps5405 = mock5405.callLog.filter { $0.consent }.map { $0.op }
+    // ONLY enroll was attempted; issue (CSR), register (App ID), addGroup, and profile were NEVER called!
+    precondition(writeOps5405 == ["enroll"], "5405 enroll failure must NOT consume cert/AppID/profile: \(writeOps5405)")
+
+    // 6. Device matching tolerates hyphen/case/whitespace differences & enroll error 35 triggers read-only re-check (no write retry)
+    let mock35 = MockApplePortal(team: team, tierName: "Free Provisioning", cert: cert, udid: udid)
+    mock35.certs = [["certContent": cert]]
+    mock35.deviceRowsOverride = [
+        ["deviceNumber": "  00008110001a2b3c4d5e6f78 ", "deviceClass": "iphone", "status": "c"]
+    ]
+    let vault35 = MemoryVault()
+    vault35.values["\(team).key"] = privKey
+    vault35.values["\(team).leaf"] = cert
+    let prov35 = AppleAccountProvider(
+        api: mock35,
+        vault: vault35,
+        accountFingerprint: "acct-35",
+        cache: ResourceCache(),
+        guardLock: SubmissionGuard(),
+        forceOnlineRefresh: true,
+        profileParser: appleParser
+    )
+    let planNormalized = try prov35.preparePlan(package: applePkg1, device: device, allowDegradations: false)
+    precondition(!planNormalized.needsDevice, "Normalized UDID comparison should recognize already-enrolled device")
+
+    // Also test enroll returning code 35 when listDevices later confirms the device is present
+    let mock35Race = MockApplePortal(team: team, tierName: "Free Provisioning", cert: cert, udid: udid)
+    mock35Race.certs = [["certContent": cert]]
+    mock35Race.profilesByAppID = profMap
+    let vault35Race = MemoryVault()
+    vault35Race.values["\(team).key"] = privKey
+    vault35Race.values["\(team).leaf"] = cert
+    let prov35Race = AppleAccountProvider(
+        api: mock35Race,
+        vault: vault35Race,
+        accountFingerprint: "acct-35-race",
+        cache: ResourceCache(),
+        guardLock: SubmissionGuard(),
+        forceOnlineRefresh: true,
+        profileParser: appleParser
+    )
+    let planRace = try prov35Race.preparePlan(package: applePkg1, device: device, allowDegradations: false)
+    precondition(planRace.needsDevice)
+    mock35Race.enrolledDevices = [udid]
+    mock35Race.enrollError = PortalError(op: "enroll", stage: .apple, code: 35, readonly: false)
+    let matsRace = try prov35Race.fulfill(plan: planRace)
+    precondition(matsRace.profiles.count == 2)
+    let enrollCalls = mock35Race.callLog.filter { $0.op == "enroll" }.count
+    precondition(enrollCalls == 1, "Must NEVER auto-retry enroll on code 35; read-only listDevices re-check only")
+
+    print("[PASS] LocalCertificateProvider (offline), AppleAccountProvider recovery, 5405/35 enroll safety, 0-network cache & single-unpack in-place removal")
 }
 
 // MARK: - E. Multi-Run Reproducible Offline Micro-Benchmarks

@@ -12,7 +12,7 @@ assert info["CFBundleIdentifier"] == "org.example.arca.authlab", "Unexpected bun
 
 info.update(
     CFBundleDisplayName="Arca P05",
-    CFBundleVersion="4",
+    CFBundleVersion="5",
     CFBundleShortVersionString="0.5.0",
     NSLocalNetworkUsageDescription="仅连接你明确确认的本机回环端点以通过可信设备服务识别本机 UDID。",
     NSBonjourServices=["_remotepairing._tcp"],
@@ -86,7 +86,7 @@ probe_info = dict(
     CFBundleDisplayName="Arca Probe",
     CFBundleExecutable="Probe",
     CFBundleIdentifier="org.example.arca.probe",
-    CFBundleVersion="4",
+    CFBundleVersion="5",
     CFBundleShortVersionString="0.5.0",
     CFBundlePackageType="APPL",
     CFBundleSupportedPlatforms=["iPhoneOS"],

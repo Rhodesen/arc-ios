@@ -96,6 +96,30 @@ struct PortalError: Error, Equatable {
     let stage: PortalStage
     let code: Int
     let readonly: Bool
+    let httpCode: Int?
+    let resultString: String?
+    let userString: String?
+    let validationMessages: [String]
+
+    init(
+        op: String,
+        stage: PortalStage,
+        code: Int,
+        readonly: Bool,
+        httpCode: Int? = nil,
+        resultString: String? = nil,
+        userString: String? = nil,
+        validationMessages: [String] = []
+    ) {
+        self.op = op
+        self.stage = stage
+        self.code = code
+        self.readonly = readonly
+        self.httpCode = httpCode
+        self.resultString = resultString
+        self.userString = userString
+        self.validationMessages = validationMessages
+    }
 
     var isAuthExpired: Bool {
         code == 401 || code == -80046
@@ -109,22 +133,49 @@ struct PortalError: Error, Equatable {
         op == "register" && code == 37
     }
 
+    var isDeviceLimitReached: Bool {
+        op == "enroll" && code == 5405
+    }
+
+    var isDeviceAlreadyRegistered: Bool {
+        op == "enroll" && code == 35
+    }
+
     var isUnknownWriteOutcome: Bool {
         !readonly && (stage == .timeout || (stage == .apple && code == 0))
+    }
+
+    var appleDetailSuffix: String {
+        var parts = [String]()
+        if let httpCode, httpCode != 0 {
+            parts.append("HTTP \(httpCode)")
+        }
+        if let u = userString, !u.isEmpty {
+            parts.append(u)
+        } else if let r = resultString, !r.isEmpty {
+            parts.append(r)
+        }
+        if !validationMessages.isEmpty {
+            parts.append(validationMessages.joined(separator: "; "))
+        }
+        return parts.isEmpty ? "" : "\nApple 返回（已脱敏）：" + parts.joined(separator: " · ")
     }
 
     var userMessage: String {
         if stage == .cancelled {
             return "操作已取消。"
         }
+        if isDeviceLimitReached {
+            return "Apple 拒绝注册本机（错误码 5405：当前开发团队已达到可注册 iPhone/iPad 设备数量上限）。已停止后续写入，未注册 App ID，未撤销任何证书。请核对预检显示的团队设备数量，或更换未达设备上限的 Apple ID / 付费开发者团队。" + appleDetailSuffix
+        }
         if isCertificateQuota {
-            return "Apple 拒绝签发证书（证书额度已满，错误码 \(code)）。未撤销任何已有证书，请检查其他工具占用情况。"
+            return "Apple 拒绝签发证书（证书额度已满，错误码 \(code)）。未撤销任何已有证书，请检查其他工具占用情况。" + appleDetailSuffix
         }
         if isAppIDQuotaExhausted {
-            return "Apple 拒绝注册 App ID（7 天 10 个免费额度已用尽，错误码 37）。已停止写入，请移除部分扩展或等待旧 App ID 到期后重试。"
+            return "Apple 拒绝注册 App ID（7 天 10 个免费额度已用尽，错误码 37）。已停止写入，请移除部分扩展或等待旧 App ID 到期后重试。" + appleDetailSuffix
         }
         if isAuthExpired {
-            return "\(stage.label)授权失效（\(code)），请返回首页重新验证 Apple 会话。"
+            return "\(stage.label)授权失效（\(code)），请返回首页重新验证 Apple 会话。" + appleDetailSuffix
         }
         if stage == .timeout {
             if readonly {
@@ -138,9 +189,9 @@ struct PortalError: Error, Equatable {
         }
         let codeText = code == 0 ? "" : "（\(code)）"
         if readonly {
-            return "只读查询 \(op) 在「\(stage.label)」阶段未完成\(codeText)，未修改账户。请检查网络或重新验证会话后重试。"
+            return "只读查询 \(op) 在「\(stage.label)」阶段未完成\(codeText)，未修改账户。请检查网络或重新验证会话后重试。" + appleDetailSuffix
         }
-        return "写入操作 \(op) 在「\(stage.label)」阶段未确认\(codeText)。已停止后续写入，请重新预检核对服务端状态，不会自动重试。"
+        return "写入操作 \(op) 在「\(stage.label)」阶段未确认\(codeText)。已停止后续写入，请重新预检核对服务端状态，不会自动重试。" + appleDetailSuffix
     }
 }
 
@@ -827,6 +878,8 @@ struct SigningPlan {
     let allowDegradations: Bool
     let identity: Identity?
     let needsDevice: Bool
+    let registeredDeviceCount: Int
+    let registeredDeviceSummary: String
     let quotaState: AppIDQuotaState
     let cachedProfiles: [String: Data]
     let existingGroupsByIdentifier: [String: String] // mappedGroupID -> Apple applicationGroupId
@@ -881,7 +934,14 @@ struct SigningPlan {
             let newG = missingGroupCount
             lines.append("App Groups：共 \(entitlementReport.appGroupMappings.count) 组（新建 \(newG)，复用 \(entitlementReport.appGroupMappings.count - newG)）")
         }
-        lines.append("设备：\(needsDevice ? "需注册本机 UDID" : "已确认注册（复用）")")
+        if needsDevice {
+            let warn = (teamTier == .free && registeredDeviceCount > 0)
+                ? "（若已达免费设备上限 Apple 将返回 5405 拒绝，且会先于申请证书拦截以防浪费额度）"
+                : ""
+            lines.append("设备：本机未在团队列表（\(registeredDeviceSummary)），本次需注册本机\(warn)")
+        } else {
+            lines.append("设备：本机已注册（\(registeredDeviceSummary)），直接复用")
+        }
         let profileFetchCount = plans.count - cachedProfiles.count
         lines.append("描述文件：复用 \(cachedProfiles.count) 份，需获取 \(profileFetchCount) 份")
         if !removedExtensions.isEmpty {
@@ -1087,6 +1147,8 @@ struct LocalCertificateProvider: SigningMaterialProvider {
             allowDegradations: allowDegradations,
             identity: identity,
             needsDevice: false,
+            registeredDeviceCount: 0,
+            registeredDeviceSummary: "本地离线描述文件授权",
             quotaState: .noNewRegistrationNeeded(reused: targets.count),
             cachedProfiles: cachedProfiles,
             existingGroupsByIdentifier: [:],

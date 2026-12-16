@@ -223,6 +223,113 @@ impl Stage {
 struct PortalFailure {
     stage: Stage,
     code: i64,
+    meta: Option<DevErrorMeta>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct DevErrorMeta {
+    pub(crate) code: i64,
+    pub(crate) http_code: Option<i64>,
+    pub(crate) result_string: Option<String>,
+    pub(crate) user_string: Option<String>,
+    pub(crate) validation: Vec<String>,
+}
+
+fn looks_like_hex_token(s: &str) -> bool {
+    let trimmed = s.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+    let bytes = trimmed.as_bytes();
+    let is_hex = |b: &u8| b.is_ascii_hexdigit();
+    // Modern UDID (8-16 hex), Legacy UDID (40 hex), UUID (8-4-4-4-12), or long hex >= 20 chars
+    if bytes.len() == 25 && bytes[8] == b'-' && bytes[..8].iter().all(is_hex) && bytes[9..].iter().all(is_hex) {
+        return true;
+    }
+    if bytes.len() == 36
+        && bytes[8] == b'-'
+        && bytes[13] == b'-'
+        && bytes[18] == b'-'
+        && bytes[23] == b'-'
+        && bytes.iter().enumerate().all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || is_hex(b))
+    {
+        return true;
+    }
+    bytes.len() >= 20 && bytes.iter().all(is_hex)
+}
+
+pub(crate) fn sanitize_apple_text(raw: &str) -> Option<String> {
+    let mut tokens = Vec::new();
+    for word in raw.split_whitespace() {
+        if word.contains('@')
+            || word.contains("://")
+            || word.starts_with('/')
+            || looks_like_hex_token(word)
+            || word.len() >= 48
+        {
+            tokens.push("[redacted]");
+        } else {
+            tokens.push(word);
+        }
+    }
+    let joined = tokens.join(" ");
+    let cleaned: String = joined
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    let final_s = cleaned.trim();
+    if final_s.is_empty() {
+        None
+    } else {
+        Some(final_s.to_string())
+    }
+}
+
+pub(crate) fn record_dev_error(code: i64, dict: &Dictionary) {
+    RESULT.set(code);
+    let http_code = dict
+        .get("httpCode")
+        .and_then(|v| v.as_signed_integer().or_else(|| v.as_string().and_then(|s| s.parse().ok())));
+    let result_string = dict
+        .get("resultString")
+        .and_then(Value::as_string)
+        .and_then(sanitize_apple_text);
+    let user_string = dict
+        .get("userString")
+        .and_then(Value::as_string)
+        .and_then(sanitize_apple_text);
+    let mut validation = Vec::new();
+    if let Some(Value::Array(items)) = dict.get("validationMessages") {
+        for item in items.iter().take(3) {
+            if let Some(d) = item.as_dictionary()
+                && let Some(msg) = d
+                    .get("validationUserMessage")
+                    .or_else(|| d.get("validationMessage"))
+                    .and_then(Value::as_string)
+                    .and_then(sanitize_apple_text)
+            {
+                validation.push(msg);
+            }
+        }
+    }
+    DEV_ERROR.with(|slot| {
+        *slot.borrow_mut() = Some(DevErrorMeta {
+            code,
+            http_code,
+            result_string,
+            user_string,
+            validation,
+        });
+    });
+}
+
+fn clear_dev_error() {
+    RESULT.set(0);
+    DEV_ERROR.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+}
+
+fn take_dev_error() -> Option<DevErrorMeta> {
+    DEV_ERROR.with(|slot| slot.borrow_mut().take())
 }
 
 fn valid_string(v: Option<&Value>, max_len: usize) -> bool {
@@ -264,7 +371,9 @@ fn route(op: &str, confirmed: bool, args: &Dictionary) -> Result<(String, bool),
                 && valid_string(args.get("name"), 255)
         }
         "enroll" => {
-            args.len() == 2
+            (args.len() == 2
+                || (args.len() == 3
+                    && matches!(args.get("DTDK_Platform"), Some(Value::String(p)) if p == "ios")))
                 && valid_string(args.get("deviceNumber"), 64)
                 && valid_string(args.get("name"), 128)
         }
@@ -336,6 +445,7 @@ async fn get_or_build_session(
     let client = crate::policy::client().map_err(|_| PortalFailure {
         stage: Stage::Policy,
         code: 0,
+        meta: None,
     })?;
     let info = match crate::provider::info(&client, &saved.origin).await {
         Ok(v) => v,
@@ -347,12 +457,14 @@ async fn get_or_build_session(
                 .map_err(|_| PortalFailure {
                     stage: Stage::ProviderInfo,
                     code: current_error_code(),
+                    meta: None,
                 })?
         }
         Err(_) => {
             return Err(PortalFailure {
                 stage: Stage::ProviderInfo,
                 code: current_error_code(),
+                meta: None,
             });
         }
     };
@@ -362,6 +474,7 @@ async fn get_or_build_session(
             .map_err(|_| PortalFailure {
                 stage: Stage::GrandSlam,
                 code: current_error_code(),
+                meta: None,
             })?,
     );
     let record = Arc::new(Mutex::new(saved.record.clone()));
@@ -397,20 +510,24 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
         .map_err(|_| PortalFailure {
             stage: Stage::Parse,
             code: 0,
+            meta: None,
         })?;
     let mut params: Dictionary = plist::from_bytes(&raw_params).map_err(|_| PortalFailure {
         stage: Stage::Parse,
         code: 0,
+        meta: None,
     })?;
     let (url, write) = route(&req.op, req.confirmed, &params).map_err(|_| PortalFailure {
         stage: Stage::Policy,
         code: 0,
+        meta: None,
     })?;
     if req.op != "teams" {
         if req.team.is_empty() {
             return Err(PortalFailure {
                 stage: Stage::Policy,
                 code: 0,
+                meta: None,
             });
         }
         params.insert("teamId".into(), req.team.into());
@@ -424,6 +541,7 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
         return Err(PortalFailure {
             stage: Stage::Policy,
             code: 0,
+            meta: None,
         });
     }
 
@@ -440,12 +558,13 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
         AnisetteDataGenerator::new(provider.clone()),
     );
     rt.apple_calls.fetch_add(1, Ordering::Relaxed);
-    RESULT.set(0);
+    clear_dev_error();
     provider_end();
     let dict = match session.send_dev_request_internal(&url, params).await {
         Ok(d) => d,
         Err(_) => {
             let code = current_error_code();
+            let meta = take_dev_error();
             let stage = if PROVIDER.get() {
                 Stage::Anisette
             } else {
@@ -457,13 +576,14 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
             if matches!(code, 401 | -80046) {
                 rt.invalidate();
             }
-            return Err(PortalFailure { stage, code });
+            return Err(PortalFailure { stage, code, meta });
         }
     };
     let mut buf = Vec::new();
     plist::to_writer_binary(&mut buf, &dict).map_err(|_| PortalFailure {
         stage: Stage::Parse,
         code: 0,
+        meta: None,
     })?;
     let updated_record = record.lock().unwrap().clone();
     Ok(serde_json::json!({
@@ -477,7 +597,10 @@ async fn execute(rt: &PortalRuntime, req: Request) -> Result<serde_json::Value, 
     }))
 }
 
-thread_local! {pub static RESULT:Cell<i64>=const{Cell::new(0)};}
+thread_local! {
+    pub static RESULT: Cell<i64> = const { Cell::new(0) };
+    static DEV_ERROR: std::cell::RefCell<Option<DevErrorMeta>> = const { std::cell::RefCell::new(None) };
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn arca_portal_cancel() {
@@ -499,7 +622,7 @@ pub unsafe extern "C" fn arca_portal(ptr: *const c_char) -> *mut c_char {
         return std::ptr::null_mut();
     }
     std::panic::catch_unwind(|| {
-        RESULT.set(0);
+        clear_dev_error();
         provider_end();
         let input = unsafe { CStr::from_ptr(ptr) }.to_bytes();
         let req: Request = serde_json::from_slice(input).ok()?;
@@ -523,20 +646,36 @@ pub unsafe extern "C" fn arca_portal(ptr: *const c_char) -> *mut c_char {
         let result = rt.rt.block_on(async {
             tokio::select! {
                 biased;
-                _ = token.cancelled() => Err(PortalFailure { stage: Stage::Cancelled, code: 0 }),
+                _ = token.cancelled() => Err(PortalFailure { stage: Stage::Cancelled, code: 0, meta: None }),
                 out = tokio::time::timeout(Duration::from_secs(60), execute(rt, req)) => match out {
                     Ok(res) => res,
-                    Err(_) => Err(PortalFailure { stage: Stage::Timeout, code: 0 }),
+                    Err(_) => Err(PortalFailure { stage: Stage::Timeout, code: 0, meta: None }),
                 }
             }
         });
         let json = match result {
             Ok(v) => v,
-            Err(f) => serde_json::json!({
-                "error": f.code,
-                "stage": f.stage.as_str(),
-                "readonly": readonly,
-            }),
+            Err(f) => {
+                let mut obj = serde_json::Map::new();
+                obj.insert("error".into(), serde_json::json!(f.code));
+                obj.insert("stage".into(), serde_json::json!(f.stage.as_str()));
+                obj.insert("readonly".into(), serde_json::json!(readonly));
+                if let Some(m) = f.meta {
+                    if let Some(hc) = m.http_code {
+                        obj.insert("httpCode".into(), serde_json::json!(hc));
+                    }
+                    if let Some(rs) = m.result_string {
+                        obj.insert("resultString".into(), serde_json::json!(rs));
+                    }
+                    if let Some(us) = m.user_string {
+                        obj.insert("userString".into(), serde_json::json!(us));
+                    }
+                    if !m.validation.is_empty() {
+                        obj.insert("validation".into(), serde_json::json!(m.validation));
+                    }
+                }
+                serde_json::Value::Object(obj)
+            }
         };
         Some(CString::new(json.to_string()).ok()?.into_raw())
     })
@@ -604,10 +743,54 @@ mod portal_tests {
         d.insert("com.apple.private.forbidden".into(), true.into());
         assert!(route("updateId", true, &d).is_err());
 
+        // enroll accepts optional DTDK_Platform="ios" and rejects arbitrary platform values
+        d.clear();
+        d.insert("deviceNumber".into(), "00008110-001A2B3C4D5E6F78".into());
+        d.insert("name".into(), "Arca iPhone".into());
+        d.insert("DTDK_Platform".into(), "ios".into());
+        assert!(route("enroll", true, &d).is_ok());
+        d.insert("DTDK_Platform".into(), "unknown".into());
+        assert!(route("enroll", true, &d).is_err());
+
         // groups read-only route rejects confirmed=true
         d.clear();
         assert!(route("groups", false, &d).is_ok());
         assert!(route("groups", true, &d).is_err());
+    }
+
+    #[test]
+    fn record_dev_error_captures_sanitized_5405_structure() {
+        clear_dev_error();
+        let mut dict = Dictionary::new();
+        dict.insert("resultCode".into(), 5405_i64.into());
+        dict.insert("httpCode".into(), 200_i64.into());
+        dict.insert(
+            "resultString".into(),
+            "Your development team has reached the maximum number of registered iPhone devices.".into(),
+        );
+        dict.insert(
+            "userString".into(),
+            "Device 00008110-001A2B3C4D5E6F78 for user@example.com cannot be added.".into(),
+        );
+        let mut vm = Dictionary::new();
+        vm.insert("validationUserMessage".into(), "Max iPhone devices reached".into());
+        dict.insert("validationMessages".into(), Value::Array(vec![Value::Dictionary(vm)]));
+
+        record_dev_error(5405, &dict);
+        assert_eq!(RESULT.get(), 5405);
+        let meta = take_dev_error().expect("expected DevErrorMeta");
+        assert_eq!(meta.code, 5405);
+        assert_eq!(meta.http_code, Some(200));
+        assert_eq!(
+            meta.result_string.as_deref(),
+            Some("Your development team has reached the maximum number of registered iPhone devices.")
+        );
+        let us = meta.user_string.as_deref().unwrap();
+        assert!(!us.contains("00008110-001A2B3C4D5E6F78"));
+        assert!(!us.contains("user@example.com"));
+        assert!(us.contains("[redacted]"));
+        assert_eq!(meta.validation, vec!["Max iPhone devices reached".to_string()]);
+        clear_dev_error();
     }
 
     #[test]

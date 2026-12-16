@@ -1,4 +1,13 @@
-# P05 · 深度优化、兼容性重构与长期工程规范（TESTING，待 CI 与真机验收）
+# P05 · `enroll` 错误码 5405 专项修复与结构化错误诊断（TESTING，待真机复测）
+
+针对真机签名 Arca IPA 在 Apple Developer Services `enroll`（`QH65B2/ios/addDevice.action`）返回错误码 `5405` 完成专项定位与修复（构建号升至 5，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `d13-device-verified` / `p04-device-verified` 零修改）：
+1. **根因确认**：对照 `isideload aa13fece`、`SideSign 752d1ef6` 及 `iloader#715` / `AltStore#160` 原始响应，确认 `5405` 为 Apple 服务端拒绝：`Your development team has reached the maximum number of registered iPhone/iPad devices`（该开发团队设备注册数达上限）。
+2. **防资源浪费顺序调整**：`AppleAccountProvider.fulfill` 改为先 `enroll`、再 `issue` 证书、后 App Groups / App IDs / 描述文件，避免 `5405` 消耗免费证书槽位；`enroll` 补齐 `DTDK_Platform: "ios"`；遇到 `35`（已注册）仅执行只读 `listDevices` 复核，不盲目重试写操作。
+3. **脱敏原始错误结构与预检可见性**：`portal.rs` 保留并脱敏采集 Apple `httpCode`/`resultString`/`userString`/`validationMessages`（剔除邮箱、UDID、长十六进制/令牌）；`SigningPlan` 预检页新增团队已注册设备数量与非敏感类型汇总及 `5405` 风险提示，且 `listDevices` 匹配支持去空格/大小写/连字符归一化。
+
+当前保持 **TESTING**，待本次 CI 构建复核及用户真机只读预检确认，不进入 P06。
+
+## 前一里程碑：P05 · 深度优化、兼容性重构与长期工程规范（d136f05 / 8389a61）
 
 在保留此前 UDID 识别与 IPA 导入修复及冻结核心（`d13-device-verified`、`p04-device-verified` 零改动）的前提下，完成了 P05 深度优化与兼容性重构（构建号升至 4，沿用 `org.example.arca.authlab` 与既有钥匙串，无需卸载旧版或重新登录）：
 1. **核心哲学与边界确立**：将 `Lightweight · Powerful · Free · Flexible` 原则写入 `AGENTS.md`、`Docs/ARCHITECTURE.md` 与 `ADR-15`；保留固定 MIT/Apache-2.0/zlib 栈，拒绝引入 `SideSign` 的 AGPL/GPLv2/Unicorn 及重复归档库。

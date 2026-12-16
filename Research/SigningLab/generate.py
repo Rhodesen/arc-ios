@@ -28,7 +28,7 @@ replace(out / "src/bridge.rs", "mod portal {", "pub(crate) mod portal {")
 replace(
     out / "src/policy.rs",
     "crate::bridge::status(code);",
-    "crate::bridge::portal::RESULT.set(code); crate::bridge::status(code);",
+    "crate::bridge::portal::record_dev_error(code, dict); crate::bridge::status(code);",
 )
 
 # 2. Bridge frozen D13 RP crate as local rlib dependency + trusted UDID query module

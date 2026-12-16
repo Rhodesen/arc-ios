@@ -237,3 +237,9 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：`ArcaAuth`（11,338,752 字节）与 `Probe` 均为 `arm64`、`platform IOS`、无签名。下载 [未签名 IPA 产物 16943085629](https://github.com/Rhodesen/arc-ios/actions/runs/49670765403/artifacts/16943085629)（ZIP 4,497,729 字节，解压 `Arca-P05.ipa` 4,514,694 字节，较上版 4,386,911 字节增长 127,783 字节 / +2.9%，零新增第三方依赖），本地独立计算 SHA-256 `cffa18146d3fc2c1bd68e9b977f315e47fe43be8e4db6bb3e2890b1a12fe514f` 与 CI 完全一致。核验条目严格为 `ArcaAuth`、`Info.plist`（`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=4`、Scene/IPA/配对/Bonjour 声明完整且未开启 `UIFileSharingEnabled`）、`Notices.txt`（含 `isideload`、`idevice`、`zsign`、`MiniZip`、`OpenSSL`）与 `Probe.fixture`（8,981 字节，干净无宿主声明），二进制零 `/Users/`、`/root/`、私钥或 Token 标记。
   - *(注：此前试跑 `49664259287` 对齐上游 `AnisetteDataResponse::Data(AnisetteData)` 变体名，`49665323487` 为 `Identity` 补充可选 `p12Data` 以支持测试合成非 WWDR CA 链，`49668234976` 改为显式 `==`/`!=` 保持 `SessionKey` 不可 `Debug` 格式化，随后 `49670765403` 全绿通过。)*
 - 仍未验证项（`UNVERIFIED`）：真机冷启动可交互实测耗时、真机真实系统文件选择器与外部导入、真机 Surge/LocalDevVPN 经 D13 获取并持久化 UDID、真实 Apple 账户首签/热签网络请求实测、真实 App Groups 远端创建与关联、实际下载描述文件对 `increased-memory-limit` 的授权结果；安装与运行时生效验证属 P06。
+
+## P05 `enroll` 错误码 5405 专项修复 · 2026-12-15
+
+- 真机前轮失败记录：签名 Arca 自身 IPA 预检确认后，在 `enroll`（`QH65B2/ios/addDevice.action`）阶段收到 Apple `resultCode = 5405`，程序停止后续写入。
+- 源码与上游对照验证（`SOURCE_VERIFIED`）：核对 `isideload aa13fece`、`SideSign 752d1ef6`、`nab138/iloader#715` 与 `altstoreio/AltStore#160`，确认 `5405` 为 Apple 开发团队已达最大可注册 iPhone/iPad 设备数量上限。
+- 本轮 CI 构建、新增 `5405`/`35`/脱敏错误结构单测及 `Arca-P05.ipa`（构建号 5）复核：待推送并运行 `.github/workflows/signing-lab.yml` 后补录。

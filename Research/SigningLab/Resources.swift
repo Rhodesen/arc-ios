@@ -120,7 +120,20 @@ final class Portal: DeveloperAPI {
             let stageRaw = obj["stage"] as? String ?? "unknown"
             let stage = PortalStage(rawValue: stageRaw) ?? .unknown
             let readonly = (obj["readonly"] as? Bool) ?? !consent
-            let err = PortalError(op: op, stage: stage, code: n, readonly: readonly)
+            let httpCode = obj["httpCode"] as? Int
+            let resultString = obj["resultString"] as? String
+            let userString = obj["userString"] as? String
+            let validation = obj["validation"] as? [String] ?? []
+            let err = PortalError(
+                op: op,
+                stage: stage,
+                code: n,
+                readonly: readonly,
+                httpCode: httpCode,
+                resultString: resultString,
+                userString: userString,
+                validationMessages: validation
+            )
             if err.isCertificateQuota { throw CertificateQuota() }
             throw err
         }
@@ -396,6 +409,28 @@ final class AppleAccountProvider: SigningMaterialProvider {
         return (team, tier)
     }
 
+    private static func udidMatches(_ remote: String?, target: String) -> Bool {
+        guard let raw = remote else { return false }
+        let a = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let b = target.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if a.isEmpty || b.isEmpty { return false }
+        if a == b { return true }
+        let aNoDash = a.replacingOccurrences(of: "-", with: "")
+        let bNoDash = b.replacingOccurrences(of: "-", with: "")
+        return !aNoDash.isEmpty && aNoDash == bNoDash
+    }
+
+    private static func summarizeDevices(_ devices: [Dict]) -> (count: Int, summary: String) {
+        guard !devices.isEmpty else { return (0, "团队当前 0 台已注册设备") }
+        var byClass = [String: Int]()
+        for d in devices {
+            let cls = ((d["deviceClass"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "other"
+            byClass[cls, default: 0] += 1
+        }
+        let breakdown = byClass.keys.sorted().map { "\($0):\(byClass[$0] ?? 0)" }.joined(separator: ", ")
+        return (devices.count, "团队已注册 \(devices.count) 台（\(breakdown)）")
+    }
+
     func preparePlan(
         package: Package,
         device: ResolvedDevice,
@@ -422,20 +457,31 @@ final class AppleAccountProvider: SigningMaterialProvider {
         // Device enrollment check: skip listDevices if ledger already confirms this (team, udid) and not forced
         let udidLower = device.udid.lowercased()
         let needsDevice: Bool
+        let registeredDeviceCount: Int
+        let registeredDeviceSummary: String
         if !forceOnlineRefresh && ledger.enrolledDevices.contains(udidLower) {
             needsDevice = false
+            registeredDeviceCount = 0
+            registeredDeviceSummary = "本地账本已确认注册"
         } else {
             guard let devices = try read("devices", team)["devices"] as? [Dict] else {
                 throw Issue("设备列表未返回")
             }
-            let enrolled = devices.contains { ($0["deviceNumber"] as? String)?.lowercased() == udidLower }
-            needsDevice = !enrolled
-            if enrolled {
+            let stats = Self.summarizeDevices(devices)
+            registeredDeviceCount = stats.count
+            registeredDeviceSummary = stats.summary
+            let matchedRow = devices.first { Self.udidMatches($0["deviceNumber"] as? String, target: device.udid) }
+            if let matchedRow {
+                let status = (matchedRow["status"] as? String)?.lowercased()
+                try check(status == nil || status == "c" || status == "enabled", "本机在 Apple 团队中处于禁用状态（status=\(status ?? "")），无法直接使用")
+                needsDevice = false
                 var updated = ledger
                 if !updated.enrolledDevices.contains(udidLower) {
                     updated.enrolledDevices.append(udidLower)
                     updated.save(team: team, in: vault)
                 }
+            } else {
+                needsDevice = true
             }
         }
 
@@ -527,6 +573,8 @@ final class AppleAccountProvider: SigningMaterialProvider {
             allowDegradations: allowDegradations,
             identity: identity,
             needsDevice: needsDevice,
+            registeredDeviceCount: registeredDeviceCount,
+            registeredDeviceSummary: registeredDeviceSummary,
             quotaState: planned.quotaState,
             cachedProfiles: cachedProfiles,
             existingGroupsByIdentifier: existingGroups,
@@ -587,23 +635,36 @@ final class AppleAccountProvider: SigningMaterialProvider {
         let t = plan.team
         var ledger = PartialWriteLedger.load(team: t, from: vault)
 
-        // 1. Certificate (reuse valid local cert; never auto-revoke)
-        let identity = try ensureCertificate(for: plan)
-        try vault.store(Data([0]), t + ".pending")
-
-        // 2. Device enrollment (only if needed)
+        // 1. Device enrollment FIRST (before certificate issuance so a 5405 device-limit
+        // rejection never consumes a precious certificate slot, App ID, or profile!)
         if plan.needsDevice {
-            let result = try api.call("enroll", t, ["deviceNumber": plan.device, "name": "Arca iPhone"], true)
-            guard let d = result["device"] as? Dict,
-                  (d["deviceNumber"] as? String)?.caseInsensitiveCompare(plan.device) == .orderedSame else {
-                throw Issue("注册设备后未确认，请重新预检核对服务端状态。")
-            }
             let low = plan.device.lowercased()
+            do {
+                let result = try api.call("enroll", t, [
+                    "deviceNumber": plan.device,
+                    "name": "Arca iPhone",
+                    "DTDK_Platform": "ios"
+                ], true)
+                guard let d = result["device"] as? Dict,
+                      Self.udidMatches(d["deviceNumber"] as? String, target: plan.device) else {
+                    throw Issue("注册设备后未确认，请重新预检核对服务端状态。")
+                }
+            } catch let err as PortalError where err.isDeviceAlreadyRegistered {
+                // Error 35 on addDevice: perform read-only listDevices check to confirm actual server state (no write retry).
+                guard let devices = try read("devices", t)["devices"] as? [Dict],
+                      devices.contains(where: { Self.udidMatches($0["deviceNumber"] as? String, target: plan.device) }) else {
+                    throw err
+                }
+            }
             if !ledger.enrolledDevices.contains(low) {
                 ledger.enrolledDevices.append(low)
                 ledger.save(team: t, in: vault)
             }
         }
+
+        // 2. Certificate (reuse valid local cert; never auto-revoke)
+        let identity = try ensureCertificate(for: plan)
+        try vault.store(Data([0]), t + ".pending")
 
         // 3. App Groups creation (if needed; preserve distinct groups, never merge)
         var groupIDsByIdentifier = plan.existingGroupsByIdentifier
@@ -853,6 +914,8 @@ final class CachedMaterialProvider: SigningMaterialProvider {
             allowDegradations: allowDegradations,
             identity: identity,
             needsDevice: false,
+            registeredDeviceCount: 0,
+            registeredDeviceSummary: "本地账本已确认注册",
             quotaState: .noNewRegistrationNeeded(reused: targets.count),
             cachedProfiles: cachedProfiles,
             existingGroupsByIdentifier: ledger.createdGroups,
