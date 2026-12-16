@@ -257,4 +257,9 @@ D13 目录及原有资源实验无差异。既有 24 项合成分类断言通过
   - `wss://ani.sidestore.io/v3/provisioning_session` 返回 `HTTP 101 Switching Protocols` 并下发首帧 `{"result":"GiveIdentifier"}`。
   - `POST /v3/get_headers` 对未注册/失效 `adi_pb` 返回 HTTP 200 `{"message":"not provisioned for this server (-45061); reprovision required: ...","result":"GetHeadersError"}`。
 - **P04/P05 差异与 Keychain 只读核验（`SOURCE_VERIFIED`）**：`Research/AuthEngine` 相对 `p04-device-verified` 认证代码 0 差异；`org.example.arca.authlab` 与 Keychain 服务/账号/4 键结构完全一致；定位到 `v3.py` `force=true` 硬拒绝 `-45061` + `Lab.swift` 新登录透传旧 `saved.record` 双重根因。
-- **本轮构建号 6 本地静态检查与 CI 验证**：本地静态检查与锚点核验完成，待确认推送并运行 `.github/workflows/signing-lab.yml` 后补录 CI 与真机结果（当前 `UNVERIFIED`）。
+- **GitHub Actions `macos-15-intel` 实测（提交 `33ef051`，[Actions 49770890353](https://github.com/Rhodesen/arc-ios/actions/runs/49770890353)，Xcode 16.4 / Build 16F6 / iOS SDK 18.5，日志凭据扫描 0 泄露）**：
+  - **P05 主机 Swift + zsign + OpenSSL（`OfflineTests.swift`）**：8/8 测试组全通（`UNIT_TEST_PASSED`），新增覆盖全部 12 项认证回归场景（P04 回归、覆盖安装与冷热启动会话恢复、Anisette `-45061`/503/超时/畸形数据隔离不清除钥匙串、钥匙串缺失与损坏、401/`-80046` 会话过期区分、多次启动零重复联网初始化、网络/代理切换与 P05 预检回归）。5 轮离线微基准：8 MiB 代码页零拷贝 C++ `18.91 ms` vs 旧 Swift 循环 `26.38 ms`（-28.3%），校验 `1.66 ms`，流式封包 L1 `5.09 ms`。
+  - **P04 认证 + P05 Portal/Anisette Rust**：24/24 通过（P04 冻结 18/18 含本机不受信任 TLS 拒绝 + P05 6/6 含 `auth_diag_tracks_substage_http_45061_and_reprovision` 与 `probe_anisette_rejects_invalid_origin_offline`，`UNIT_TEST_PASSED`）。
+  - **D13 RP + P05 UDID Rust**：7/7 通过（`UNIT_TEST_PASSED`）；**D13 TransportKit XCTest**：18/18 通过（`UNIT_TEST_PASSED`）。
+  - **iPhone `arm64` 构建与产物独立复核（`BUILD_PASSED`）**：下载 [未签名 IPA 产物 16986597124](https://github.com/Rhodesen/arc-ios/actions/runs/49770890353/artifacts/16986597124)（ZIP 4,546,425 字节，解压 `Arca-P05.ipa` 4,564,182 字节），本地 SHA-256 `0dc6d9976d059f25c173a8cb1e4ce8faf6da7cd995f989f5504c6eff75bdc2cd` 与 CI 完全一致；`CFBundleIdentifier=org.example.arca.authlab`、`CFBundleVersion=6`，条目白名单、许可清单与二进制 0 隐私/凭据标记校验通过。
+- 仍未验证项（`UNVERIFIED`）：真机覆盖安装构建号 6 后的独立辅助服务只读检测、免密码重验（含 `-45061` 自动重注册恢复）、切换新 Apple ID 登录与真实 Apple 预检/签名。

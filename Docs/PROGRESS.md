@@ -5,7 +5,7 @@
 2. **构建期安全修复（不改冻结核心）**：在 `generate.py` 与 `portal.rs` 中实现同获准源 `-45061` 安全自动重注册（绝不换服、严格 TLS）、透出子阶段（`client_info`/`get_headers`/`ws_connect`/`provisioning_ws`）与真实 HTTP/`-45061` 诊断、新登录（`restore: false`）使用全新 Anisette 状态且保留原钥匙串直至成功、新增 `arca_probe_anisette` 独立只读检测接口。
 3. **4 轴认证状态解耦**：新增 `Research/SigningLab/AuthState.swift`，严格分离钥匙串会话、Apple 登录态、Mac 辅助服务与开发者服务状态，确保辅助服务异常绝不清除钥匙串或误判已保存会话退出登录；补齐 12 项离线认证与状态隔离回归单测。
 
-当前保持 **TESTING**，不进入 P06。
+当前保持 **TESTING**，已完成本次 CI 全绿构建与产物复核，等待用户真机验收：[33ef051 构建通过](https://github.com/Rhodesen/arc-ios/actions/runs/49770890353)（Xcode 16.4 / iOS SDK 18.5，P04+P05 Rust 24/24、D13 RP+UDID Rust 7/7、D13 TransportKit XCTest 18/18、P05 主机 Swift/zsign/OpenSSL 8/8 测试组全通），[未签名 IPA（产物 16986597124，构建号 6）](https://github.com/Rhodesen/arc-ios/actions/runs/49770890353/artifacts/16986597124)（4,564,182 字节，SHA-256 `0dc6d9976d059f25c173a8cb1e4ce8faf6da7cd995f989f5504c6eff75bdc2cd`）已下载独立核验。不进入 P06。
 
 ## 前一里程碑：P05 · `enroll` 错误码 5405 专项修复（ff30258 / 224c058）
 
