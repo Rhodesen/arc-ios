@@ -123,16 +123,36 @@ final class BenchmarkUITests: XCTestCase {
         allAction.tap()
         XCTAssertTrue(app.cells["suiteB.cv.cell.tv"].waitForExistence(timeout: 4))
 
-        // 4. UISearchController filtering
+        // 4. UISearchController filtering (handles both iOS 16-25 Cancel text button & iOS 26 Close/Clear icon button)
         let searchField = app.searchFields.firstMatch
         XCTAssertTrue(searchField.waitForExistence(timeout: 5), "UISearchController search field must exist")
         searchField.tap()
         searchField.typeText("Table")
         XCTAssertTrue(app.cells["suiteB.cv.cell.tv"].waitForExistence(timeout: 4), "Search must keep matching TableView row")
         XCTAssertFalse(app.cells["suiteB.cv.cell.nav"].exists, "Search must hide non-matching Navigation row")
-        let cancelSearch = app.buttons["Cancel"]
-        if cancelSearch.exists { cancelSearch.tap() }
-        XCTAssertTrue(app.cells["suiteB.cv.cell.nav"].waitForExistence(timeout: 5))
+
+        let clearButton = searchField.buttons["Clear text"]
+        if clearButton.exists && clearButton.isHittable {
+            clearButton.tap()
+        }
+        let dismissCandidates = [
+            app.buttons["Cancel"],
+            app.buttons["Close"],
+            app.buttons["xmark"],
+            app.navigationBars.buttons["Cancel"],
+            app.navigationBars.buttons["Close"],
+        ]
+        var dismissed = false
+        for candidate in dismissCandidates where candidate.exists && candidate.isHittable {
+            candidate.tap()
+            dismissed = true
+            break
+        }
+        if !dismissed && !app.cells["suiteB.cv.cell.nav"].exists {
+            // Fallback: clear typed characters directly if search dismiss icon uses a different system label
+            searchField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        }
+        XCTAssertTrue(app.cells["suiteB.cv.cell.nav"].waitForExistence(timeout: 5), "Clearing search must restore all rows")
 
         // 5. Long-press UIContextMenuInteraction -> Pin -> verify reconfigureItems updates row text
         let tvCVCell = app.cells["suiteB.cv.cell.tv"]
@@ -238,15 +258,21 @@ final class BenchmarkUITests: XCTestCase {
         let lightPred = NSPredicate(format: "label CONTAINS 'Style: light'")
         wait(for: [expectation(for: lightPred, evaluatedWith: metrics)], timeout: 4.0)
 
-        // Accessibility readout & zero horizontal clipping
-        let a11y = app.staticTexts["suiteD.a11yReadout"]
-        if !a11y.exists || !a11y.isHittable { app.swipeUp() }
-        XCTAssertTrue(a11y.waitForExistence(timeout: 5))
-        XCTAssertTrue(a11y.label.contains("Dynamic Type:"), "Dynamic Type readout must appear")
-        XCTAssertTrue(a11y.label.contains("Reduce Motion:"), "Reduce Motion readout must appear")
-        XCTAssertTrue(a11y.label.contains("Reduce Transparency:"), "Reduce Transparency readout must appear")
-        XCTAssertGreaterThan(a11y.frame.width, 0)
-        XCTAssertLessThanOrEqual(a11y.frame.maxX, app.frame.maxX + 1.0, "Accessibility card must not clip horizontally")
+        // VoiceOver grouped accessibility card & zero horizontal clipping
+        // Because voiceOverCard has isAccessibilityElement = true, UIKit intentionally collapses its child labels
+        // and exposes the dynamic readout on voiceOverCard.accessibilityValue.
+        let voCard = app.otherElements["suiteD.voiceOverCard"]
+        for _ in 0..<3 where !voCard.exists || !voCard.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(voCard.waitForExistence(timeout: 5), "VoiceOver composite summary card must exist")
+        XCTAssertEqual(voCard.label, "Accessibility Benchmark Summary Card")
+        let readout = (voCard.value as? String) ?? ""
+        XCTAssertTrue(readout.contains("Dynamic Type:"), "Dynamic Type readout missing from accessibilityValue: \(readout)")
+        XCTAssertTrue(readout.contains("Reduce Motion:"), "Reduce Motion readout missing from accessibilityValue: \(readout)")
+        XCTAssertTrue(readout.contains("Reduce Transparency:"), "Reduce Transparency readout missing from accessibilityValue: \(readout)")
+        XCTAssertGreaterThan(voCard.frame.width, 0)
+        XCTAssertLessThanOrEqual(voCard.frame.maxX, app.frame.maxX + 1.0, "Accessibility card must not clip horizontally")
     }
 
     /// Invoked explicitly by verify.sh after `xcrun simctl ui <udid> content_size accessibility-extra-large`.
@@ -255,13 +281,14 @@ final class BenchmarkUITests: XCTestCase {
         app.launchArguments = ["-benchmark-tab", "3"]
         app.launch()
 
-        let a11y = app.staticTexts["suiteD.a11yReadout"]
-        for _ in 0..<4 where !a11y.isHittable {
+        let voCard = app.otherElements["suiteD.voiceOverCard"]
+        for _ in 0..<5 where !voCard.exists || !voCard.isHittable {
             app.swipeUp()
         }
-        XCTAssertTrue(a11y.waitForExistence(timeout: 8))
-        XCTAssertTrue(a11y.label.contains("AX=true"), "Under accessibility-extra-large, adaptive layout must report AX=true (got: \(a11y.label))")
-        XCTAssertGreaterThan(a11y.frame.width, 0)
-        XCTAssertLessThanOrEqual(a11y.frame.maxX, app.frame.maxX + 1.0, "AX layout must not overflow viewport width")
+        XCTAssertTrue(voCard.waitForExistence(timeout: 8), "VoiceOver composite summary card must exist under AX Dynamic Type")
+        let readout = (voCard.value as? String) ?? ""
+        XCTAssertTrue(readout.contains("AX=true"), "Under accessibility-extra-large, adaptive layout must report AX=true (got: \(readout))")
+        XCTAssertGreaterThan(voCard.frame.width, 0)
+        XCTAssertLessThanOrEqual(voCard.frame.maxX, app.frame.maxX + 1.0, "AX layout must not overflow viewport width")
     }
 }

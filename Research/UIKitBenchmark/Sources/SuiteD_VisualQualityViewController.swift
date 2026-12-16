@@ -235,6 +235,7 @@ final class SuiteDVisualQualityViewController: UIViewController {
         voiceOverStatusLabel.accessibilityIdentifier = "suiteD.voiceOverStatus"
 
         voiceOverCard.isAccessibilityElement = true
+        voiceOverCard.accessibilityIdentifier = "suiteD.voiceOverCard"
         voiceOverCard.accessibilityTraits = .summaryElement
         voiceOverCard.accessibilityLabel = "Accessibility Benchmark Summary Card"
         voiceOverCard.accessibilityCustomActions = [
