@@ -69,7 +69,8 @@ final class SettingsViewController: UITableViewController {
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
         tableView.separatorInsetReference = .fromAutomaticInsets
-        tableView.sectionHeaderTopPadding = 18
+        tableView.sectionHeaderTopPadding = 10
+        tableView.sectionFooterHeight = 6
         tableView.estimatedRowHeight = 56
         tableView.register(SettingsAccountCardCell.self, forCellReuseIdentifier: SettingsAccountCardCell.reuseID)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingsNativeRow")
@@ -322,6 +323,14 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         Section(rawValue: section)?.headerTitle
+    }
+
+    override func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
+        6
+    }
+
+    override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        UIView()
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

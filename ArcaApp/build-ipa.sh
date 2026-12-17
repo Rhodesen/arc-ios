@@ -88,9 +88,9 @@ if LC_ALL=C grep -aEq '/Users/[^/]+/|/home/[^/]+/|BEGIN .*PRIVATE KEY|github_pat
     exit 1
 fi
 
-IPA_NAME="Arca-D01-R6-Graphite-Preview-unsigned.ipa"
+IPA_NAME="Arca-D01-R6b-Graphite-Preview-unsigned.ipa"
 if [[ "$ARCA_PREVIEW_MODE" != "1" ]]; then
-    IPA_NAME="Arca-D01-R6-Graphite-Live-unsigned.ipa"
+    IPA_NAME="Arca-D01-R6b-Graphite-Live-unsigned.ipa"
 fi
 
 mkdir -p "$WORK_DIR/Payload"
