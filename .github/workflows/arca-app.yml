@@ -1,0 +1,42 @@
+name: Arca Product UI Prototype (D01 IPA)
+on:
+  workflow_dispatch:
+    inputs:
+      preview_mode:
+        description: 'Build with isolated D01 Preview Mode enabled (1 = Preview, 0 = Live Empty)'
+        type: choice
+        default: '1'
+        options:
+          - '1'
+          - '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arca-app-d01-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-26 # Standard hosted Apple Silicon runner ($0 on public repo; ~1 min unsigned arm64 IPA)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build unsigned arm64 Arca D01 IPA (Xcode 26+ SDK, min iOS 16.0)
+        env:
+          XCODE_MODE: ios26
+          ARCA_PREVIEW_MODE: ${{ inputs.preview_mode }}
+        run: bash ArcaApp/build-ipa.sh
+      - name: Upload unsigned Arca D01 IPA and build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Arca-D01-unsigned-ipa
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ArcaApp/artifacts/*.ipa
+            ArcaApp/artifacts/logs/**

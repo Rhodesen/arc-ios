@@ -1,0 +1,74 @@
+import UIKit
+
+/// Central dependency & state container for Arca UIKit Shell.
+/// Holds data store seam, feature flags, appearance preference, and mode switching.
+@MainActor
+final class ArcaEnvironment {
+    let featureFlags: ArcaFeatureFlags
+    private(set) var store: ArcaStoreProviding
+    private(set) var appearancePreference: ArcaAppearancePreference = .system
+    private var observers: [UUID: () -> Void] = [:]
+
+    var isPreviewModeAvailable: Bool {
+        #if ARCA_PREVIEW_MODE
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    init(featureFlags: ArcaFeatureFlags = ArcaFeatureFlags()) {
+        self.featureFlags = featureFlags
+        #if ARCA_PREVIEW_MODE
+        self.store = ArcaDebugPreviewStore()
+        #else
+        self.store = ArcaLiveEmptyStore()
+        #endif
+        bindStore()
+    }
+
+    private func bindStore() {
+        store.onChange = { [weak self] in
+            self?.notifyObservers()
+        }
+    }
+
+    @discardableResult
+    func addObserver(_ handler: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = handler
+        return id
+    }
+
+    func removeObserver(_ id: UUID) {
+        observers.removeValue(forKey: id)
+    }
+
+    func setDataMode(_ mode: ArcaDataMode) {
+        guard mode != store.mode else { return }
+        switch mode {
+        case .live:
+            store = ArcaLiveEmptyStore()
+        case .debugPreview:
+            #if ARCA_PREVIEW_MODE
+            store = ArcaDebugPreviewStore()
+            #else
+            store = ArcaLiveEmptyStore()
+            #endif
+        }
+        bindStore()
+        notifyObservers()
+    }
+
+    func setAppearance(_ pref: ArcaAppearancePreference, in window: UIWindow?) {
+        appearancePreference = pref
+        window?.overrideUserInterfaceStyle = pref.userInterfaceStyle
+        notifyObservers()
+    }
+
+    private func notifyObservers() {
+        for handler in observers.values {
+            handler()
+        }
+    }
+}

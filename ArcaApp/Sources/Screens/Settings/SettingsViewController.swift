@@ -1,0 +1,698 @@
+import UIKit
+
+/// Native Settings Sheet presented from the top-right account avatar on the Library screen.
+/// Follows Apple first-party inset-grouped Settings ergonomics without a bottom search bar.
+@MainActor
+final class SettingsViewController: UITableViewController {
+
+    private let environment: ArcaEnvironment
+    private weak var coordinator: ArcaCoordinator?
+    private var observerID: UUID?
+
+    private enum Section: Int, CaseIterable {
+        case account
+        case deviceAndSigning
+        case preferences
+        case securityAndOther
+
+        var headerTitle: String? {
+            switch self {
+            case .account: return nil
+            case .deviceAndSigning: return "设备与签名"
+            case .preferences: return "应用偏好"
+            case .securityAndOther: return "安全与其他"
+            }
+        }
+    }
+
+    private struct RowSpec {
+        let title: String
+        let detail: String?
+        let symbol: String
+        let badgeColor: UIColor
+        let action: () -> Void
+    }
+
+    init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
+        self.environment = environment
+        self.coordinator = coordinator
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    deinit {
+        if let observerID {
+            let env = environment
+            Task { @MainActor in
+                env.removeObserver(observerID)
+            }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "设置"
+        navigationItem.largeTitleDisplayMode = .always
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close,
+            target: self,
+            action: #selector(closeTapped)
+        )
+
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
+        tableView.register(SettingsAccountCardCell.self, forCellReuseIdentifier: SettingsAccountCardCell.reuseID)
+        tableView.register(SettingsMenuCell.self, forCellReuseIdentifier: SettingsMenuCell.reuseID)
+
+        observerID = environment.addObserver { [weak self] in
+            self?.tableView.reloadData()
+        }
+    }
+
+    @objc private func closeTapped() {
+        dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    // MARK: - Section Rows
+
+    private func rows(for section: Section) -> [RowSpec] {
+        let store = environment.store
+        switch section {
+        case .account:
+            return []
+
+        case .deviceAndSigning:
+            let quotaText: String
+            if let used = store.appIDQuota.used, let limit = store.appIDQuota.limit {
+                quotaText = "\(used)/\(limit)"
+            } else {
+                quotaText = "未获取"
+            }
+            let certText = store.certificates.isEmpty ? "未获取" : "\(store.certificates.count) 项"
+            return [
+                RowSpec(
+                    title: "设备配对",
+                    detail: store.deviceState.compactStatusText,
+                    symbol: "iphone.gen3",
+                    badgeColor: ArcaTheme.dynamic(light: 0x5B7B9A, dark: 0x6F93B6),
+                    action: { [weak self] in
+                        guard let self else { return }
+                        self.coordinator?.showDevicePairing(from: self.navigationController)
+                    }
+                ),
+                RowSpec(
+                    title: "App IDs",
+                    detail: quotaText,
+                    symbol: "app.badge",
+                    badgeColor: ArcaTheme.sageAccent,
+                    action: { [weak self] in
+                        guard let self else { return }
+                        self.coordinator?.showAppIDs(from: self.navigationController)
+                    }
+                ),
+                RowSpec(
+                    title: "证书与签名",
+                    detail: certText,
+                    symbol: "checkmark.seal",
+                    badgeColor: ArcaTheme.expiryWarning,
+                    action: { [weak self] in
+                        self?.pushCertificatesScreen()
+                    }
+                ),
+            ]
+
+        case .preferences:
+            return [
+                RowSpec(
+                    title: "通用",
+                    detail: nil,
+                    symbol: "gearshape",
+                    badgeColor: ArcaTheme.dynamic(light: 0x7A7E85, dark: 0x8E929A),
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "通用",
+                            rows: [
+                                ("语言与地区", "跟随系统"),
+                                ("默认启动页", "资料库"),
+                                ("后台任务", "尚未开放"),
+                            ],
+                            footer: "通用偏好设置将在核心业务模块接入后逐步开放。"
+                        )
+                    }
+                ),
+                RowSpec(
+                    title: "外观",
+                    detail: environment.appearancePreference.title,
+                    symbol: "circle.lefthalf.filled",
+                    badgeColor: ArcaTheme.dynamic(light: 0x6E6A94, dark: 0x8984B3),
+                    action: { [weak self] in
+                        self?.pushAppearanceScreen()
+                    }
+                ),
+                RowSpec(
+                    title: "通知",
+                    detail: "未开放",
+                    symbol: "bell",
+                    badgeColor: ArcaTheme.dynamic(light: 0xB87366, dark: 0xCC877A),
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "通知",
+                            rows: [
+                                ("到期提醒", "未开放"),
+                                ("续签结果通知", "未开放"),
+                            ],
+                            footer: "当前雏形尚未请求系统通知权限，也不展示虚假的已启用状态。"
+                        )
+                    }
+                ),
+                RowSpec(
+                    title: "自动续签",
+                    detail: "未开放",
+                    symbol: "arrow.triangle.2.circlepath",
+                    badgeColor: ArcaTheme.dynamic(light: 0x5A8682, dark: 0x71A09C),
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "自动续签",
+                            rows: [
+                                ("自动续签状态", "未开放"),
+                                ("依赖模块", "D13 设备回环 · P05 签名 · P06 安装"),
+                            ],
+                            footer: "自动续签将在回环连接与本地签名安装流水线验收后启用。"
+                        )
+                    }
+                ),
+            ]
+
+        case .securityAndOther:
+            let modeDetail = environment.isPreviewModeAvailable ? store.mode.displayLabel : nil
+            return [
+                RowSpec(
+                    title: "隐私与安全性",
+                    detail: nil,
+                    symbol: "hand.raised",
+                    badgeColor: ArcaTheme.dynamic(light: 0x616B77, dark: 0x7E8997),
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "隐私与安全性",
+                            rows: [
+                                ("凭据存储", "仅限本机钥匙串（未接入）"),
+                                ("私钥边界", "签名私钥不离开本机"),
+                                ("远端遥测", "无"),
+                            ],
+                            footer: "Arca 严格遵守本地优先原则：账户认证仅直连 Apple，不上传私钥或配对记录。"
+                        )
+                    }
+                ),
+                RowSpec(
+                    title: "诊断与日志",
+                    detail: modeDetail,
+                    symbol: "waveform.path.ecg",
+                    badgeColor: ArcaTheme.dynamic(light: 0x6C757D, dark: 0x8A939C),
+                    action: { [weak self] in
+                        self?.pushDiagnosticsScreen()
+                    }
+                ),
+                RowSpec(
+                    title: "关于 Arca",
+                    detail: "0.1.0",
+                    symbol: "info.circle",
+                    badgeColor: ArcaTheme.sageAccent,
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "关于 Arca",
+                            rows: [
+                                ("版本", "0.1.0 (D01 UI 雏形)"),
+                                ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
+                                ("最低系统版本", "iOS 16.0"),
+                            ],
+                            footer: "Lightweight · Powerful · Free · Flexible"
+                        )
+                    }
+                ),
+            ]
+        }
+    }
+
+    // MARK: - Sub-Screens
+
+    private func pushAppearanceScreen() {
+        let vc = SettingsAppearanceViewController(environment: environment)
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func pushCertificatesScreen() {
+        let certs = environment.store.certificates
+        let rows: [(String, String)]
+        if certs.isEmpty {
+            rows = [("证书列表", "未获取")]
+        } else {
+            rows = certs.map { cert in
+                let keyNote = cert.hasLocalPrivateKey ? "本机私钥已持有" : "未持有本机私钥"
+                let expiryNote = cert.expiresInDays.map { " · 剩余 \($0) 天" } ?? ""
+                return (cert.name, "\(keyNote)\(expiryNote)")
+            }
+        }
+        let footer = environment.store.mode == .debugPreview
+            ? "当前为界面预览数据。账户证书列表不代表本机持有对应私钥；正式阶段将由 P05 签名模块核验本地钥匙串。"
+            : "尚未接入 P05 开发者证书与本机钥匙串查询。账户证书列表不证明持有私钥。"
+        pushInfoScreen(title: "证书与签名", rows: rows, footer: footer)
+    }
+
+    private func pushDiagnosticsScreen() {
+        let vc = SettingsDiagnosticsViewController(environment: environment)
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func pushInfoScreen(title: String, rows: [(String, String)], footer: String) {
+        let vc = SettingsDetailInfoViewController(title: title, rows: rows, footer: footer)
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    // MARK: - UITableViewDataSource
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        Section.allCases.count
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        guard let sec = Section(rawValue: section) else { return 0 }
+        if sec == .account { return 1 }
+        return rows(for: sec).count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        Section(rawValue: section)?.headerTitle
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard let sec = Section(rawValue: indexPath.section) else { return UITableViewCell() }
+        if sec == .account {
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingsAccountCardCell.reuseID, for: indexPath) as! SettingsAccountCardCell
+            cell.configure(account: environment.store.account, isPreviewMode: environment.store.mode == .debugPreview)
+            return cell
+        }
+
+        let spec = rows(for: sec)[indexPath.row]
+        let cell = tableView.dequeueReusableCell(withIdentifier: SettingsMenuCell.reuseID, for: indexPath) as! SettingsMenuCell
+        cell.configure(title: spec.title, detail: spec.detail, symbol: spec.symbol, badgeColor: spec.badgeColor)
+        return cell
+    }
+
+    // MARK: - UITableViewDelegate
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard let sec = Section(rawValue: indexPath.section) else { return }
+        if sec == .account {
+            coordinator?.showAccountLogin(from: navigationController)
+            return
+        }
+        rows(for: sec)[indexPath.row].action()
+    }
+}
+
+// MARK: - Account Card Cell
+
+@MainActor
+private final class SettingsAccountCardCell: UITableViewCell {
+    static let reuseID = "SettingsAccountCardCell"
+
+    private let avatarContainer = UIView()
+    private let avatarImageView = UIImageView()
+    private let avatarInitialLabel = UILabel()
+    private let titleLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+    private let subtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 2)
+    private let statusLabel = ArcaTheme.label(style: .caption1, color: ArcaTheme.tertiaryText, lines: 1)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        accessoryType = .disclosureIndicator
+        backgroundColor = ArcaTheme.surfaceBackground
+
+        avatarContainer.translatesAutoresizingMaskIntoConstraints = false
+        avatarContainer.layer.cornerRadius = 26
+        avatarContainer.clipsToBounds = true
+
+        avatarImageView.translatesAutoresizingMaskIntoConstraints = false
+        avatarImageView.contentMode = .scaleAspectFit
+        avatarImageView.tintColor = ArcaTheme.secondaryText
+
+        avatarInitialLabel.translatesAutoresizingMaskIntoConstraints = false
+        avatarInitialLabel.font = ArcaTheme.font(for: .title3, weight: .semibold)
+        avatarInitialLabel.textAlignment = .center
+        avatarInitialLabel.textColor = ArcaTheme.sageInk
+        avatarInitialLabel.adjustsFontForContentSizeCategory = true
+
+        avatarContainer.addSubview(avatarImageView)
+        avatarContainer.addSubview(avatarInitialLabel)
+
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel, statusLabel])
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        textStack.axis = .vertical
+        textStack.spacing = 2
+
+        contentView.addSubview(avatarContainer)
+        contentView.addSubview(textStack)
+
+        NSLayoutConstraint.activate([
+            avatarContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            avatarContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            avatarContainer.widthAnchor.constraint(equalToConstant: 52),
+            avatarContainer.heightAnchor.constraint(equalToConstant: 52),
+
+            avatarImageView.centerXAnchor.constraint(equalTo: avatarContainer.centerXAnchor),
+            avatarImageView.centerYAnchor.constraint(equalTo: avatarContainer.centerYAnchor),
+            avatarImageView.widthAnchor.constraint(equalToConstant: 28),
+            avatarImageView.heightAnchor.constraint(equalToConstant: 28),
+
+            avatarInitialLabel.centerXAnchor.constraint(equalTo: avatarContainer.centerXAnchor),
+            avatarInitialLabel.centerYAnchor.constraint(equalTo: avatarContainer.centerYAnchor),
+
+            textStack.leadingAnchor.constraint(equalTo: avatarContainer.trailingAnchor, constant: 14),
+            textStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 13),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -13),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    func configure(account: AccountSnapshot, isPreviewMode: Bool) {
+        if account.isSignedIn, let initial = account.avatarInitial {
+            avatarContainer.backgroundColor = ArcaTheme.sageWash
+            avatarImageView.isHidden = true
+            avatarInitialLabel.isHidden = false
+            avatarInitialLabel.text = initial
+
+            titleLabel.text = account.displayName ?? "Apple 账户"
+            let team = account.teamName ?? "个人团队"
+            subtitleLabel.text = "\(team) · \(account.tier.rawValue)"
+            statusLabel.text = isPreviewMode ? "界面预览账户 · 尚未接入真实认证" : "已登录"
+            statusLabel.isHidden = false
+        } else {
+            avatarContainer.backgroundColor = ArcaTheme.subtleFill
+            avatarInitialLabel.isHidden = true
+            avatarImageView.isHidden = false
+            avatarImageView.image = UIImage(systemName: "person.fill")
+
+            titleLabel.text = "登录 Apple 账户"
+            subtitleLabel.text = "用于开发者证书、App IDs 管理与本地签名"
+            statusLabel.text = "未登录"
+            statusLabel.isHidden = false
+        }
+    }
+}
+
+// MARK: - Settings Menu Row Cell
+
+@MainActor
+private final class SettingsMenuCell: UITableViewCell {
+    static let reuseID = "SettingsMenuCell"
+
+    private let badgeView = UIView()
+    private let iconView = UIImageView()
+    private let titleLabel = ArcaTheme.label(style: .body, color: ArcaTheme.primaryText, lines: 1)
+    private let detailLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 1)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        accessoryType = .disclosureIndicator
+        backgroundColor = ArcaTheme.surfaceBackground
+
+        badgeView.translatesAutoresizingMaskIntoConstraints = false
+        badgeView.layer.cornerRadius = 7
+        badgeView.layer.cornerCurve = .continuous
+
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.contentMode = .scaleAspectFit
+        iconView.tintColor = .white
+        badgeView.addSubview(iconView)
+
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
+        detailLabel.textAlignment = .right
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detailLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+
+        contentView.addSubview(badgeView)
+        contentView.addSubview(titleLabel)
+        contentView.addSubview(detailLabel)
+
+        NSLayoutConstraint.activate([
+            badgeView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            badgeView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            badgeView.widthAnchor.constraint(equalToConstant: 29),
+            badgeView.heightAnchor.constraint(equalToConstant: 29),
+
+            iconView.centerXAnchor.constraint(equalTo: badgeView.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: badgeView.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            titleLabel.leadingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: 13),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
+            titleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
+
+            detailLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 10),
+            detailLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            detailLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    func configure(title: String, detail: String?, symbol: String, badgeColor: UIColor) {
+        badgeView.backgroundColor = badgeColor
+        let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        iconView.image = UIImage(systemName: symbol, withConfiguration: cfg)
+        titleLabel.text = title
+        detailLabel.text = detail
+        detailLabel.isHidden = (detail == nil)
+    }
+}
+
+// MARK: - Appearance Picker
+
+@MainActor
+private final class SettingsAppearanceViewController: UITableViewController {
+    private let environment: ArcaEnvironment
+
+    init(environment: ArcaEnvironment) {
+        self.environment = environment
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "外观"
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "OptionCell")
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        ArcaAppearancePreference.allCases.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        "切换浅色或深色模式以检查色彩对比、分层表面与 Liquid Glass 自适应效果。"
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "OptionCell", for: indexPath)
+        let option = ArcaAppearancePreference.allCases[indexPath.row]
+        var cfg = UIListContentConfiguration.cell()
+        cfg.text = option.title
+        cell.contentConfiguration = cfg
+        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.tintColor = ArcaTheme.sageInk
+        cell.accessoryType = (environment.appearancePreference == option) ? .checkmark : .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let option = ArcaAppearancePreference.allCases[indexPath.row]
+        ArcaTheme.selectionHaptic()
+        environment.setAppearance(option, in: view.window)
+        tableView.reloadData()
+    }
+}
+
+// MARK: - Diagnostics & Preview Mode Toggle
+
+@MainActor
+private final class SettingsDiagnosticsViewController: UITableViewController {
+    private let environment: ArcaEnvironment
+    private var observerID: UUID?
+
+    init(environment: ArcaEnvironment) {
+        self.environment = environment
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    deinit {
+        if let observerID {
+            let env = environment
+            Task { @MainActor in
+                env.removeObserver(observerID)
+            }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "诊断与日志"
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "DiagCell")
+
+        observerID = environment.addObserver { [weak self] in
+            self?.tableView.reloadData()
+        }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        environment.isPreviewModeAvailable ? 2 : 1
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if environment.isPreviewModeAvailable && section == 0 {
+            return 2
+        }
+        return 3
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if environment.isPreviewModeAvailable && section == 0 {
+            return "数据源模式（仅 D01 界面预览构建）"
+        }
+        return "运行环境"
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if environment.isPreviewModeAvailable && section == 0 {
+            return "切换至「正式模式」可检验无演示数据时的未登录、未配对与空资料库状态。演示数据与正式数据源完全隔离。"
+        }
+        return "当前尚未接入文件日志导出与后台诊断采集。"
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "DiagCell", for: indexPath)
+        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.tintColor = ArcaTheme.sageInk
+
+        if environment.isPreviewModeAvailable && indexPath.section == 0 {
+            let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
+            var cfg = UIListContentConfiguration.subtitleCell()
+            cfg.text = mode.displayLabel
+            cfg.secondaryText = (mode == .debugPreview)
+                ? "使用独立演示数据（Arca / YouTube / Delta）供视觉验收"
+                : "真实空状态（未登录、未配对、无虚假应用与额度）"
+            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+            cell.contentConfiguration = cfg
+            cell.accessoryType = (environment.store.mode == mode) ? .checkmark : .none
+            cell.selectionStyle = .default
+            return cell
+        }
+
+        let rows: [(String, String)] = [
+            ("系统版本", UIDevice.current.systemVersion),
+            ("Liquid Glass 路径", glassRuntimeStatus()),
+            ("当前数据源", environment.store.mode.displayLabel),
+        ]
+        let item = rows[indexPath.row]
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.text = item.0
+        cfg.secondaryText = item.1
+        cell.contentConfiguration = cfg
+        cell.accessoryType = .none
+        cell.selectionStyle = .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard environment.isPreviewModeAvailable, indexPath.section == 0 else { return }
+        let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
+        ArcaTheme.selectionHaptic()
+        environment.setDataMode(mode)
+    }
+
+    private func glassRuntimeStatus() -> String {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            return UIAccessibility.isReduceTransparencyEnabled ? "降低透明度已开启（不透明降级）" : "iOS 26 原生 Liquid Glass"
+        }
+        #endif
+        return "iOS 16–25 原生降级表面"
+    }
+}
+
+// MARK: - Generic Honest Info Detail Screen
+
+@MainActor
+private final class SettingsDetailInfoViewController: UITableViewController {
+    private let rows: [(String, String)]
+    private let footerText: String
+
+    init(title: String, rows: [(String, String)], footer: String) {
+        self.rows = rows
+        self.footerText = footer
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "InfoCell")
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        rows.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        footerText
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "InfoCell", for: indexPath)
+        let row = rows[indexPath.row]
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.text = row.0
+        cfg.secondaryText = row.1
+        cell.contentConfiguration = cfg
+        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.selectionStyle = .none
+        return cell
+    }
+}
