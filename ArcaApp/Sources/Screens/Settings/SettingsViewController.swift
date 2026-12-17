@@ -29,7 +29,7 @@ final class SettingsViewController: UITableViewController {
         let title: String
         let detail: String?
         let symbol: String
-        let badgeColor: UIColor
+        let iconTint: UIColor
         let action: () -> Void
     }
 
@@ -100,7 +100,7 @@ final class SettingsViewController: UITableViewController {
                     title: "设备配对",
                     detail: store.deviceState.compactStatusText,
                     symbol: "iphone.gen3",
-                    badgeColor: .systemBlue,
+                    iconTint: ArcaTheme.accent,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showDevicePairing(from: self.navigationController)
@@ -110,7 +110,7 @@ final class SettingsViewController: UITableViewController {
                     title: "App IDs",
                     detail: quotaText,
                     symbol: "app.badge",
-                    badgeColor: .systemIndigo,
+                    iconTint: ArcaTheme.accent,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showAppIDs(from: self.navigationController)
@@ -120,7 +120,7 @@ final class SettingsViewController: UITableViewController {
                     title: "证书与签名",
                     detail: certText,
                     symbol: "checkmark.seal",
-                    badgeColor: .systemOrange,
+                    iconTint: ArcaTheme.accent,
                     action: { [weak self] in
                         self?.pushCertificatesScreen()
                     }
@@ -129,7 +129,7 @@ final class SettingsViewController: UITableViewController {
                     title: "插件管理",
                     detail: "未开放",
                     symbol: "puzzlepiece.extension",
-                    badgeColor: .systemTeal,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "插件管理",
@@ -137,7 +137,7 @@ final class SettingsViewController: UITableViewController {
                                 ("插件支持状态", "后续阶段开放"),
                                 ("支持格式", "dylib / framework 兼容校验与注入"),
                             ],
-                            footer: "当前阶段聚焦资料库与签名续签基础体验，不展示虚假插件列表。"
+                            footer: "当前阶段聚焦资源库与签名续签基础体验，不展示虚假插件列表。"
                         )
                     }
                 ),
@@ -149,13 +149,13 @@ final class SettingsViewController: UITableViewController {
                     title: "通用",
                     detail: nil,
                     symbol: "gearshape",
-                    badgeColor: .systemGray,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "通用",
                             rows: [
                                 ("语言与地区", "跟随系统"),
-                                ("默认启动页", "资料库"),
+                                ("默认启动页", "资源库"),
                                 ("后台任务", "尚未开放"),
                             ],
                             footer: "通用偏好设置将在核心业务模块接入后逐步开放。"
@@ -166,7 +166,7 @@ final class SettingsViewController: UITableViewController {
                     title: "外观",
                     detail: environment.appearancePreference.title,
                     symbol: "circle.lefthalf.filled",
-                    badgeColor: .systemBlue,
+                    iconTint: ArcaTheme.accent,
                     action: { [weak self] in
                         self?.pushAppearanceScreen()
                     }
@@ -175,7 +175,7 @@ final class SettingsViewController: UITableViewController {
                     title: "通知",
                     detail: "未开放",
                     symbol: "bell",
-                    badgeColor: .systemRed,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "通知",
@@ -191,7 +191,7 @@ final class SettingsViewController: UITableViewController {
                     title: "自动续签",
                     detail: "未开放",
                     symbol: "arrow.triangle.2.circlepath",
-                    badgeColor: .systemTeal,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "自动续签",
@@ -212,7 +212,7 @@ final class SettingsViewController: UITableViewController {
                     title: "隐私与安全性",
                     detail: nil,
                     symbol: "hand.raised",
-                    badgeColor: .systemBlue,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "隐私与安全性",
@@ -229,7 +229,7 @@ final class SettingsViewController: UITableViewController {
                     title: "诊断与日志",
                     detail: modeDetail,
                     symbol: "waveform.path.ecg",
-                    badgeColor: .systemGray,
+                    iconTint: ArcaTheme.secondaryText,
                     action: { [weak self] in
                         self?.pushDiagnosticsScreen()
                     }
@@ -238,12 +238,12 @@ final class SettingsViewController: UITableViewController {
                     title: "关于 Arca",
                     detail: "0.1.0",
                     symbol: "info.circle",
-                    badgeColor: .systemBlue,
+                    iconTint: ArcaTheme.accent,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "关于 Arca",
                             rows: [
-                                ("版本", "0.1.0 (D01-R2 首页视觉整改)"),
+                                ("版本", "0.1.0 (Graphite & Glacier Blue)"),
                                 ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
                                 ("最低系统版本", "iOS 16.0"),
                             ],
@@ -319,7 +319,7 @@ final class SettingsViewController: UITableViewController {
 
         let spec = rows(for: sec)[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: SettingsMenuCell.reuseID, for: indexPath) as! SettingsMenuCell
-        cell.configure(title: spec.title, detail: spec.detail, symbol: spec.symbol, badgeColor: spec.badgeColor)
+        cell.configure(title: spec.title, detail: spec.detail, symbol: spec.symbol, iconTint: spec.iconTint)
         return cell
     }
 
@@ -406,9 +406,10 @@ private final class SettingsAccountCardCell: UITableViewCell {
 
     func configure(account: AccountSnapshot, isPreviewMode: Bool) {
         if account.isSignedIn, let initial = account.avatarInitial {
-            avatarContainer.backgroundColor = .systemGray
+            avatarContainer.backgroundColor = ArcaTheme.accentTintFill
             avatarImageView.isHidden = true
             avatarInitialLabel.isHidden = false
+            avatarInitialLabel.textColor = ArcaTheme.accent
             avatarInitialLabel.text = initial
 
             titleLabel.text = account.displayName ?? "Apple 账户"
@@ -417,10 +418,10 @@ private final class SettingsAccountCardCell: UITableViewCell {
             statusLabel.text = isPreviewMode ? "界面预览账户 · 尚未接入真实认证" : "已登录"
             statusLabel.isHidden = false
         } else {
-            avatarContainer.backgroundColor = .systemGray4
+            avatarContainer.backgroundColor = ArcaTheme.subtleFill
             avatarInitialLabel.isHidden = true
             avatarImageView.isHidden = false
-            avatarImageView.tintColor = .white
+            avatarImageView.tintColor = ArcaTheme.secondaryText
             avatarImageView.image = UIImage(systemName: "person.fill")
 
             titleLabel.text = "登录 Apple 账户"
@@ -494,8 +495,9 @@ private final class SettingsMenuCell: UITableViewCell {
         fatalError("Programmatic UIKit only")
     }
 
-    func configure(title: String, detail: String?, symbol: String, badgeColor: UIColor) {
-        badgeView.backgroundColor = badgeColor
+    func configure(title: String, detail: String?, symbol: String, iconTint: UIColor) {
+        badgeView.backgroundColor = ArcaTheme.subtleFill
+        iconView.tintColor = iconTint
         let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         iconView.image = UIImage(systemName: symbol, withConfiguration: cfg)
         titleLabel.text = title
@@ -601,7 +603,7 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if environment.isPreviewModeAvailable && section == 0 {
-            return 2
+            return environment.store.mode == .debugPreview ? 3 : 2
         }
         return 3
     }
@@ -626,11 +628,26 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         cell.tintColor = ArcaTheme.accent
 
         if environment.isPreviewModeAvailable && indexPath.section == 0 {
+            if indexPath.row == 2 {
+                var cfg = UIListContentConfiguration.subtitleCell()
+                let isFault = (environment.store.statusCapsule?.tone == .error)
+                cfg.text = isFault ? "恢复预览连接" : "测试连接异常胶囊"
+                cfg.textProperties.color = isFault ? ArcaTheme.successStatus : ArcaTheme.accent
+                cfg.secondaryText = isFault
+                    ? "恢复后状态胶囊将显示绿色成功约 1.8 秒并淡出"
+                    : "触发红色常驻异常胶囊，验证持续显示与恢复过渡"
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cell.contentConfiguration = cfg
+                cell.accessoryType = .none
+                cell.selectionStyle = .default
+                return cell
+            }
+
             let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
             var cfg = UIListContentConfiguration.subtitleCell()
             cfg.text = mode.displayLabel
             cfg.secondaryText = (mode == .debugPreview)
-                ? "使用独立演示数据（Arca / YouTube / Delta）供视觉验收"
+                ? "使用独立演示数据（Delta / YouTube / Arca）供视觉验收"
                 : "真实空状态（未登录、未配对、无虚假应用与额度）"
             cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
             cell.contentConfiguration = cfg
@@ -657,6 +674,11 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard environment.isPreviewModeAvailable, indexPath.section == 0 else { return }
+        if indexPath.row == 2 {
+            ArcaTheme.mediumImpactHaptic()
+            environment.store.toggleSimulatedConnectionFault()
+            return
+        }
         let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
         ArcaTheme.selectionHaptic()
         environment.setDataMode(mode)

@@ -1,16 +1,11 @@
 import UIKit
 
-/// Arca Resource Library Home Screen (`资源库`) — Dark Liquid Glass · Purple Accent.
-/// - Compact, tightly balanced header:
-///   • Left: "资源库" + dynamic count badge [N] + "已安装的应用" subtitle (zero brand filler or redundant text).
-///   • Right: Two matched circular Liquid Glass buttons with Purple Accent icons:
-///     1. Refresh (`arrow.clockwise`) -> Refresh All (`全部续签`)
-///     2. Add (`plus`) -> Import IPA menu
-/// - Body: Independent floating Liquid Glass app cards with generous, clear spacing (12pt).
-/// - Strict interactions:
-///   • Tap card body -> no-op (zero navigation)
-///   • Long-press card -> native UIKit context menu (Renew / Details / Copy Bundle ID)
-///   • Tap card "续签" -> renew that single app
+/// Arca Resource Library (`资源库`) — Unified Graphite & Glacier Blue Design System.
+/// - Native UIKit large title (`资源库`) with native Safe Area handling and zero excessive top whitespace.
+/// - Top-right native Liquid Glass bar buttons: Refresh (Refresh All) + Add (Import IPA), tinted Glacier Blue (#8BBCEB).
+/// - Naturally fades out Refresh & Add whenever the top Status Capsule is visible, and restores them on dismissal,
+///   with zero vertical jump of the title or app list.
+/// - Independent Graphite Glass app cards with 12pt spacing; tap card body -> no-op; long-press -> native context menu.
 @MainActor
 final class LibraryViewController: UIViewController {
 
@@ -27,9 +22,12 @@ final class LibraryViewController: UIViewController {
     private weak var coordinator: ArcaCoordinator?
     private var observerID: UUID?
 
-    private let backdropView = ArcaAmbientBackdropView()
     private lazy var collectionView = makeCollectionView()
     private var dataSource: UICollectionViewDiffableDataSource<Section, Item>!
+
+    private var refreshBarItem: UIBarButtonItem!
+    private var addBarItem: UIBarButtonItem!
+    private var areActionButtonsHiddenForCapsule = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -54,8 +52,10 @@ final class LibraryViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = ArcaTheme.canvasBackground
         navigationItem.title = "资源库"
+        navigationItem.largeTitleDisplayMode = .always
 
-        configureBackdropAndCollectionView()
+        configureBarButtons()
+        configureCollectionView()
         configureDataSource()
         refreshAll(animating: false)
 
@@ -64,32 +64,72 @@ final class LibraryViewController: UIViewController {
         }
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.setNavigationBarHidden(true, animated: animated)
+    // MARK: - Native Glass Top Bar Buttons (Refresh All + Add)
+
+    private func configureBarButtons() {
+        let symbolCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+
+        let refresh = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.clockwise", withConfiguration: symbolCfg),
+            style: .plain,
+            target: self,
+            action: #selector(refreshAllTapped)
+        )
+        refresh.tintColor = ArcaTheme.accent
+        refresh.accessibilityLabel = "刷新全部应用"
+        refresh.accessibilityIdentifier = "arca.library.refreshAll"
+
+        let importMenu = UIMenu(children: [
+            UIAction(
+                title: "从文件导入 IPA",
+                image: UIImage(systemName: "doc.badge.plus")
+            ) { [weak self] _ in
+                ArcaTheme.lightImpactHaptic()
+                self?.coordinator?.presentIPAImport()
+            }
+        ])
+        let add = UIBarButtonItem(
+            title: nil,
+            image: UIImage(systemName: "plus", withConfiguration: symbolCfg),
+            primaryAction: nil,
+            menu: importMenu
+        )
+        add.tintColor = ArcaTheme.accent
+        add.accessibilityLabel = "添加应用"
+        add.accessibilityIdentifier = "arca.library.add"
+
+        self.refreshBarItem = refresh
+        self.addBarItem = add
+
+        // Visual order left-to-right: [ ↻  + ] in unified native Liquid Glass container
+        navigationItem.rightBarButtonItems = [add, refresh]
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        // Restore native navigation bar automatically when pushing secondary views (e.g. App Detail)
-        if navigationController?.topViewController !== self {
-            navigationController?.setNavigationBarHidden(false, animated: animated)
-        }
+    @objc private func refreshAllTapped() {
+        ArcaTheme.mediumImpactHaptic()
+        environment.store.refreshAllApps()
     }
 
-    // MARK: - Layout & Setup
+    private func syncBarButtonsWithCapsule(animated: Bool) {
+        let apps = environment.store.installedApps
+        refreshBarItem.isEnabled = !apps.isEmpty && environment.store.canRenew
 
-    private func configureBackdropAndCollectionView() {
-        backdropView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(backdropView)
+        let capsuleVisible = (environment.store.statusCapsule != nil)
+        guard capsuleVisible != areActionButtonsHiddenForCapsule else { return }
+        areActionButtonsHiddenForCapsule = capsuleVisible
+
+        let shouldAnimate = animated && !UIAccessibility.isReduceMotionEnabled
+        navigationItem.setRightBarButtonItems(
+            capsuleVisible ? [] : [addBarItem, refreshBarItem],
+            animated: shouldAnimate
+        )
+    }
+
+    // MARK: - Collection View
+
+    private func configureCollectionView() {
         view.addSubview(collectionView)
-
         NSLayoutConstraint.activate([
-            backdropView.topAnchor.constraint(equalTo: view.topAnchor),
-            backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
             collectionView.topAnchor.constraint(equalTo: view.topAnchor),
             collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -100,29 +140,29 @@ final class LibraryViewController: UIViewController {
     private func makeCollectionView() -> UICollectionView {
         let layout = UICollectionViewCompositionalLayout { [weak self] _, _ in
             let isEmpty = self?.environment.store.installedApps.isEmpty ?? true
-            let estHeight: CGFloat = isEmpty ? 124 : 84
+            let estHeight: CGFloat = isEmpty ? 112 : 78
             let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(estHeight))
             let item = NSCollectionLayoutItem(layoutSize: itemSize)
             let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
 
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = 12
-            section.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 24, trailing: 16)
+            section.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 20, trailing: 16)
 
-            let headerSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(74))
+            let headerSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(28))
             let header = NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: headerSize,
                 elementKind: UICollectionView.elementKindSectionHeader,
                 alignment: .top
             )
+            header.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4)
             section.boundarySupplementaryItems = [header]
             return section
         }
 
         let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        cv.backgroundColor = .clear
+        cv.backgroundColor = ArcaTheme.canvasBackground
         cv.alwaysBounceVertical = true
-        cv.showsVerticalScrollIndicator = false
         cv.translatesAutoresizingMaskIntoConstraints = false
         cv.delegate = self
         return cv
@@ -141,7 +181,7 @@ final class LibraryViewController: UIViewController {
             )
         }
 
-        let emptyReg = UICollectionView.CellRegistration<LibraryGlassEmptyStateCell, Void> { [weak self] cell, _, _ in
+        let emptyReg = UICollectionView.CellRegistration<LibraryEmptyStateCell, Void> { [weak self] cell, _, _ in
             guard let self else { return }
             let isLive = (self.environment.store.mode == .live)
             cell.configure(
@@ -152,11 +192,11 @@ final class LibraryViewController: UIViewController {
             )
         }
 
-        let headerReg = UICollectionView.SupplementaryRegistration<LibraryGlassHeaderView>(
+        let headerReg = UICollectionView.SupplementaryRegistration<LibrarySectionCountHeaderView>(
             elementKind: UICollectionView.elementKindSectionHeader
         ) { [weak self] header, _, _ in
             guard let self else { return }
-            self.applyHeader(header)
+            header.configure(count: self.environment.store.installedApps.count)
         }
 
         dataSource = UICollectionViewDiffableDataSource<Section, Item>(collectionView: collectionView) {
@@ -174,23 +214,9 @@ final class LibraryViewController: UIViewController {
         }
     }
 
-    private func applyHeader(_ header: LibraryGlassHeaderView) {
-        let apps = environment.store.installedApps
-        header.configure(
-            appCount: apps.count,
-            canRefreshAll: !apps.isEmpty && environment.store.canRenew,
-            onRefreshAll: { [weak self] in
-                ArcaTheme.mediumImpactHaptic()
-                self?.environment.store.renewAllApps()
-            },
-            onImportIPA: { [weak self] in
-                ArcaTheme.lightImpactHaptic()
-                self?.coordinator?.presentIPAImport()
-            }
-        )
-    }
-
     private func refreshAll(animating: Bool) {
+        syncBarButtonsWithCapsule(animated: animating)
+
         let existing = dataSource.snapshot()
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
         snap.appendSections([.apps])
@@ -213,8 +239,8 @@ final class LibraryViewController: UIViewController {
         if let header = collectionView.supplementaryView(
             forElementKind: UICollectionView.elementKindSectionHeader,
             at: IndexPath(item: 0, section: 0)
-        ) as? LibraryGlassHeaderView {
-            applyHeader(header)
+        ) as? LibrarySectionCountHeaderView {
+            header.configure(count: apps.count)
         }
     }
 }
@@ -297,276 +323,63 @@ extension LibraryViewController: UICollectionViewDelegate {
     }
 }
 
-// MARK: - Compact Resource Library Header ("资源库 [N]" + "已安装的应用" + [↻] [+])
+// MARK: - Compact Restrained Section Header ("已安装的应用 [3]")
 
 @MainActor
-private final class LibraryGlassHeaderView: UICollectionReusableView {
-
-    private let titleLabel = ArcaTheme.label("资源库", style: .largeTitle, weight: .bold, color: ArcaTheme.primaryText, lines: 1)
-    private let countBadgeContainer = UIView()
-    private let countBadgeLabel = ArcaTheme.label("0", style: .subheadline, weight: .semibold, color: ArcaTheme.accentHighlight, lines: 1)
-    private let subtitleLabel = ArcaTheme.label("已安装的应用", style: .subheadline, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
-
-    private let glassButtonsContainer = UIVisualEffectView(effect: nil)
-    private let refreshButton = CircularLiquidGlassIconButton(symbol: "arrow.clockwise", accessibilityLabel: "全部续签")
-    private let addButton = CircularLiquidGlassIconButton(symbol: "plus", accessibilityLabel: "添加应用")
-
-    private var onRefreshAll: (() -> Void)?
-    private var onImportIPA: (() -> Void)?
+private final class LibrarySectionCountHeaderView: UICollectionReusableView {
+    private let subtitleLabel = ArcaTheme.label("已安装的应用", style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let badgeView = UIView()
+    private let badgeLabel = ArcaTheme.label("0", style: .caption1, weight: .semibold, color: ArcaTheme.secondaryText, lines: 1)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        setup()
-        applyGlassContainer()
+        badgeLabel.font = ArcaTheme.monospacedDigitFont(for: .caption1, weight: .semibold)
+        badgeLabel.textAlignment = .center
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleReduceTransparencyChanged),
-            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil
-        )
+        badgeView.translatesAutoresizingMaskIntoConstraints = false
+        badgeView.backgroundColor = ArcaTheme.subtleFill
+        badgeView.layer.cornerCurve = .continuous
+        badgeView.layer.cornerRadius = ArcaTheme.Radius.badge
+        badgeView.addSubview(badgeLabel)
+
+        let row = UIStackView(arrangedSubviews: [subtitleLabel, badgeView, UIView()])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 7
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+
+        NSLayoutConstraint.activate([
+            badgeView.heightAnchor.constraint(equalToConstant: 20),
+            badgeView.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
+            badgeLabel.topAnchor.constraint(equalTo: badgeView.topAnchor, constant: 1),
+            badgeLabel.bottomAnchor.constraint(equalTo: badgeView.bottomAnchor, constant: -1),
+            badgeLabel.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor, constant: 7),
+            badgeLabel.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -7),
+
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("Programmatic UIKit only")
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        applyGlassContainer()
-        updateCountBadgeAppearance()
-    }
-
-    @objc private func handleReduceTransparencyChanged() {
-        applyGlassContainer()
-        refreshButton.refreshSurface()
-        addButton.refreshSurface()
-    }
-
-    private func setup() {
-        countBadgeLabel.font = ArcaTheme.monospacedDigitFont(for: .subheadline, weight: .semibold)
-        countBadgeLabel.textAlignment = .center
-        countBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        countBadgeContainer.translatesAutoresizingMaskIntoConstraints = false
-        countBadgeContainer.layer.cornerCurve = .continuous
-        countBadgeContainer.layer.cornerRadius = 11
-        countBadgeContainer.addSubview(countBadgeLabel)
-        updateCountBadgeAppearance()
-
-        let titleRow = UIStackView(arrangedSubviews: [titleLabel, countBadgeContainer])
-        titleRow.axis = .horizontal
-        titleRow.alignment = .center
-        titleRow.spacing = 9
-
-        let leftStack = UIStackView(arrangedSubviews: [titleRow, subtitleLabel])
-        leftStack.axis = .vertical
-        leftStack.alignment = .leading
-        leftStack.spacing = 4
-        leftStack.translatesAutoresizingMaskIntoConstraints = false
-
-        refreshButton.accessibilityIdentifier = "arca.library.refreshAll"
-        refreshButton.addAction(UIAction { [weak self] _ in
-            self?.onRefreshAll?()
-        }, for: .touchUpInside)
-
-        addButton.accessibilityIdentifier = "arca.library.add"
-        addButton.showsMenuAsPrimaryAction = true
-        addButton.menu = UIMenu(children: [
-            UIAction(
-                title: "从文件导入 IPA",
-                image: UIImage(systemName: "doc.badge.plus")
-            ) { [weak self] _ in
-                self?.onImportIPA?()
-            }
-        ])
-
-        let buttonsStack = UIStackView(arrangedSubviews: [refreshButton, addButton])
-        buttonsStack.axis = .horizontal
-        buttonsStack.alignment = .center
-        buttonsStack.spacing = 10
-        buttonsStack.translatesAutoresizingMaskIntoConstraints = false
-
-        glassButtonsContainer.translatesAutoresizingMaskIntoConstraints = false
-        glassButtonsContainer.contentView.addSubview(buttonsStack)
-
-        addSubview(leftStack)
-        addSubview(glassButtonsContainer)
-
-        NSLayoutConstraint.activate([
-            countBadgeContainer.heightAnchor.constraint(equalToConstant: 22),
-            countBadgeContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 30),
-            countBadgeLabel.topAnchor.constraint(equalTo: countBadgeContainer.topAnchor, constant: 1),
-            countBadgeLabel.bottomAnchor.constraint(equalTo: countBadgeContainer.bottomAnchor, constant: -1),
-            countBadgeLabel.leadingAnchor.constraint(equalTo: countBadgeContainer.leadingAnchor, constant: 9),
-            countBadgeLabel.trailingAnchor.constraint(equalTo: countBadgeContainer.trailingAnchor, constant: -9),
-
-            leftStack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            leftStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            leftStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            leftStack.trailingAnchor.constraint(lessThanOrEqualTo: glassButtonsContainer.leadingAnchor, constant: -12),
-
-            buttonsStack.topAnchor.constraint(equalTo: glassButtonsContainer.contentView.topAnchor),
-            buttonsStack.leadingAnchor.constraint(equalTo: glassButtonsContainer.contentView.leadingAnchor),
-            buttonsStack.trailingAnchor.constraint(equalTo: glassButtonsContainer.contentView.trailingAnchor),
-            buttonsStack.bottomAnchor.constraint(equalTo: glassButtonsContainer.contentView.bottomAnchor),
-
-            glassButtonsContainer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            glassButtonsContainer.centerYAnchor.constraint(equalTo: titleRow.centerYAnchor),
-        ])
-    }
-
-    private func updateCountBadgeAppearance() {
-        let scale = max(traitCollection.displayScale, 2.0)
-        countBadgeContainer.backgroundColor = ArcaTheme.accentTintFill
-        countBadgeContainer.layer.borderWidth = 1.0 / scale
-        countBadgeContainer.layer.borderColor = ArcaTheme.accentGlassBorder.resolvedColor(with: traitCollection).cgColor
-    }
-
-    private func applyGlassContainer() {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !UIAccessibility.isReduceTransparencyEnabled {
-            let container = UIGlassContainerEffect()
-            container.spacing = 10
-            glassButtonsContainer.effect = container
-            return
-        }
-        #endif
-        glassButtonsContainer.effect = nil
-    }
-
-    func configure(
-        appCount: Int,
-        canRefreshAll: Bool,
-        onRefreshAll: @escaping () -> Void,
-        onImportIPA: @escaping () -> Void
-    ) {
-        self.onRefreshAll = onRefreshAll
-        self.onImportIPA = onImportIPA
-        countBadgeLabel.text = "\(appCount)"
-        countBadgeContainer.accessibilityLabel = "共 \(appCount) 个已安装应用"
-        refreshButton.isEnabled = canRefreshAll
-        refreshButton.alpha = canRefreshAll ? 1.0 : 0.45
+    func configure(count: Int) {
+        badgeLabel.text = "\(count)"
+        badgeView.accessibilityLabel = "已安装 \(count) 个应用"
     }
 }
 
-// MARK: - Circular Liquid Glass Header Icon Button
+// MARK: - Graphite Glass Empty State Cell (Honest Live Mode)
 
 @MainActor
-private final class CircularLiquidGlassIconButton: UIButton {
-    private let symbolName: String
-    private let blurBackdrop = UIVisualEffectView(effect: nil)
-    private let rimView = GlassSpecularRimView(cornerRadius: 21)
-
-    init(symbol: String, accessibilityLabel: String) {
-        self.symbolName = symbol
-        super.init(frame: .zero)
-        self.accessibilityLabel = accessibilityLabel
-        setup()
-        refreshSurface()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic UIKit only")
-    }
-
-    private func setup() {
-        translatesAutoresizingMaskIntoConstraints = false
-
-        blurBackdrop.isUserInteractionEnabled = false
-        blurBackdrop.clipsToBounds = true
-        blurBackdrop.layer.cornerCurve = .continuous
-        blurBackdrop.translatesAutoresizingMaskIntoConstraints = false
-        insertSubview(blurBackdrop, at: 0)
-
-        rimView.translatesAutoresizingMaskIntoConstraints = false
-        rimView.isUserInteractionEnabled = false
-        blurBackdrop.contentView.addSubview(rimView)
-
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 42),
-            heightAnchor.constraint(equalToConstant: 42),
-
-            blurBackdrop.topAnchor.constraint(equalTo: topAnchor),
-            blurBackdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
-            blurBackdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
-            blurBackdrop.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            rimView.topAnchor.constraint(equalTo: blurBackdrop.contentView.topAnchor),
-            rimView.leadingAnchor.constraint(equalTo: blurBackdrop.contentView.leadingAnchor),
-            rimView.trailingAnchor.constraint(equalTo: blurBackdrop.contentView.trailingAnchor),
-            rimView.bottomAnchor.constraint(equalTo: blurBackdrop.contentView.bottomAnchor),
-        ])
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        blurBackdrop.layer.cornerRadius = bounds.height / 2
-    }
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -2, dy: -2).contains(point)
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        refreshSurface()
-    }
-
-    func refreshSurface() {
-        let icon = UIImage(
-            systemName: symbolName,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-        )
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        let isDark = (traitCollection.userInterfaceStyle == .dark)
-
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !reduceTransparency {
-            blurBackdrop.isHidden = true
-            blurBackdrop.effect = nil
-
-            var cfg = UIButton.Configuration.glass()
-            cfg.image = icon
-            cfg.baseForegroundColor = ArcaTheme.accentHighlight
-            cfg.baseBackgroundColor = ArcaTheme.nativeGlassCardTint
-            cfg.cornerStyle = .capsule
-            cfg.contentInsets = .zero
-            configuration = cfg
-            return
-        }
-        #endif
-
-        blurBackdrop.isHidden = reduceTransparency
-        blurBackdrop.effect = reduceTransparency
-            ? nil
-            : UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
-        blurBackdrop.contentView.backgroundColor = ArcaTheme.glassCardTint
-
-        var cfg = UIButton.Configuration.plain()
-        cfg.image = icon
-        cfg.baseForegroundColor = ArcaTheme.accentHighlight
-        cfg.cornerStyle = .capsule
-        cfg.contentInsets = .zero
-        if reduceTransparency {
-            cfg.background.backgroundColor = ArcaTheme.surfaceBackground
-            cfg.background.strokeColor = ArcaTheme.accentGlassBorder
-            cfg.background.strokeWidth = 1.0 / max(traitCollection.displayScale, 2.0)
-        }
-        configuration = cfg
-    }
-}
-
-// MARK: - Glass Empty State Cell (Honest Live Mode)
-
-@MainActor
-private final class LibraryGlassEmptyStateCell: UICollectionViewCell {
+private final class LibraryEmptyStateCell: UICollectionViewCell {
     private let glassView = UIVisualEffectView(effect: nil)
-    private let rimView = GlassSpecularRimView(cornerRadius: ArcaTheme.Radius.card)
     private let titleLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText)
     private let subtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText)
 
@@ -580,14 +393,11 @@ private final class LibraryGlassEmptyStateCell: UICollectionViewCell {
         glassView.layer.cornerCurve = .continuous
         contentView.addSubview(glassView)
 
-        rimView.translatesAutoresizingMaskIntoConstraints = false
-        glassView.contentView.addSubview(rimView)
-
         let stack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
         stack.axis = .vertical
         stack.spacing = 6
         stack.isLayoutMarginsRelativeArrangement = true
-        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 22, leading: 18, bottom: 22, trailing: 18)
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 18, leading: 16, bottom: 18, trailing: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
         glassView.contentView.addSubview(stack)
 
@@ -596,11 +406,6 @@ private final class LibraryGlassEmptyStateCell: UICollectionViewCell {
             glassView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             glassView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             glassView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
-            rimView.topAnchor.constraint(equalTo: glassView.contentView.topAnchor),
-            rimView.leadingAnchor.constraint(equalTo: glassView.contentView.leadingAnchor),
-            rimView.trailingAnchor.constraint(equalTo: glassView.contentView.trailingAnchor),
-            rimView.bottomAnchor.constraint(equalTo: glassView.contentView.bottomAnchor),
 
             stack.topAnchor.constraint(equalTo: glassView.contentView.topAnchor),
             stack.leadingAnchor.constraint(equalTo: glassView.contentView.leadingAnchor),
@@ -620,26 +425,26 @@ private final class LibraryGlassEmptyStateCell: UICollectionViewCell {
     }
 
     private func applySurface() {
-        let isDark = (traitCollection.userInterfaceStyle == .dark)
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        let scale = max(traitCollection.displayScale, 2.0)
+
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), !reduceTransparency {
             let glass = UIGlassEffect(style: .regular)
-            glass.tintColor = ArcaTheme.nativeGlassCardTint
+            glass.tintColor = ArcaTheme.nativeGlassTint
             glassView.effect = glass
             glassView.backgroundColor = nil
             glassView.cornerConfiguration = .uniformCorners(radius: .fixed(Double(ArcaTheme.Radius.card)))
+            glassView.layer.borderWidth = 0
             return
         }
         #endif
+
+        glassView.effect = nil
+        glassView.backgroundColor = ArcaTheme.surfaceBackground
         glassView.layer.cornerRadius = ArcaTheme.Radius.card
-        if !reduceTransparency {
-            glassView.effect = UIBlurEffect(style: isDark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
-            glassView.contentView.backgroundColor = ArcaTheme.glassCardTint
-        } else {
-            glassView.effect = nil
-            glassView.backgroundColor = ArcaTheme.surfaceBackground
-        }
+        glassView.layer.borderWidth = 1.0 / scale
+        glassView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
     }
 
     func configure(title: String, subtitle: String) {

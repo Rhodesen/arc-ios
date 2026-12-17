@@ -9,16 +9,19 @@ struct ArcaTabDestination {
     let navigationController: UINavigationController
 }
 
-/// Pure native UITabBarController hosting Arca's 3 primary tabs (`资料库`, `空间`, `设置`)
-/// and the Rex-style in-app floating task capsule anchored strictly beneath the Dynamic Island.
-/// Delegates all tab bar Liquid Glass rendering, layout, contrast, and safe areas strictly to UIKit.
+/// Pure native UITabBarController hosting Arca's 3 primary tabs (`资源库`, `空间`, `设置`)
+/// and the Graphite Glass status capsule beneath the Dynamic Island.
+/// - Selected tab: Glacier Blue (#8BBCEB)
+/// - Unselected tabs: Mist Silver Gray (#A5ADB6)
+/// - Native Liquid Glass container on iOS 26+, clean Graphite Gray fallback on iOS 16–25.
 @MainActor
 final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate {
 
     private let destinations: [ArcaTabDestination]
     private let environment: ArcaEnvironment
-    private let taskCapsuleOverlay = ArcaTaskCapsuleOverlay()
+    private let statusCapsuleOverlay = ArcaTaskCapsuleOverlay()
     private var observerID: UUID?
+    private var didTriggerStartupCheck = false
 
     init(destinations: [ArcaTabDestination], environment: ArcaEnvironment) {
         self.destinations = destinations
@@ -42,7 +45,7 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ArcaTheme.canvasBackground
-        tabBar.tintColor = ArcaTheme.accent
+        configureTabBarAppearance()
         delegate = self
 
         #if compiler(>=6.2)
@@ -63,32 +66,56 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
             return dest.navigationController
         }
 
-        mountTaskCapsuleOverlay()
+        mountStatusCapsuleOverlay()
     }
 
-    private func mountTaskCapsuleOverlay() {
-        taskCapsuleOverlay.translatesAutoresizingMaskIntoConstraints = false
-        taskCapsuleOverlay.onCancelTask = { [weak self] in
-            self?.environment.store.cancelActiveTask()
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didTriggerStartupCheck else { return }
+        didTriggerStartupCheck = true
+        environment.store.checkConnectionOnLaunch()
+    }
+
+    private func configureTabBarAppearance() {
+        tabBar.tintColor = ArcaTheme.accent
+        tabBar.unselectedItemTintColor = ArcaTheme.secondaryText
+
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // Preserve system iOS 26+ native Liquid Glass tab bar capsule without custom background override.
+            return
         }
-        taskCapsuleOverlay.onRetryTask = { [weak self] in
-            self?.environment.store.retryActiveTask()
+        #endif
+
+        // Restrained Graphite Gray native tab bar on iOS 16–25
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        appearance.backgroundColor = ArcaTheme.surfaceBackground.withAlphaComponent(0.92)
+        appearance.stackedLayoutAppearance.selected.iconColor = ArcaTheme.accent
+        appearance.stackedLayoutAppearance.selected.titleTextAttributes = [.foregroundColor: ArcaTheme.accent]
+        appearance.stackedLayoutAppearance.normal.iconColor = ArcaTheme.secondaryText
+        appearance.stackedLayoutAppearance.normal.titleTextAttributes = [.foregroundColor: ArcaTheme.secondaryText]
+        tabBar.standardAppearance = appearance
+        tabBar.scrollEdgeAppearance = appearance
+    }
+
+    private func mountStatusCapsuleOverlay() {
+        statusCapsuleOverlay.translatesAutoresizingMaskIntoConstraints = false
+        statusCapsuleOverlay.onAutoDismiss = { [weak self] id in
+            self?.environment.store.clearTransientCapsule(matchingID: id)
         }
-        taskCapsuleOverlay.onDismissTask = { [weak self] in
-            self?.environment.store.dismissActiveTask()
-        }
-        view.addSubview(taskCapsuleOverlay)
+        view.addSubview(statusCapsuleOverlay)
         NSLayoutConstraint.activate([
-            taskCapsuleOverlay.topAnchor.constraint(equalTo: view.topAnchor),
-            taskCapsuleOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            taskCapsuleOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            taskCapsuleOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            statusCapsuleOverlay.topAnchor.constraint(equalTo: view.topAnchor),
+            statusCapsuleOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            statusCapsuleOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            statusCapsuleOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
-        taskCapsuleOverlay.render(snapshot: environment.store.activeTask)
+        statusCapsuleOverlay.render(model: environment.store.statusCapsule)
         observerID = environment.addObserver { [weak self] in
             guard let self else { return }
-            self.taskCapsuleOverlay.render(snapshot: self.environment.store.activeTask)
+            self.statusCapsuleOverlay.render(model: self.environment.store.statusCapsule)
         }
     }
 

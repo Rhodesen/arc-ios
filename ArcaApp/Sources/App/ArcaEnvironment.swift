@@ -57,6 +57,7 @@ final class ArcaEnvironment {
             #endif
         }
         bindStore()
+        store.checkConnectionOnLaunch()
         notifyObservers()
     }
 

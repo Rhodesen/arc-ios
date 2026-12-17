@@ -1,17 +1,21 @@
-# ArcaApp (Stage 1 Home Visual Overhaul + In-App Floating Task Capsule — D01-R2)
+# ArcaApp — Unified Graphite & Glacier Blue Design System (D01-R4)
 
-Pure UIKit, Apple native system-blue & semantic neutral product UI target for **Arca** (`MinimumOSVersion = 16.0`, single Bundle ID, zero ActivityKit / Widget Extension).
+Pure UIKit, single-target iOS application (`MinimumOSVersion = 16.0`, zero SwiftUI, zero ActivityKit / Widget Extension).
 
-## Architecture
+## Unified Design Tokens (`Sources/DesignSystem/ArcaTheme.swift`)
 
-- **In-App Floating Task Capsule (`Sources/Navigation/ArcaTaskCapsuleOverlay.swift`)**:
-  - Hosted on `ArcaTabBarController`, anchored directly beneath iPhone's native Dynamic Island / top safe area (`safeAreaLayoutGuide.topAnchor + 4`) with pass-through hit testing.
-  - Native `UIGlassEffect(.regular)` on iOS 26+, native `UIBlurEffect(.systemChromeMaterial)` on iOS 16–25, opaque semantic surface when Reduce Transparency is enabled.
-  - Completely hidden when idle (`activeTask == nil`); expands on tap into a detailed task panel (real progress, live elapsed timer, timestamped logs, cancel/retry/close actions) and auto-dismisses when completed.
-  - Live mode (`ArcaLiveEmptyStore`) strictly keeps `activeTask == nil` until real P05/P06 signing, install, and renewal engines are connected.
-- **Home (`LibraryViewController` + `LibraryAppCell`)**:
-  - `Arca` large title + `Application Library` subtitle + refined native circular `+` button (no home avatar).
-  - `已安装应用` header + lightweight `systemBlue` `全部续签`.
-  - App cards with original aspect-preserved app icon, name, developer signing subtitle, interactive right-side validity pill (`6 DAYS` / `1 DAY` / `EXPIRED` / `UNKNOWN` / spinner / `DONE` — zero horizontal progress bar), and isolated tap behavior.
-- **Bottom Navigation (`ArcaTabBarController`)**:
-  - Stock native `UITabBarController` (`资料库`, `空间`, `设置`), native iOS 26 Liquid Glass (`tabBarMinimizeBehavior = .never`), native iOS 16–25 fallback, selection haptics.
+- **Background**: Deep Titanium Black `#080B0E`
+- **Glass / Grouped Surface**: Graphite Gray `#20252B`
+- **Accent**: Glacier Blue `#8BBCEB`
+- **Secondary**: Mist Silver Gray `#A5ADB6`
+- **Primary Text**: Soft White `#F2F4F7`
+- **Semantic Status**: Restrained Green `#5EC28B`, Measured Amber `#E0A254`, System Red
+- Zero purple glow, zero decorative gradients, zero heavy shadows.
+
+## Key Modules
+
+- `Sources/Screens/Library/LibraryViewController.swift`: Native iOS 26/27 large title (`资源库`), native Glacier Blue Refresh & Add bar buttons that smoothly fade out while the top status capsule is visible and restore without layout shift, independent Graphite Glass cards with 12pt spacing, tap no-op + long-press native context menu.
+- `Sources/Screens/Library/LibraryAppCell.swift`: Unified Graphite Glass cards (`UIGlassEffect(.regular)` on iOS 26+, Graphite `#20252B` fallback on iOS 16–25) with unified Glacier Blue glass `续签` button.
+- `Sources/Navigation/ArcaTaskCapsuleOverlay.swift`: Custom in-app Graphite Glass status capsule beneath the Dynamic Island (startup connection check, 1.8s success fade-out, ongoing task display, persistent error until recovery).
+- `Sources/Navigation/ArcaTabBarController.swift`: Native 3-tab Liquid Glass `UITabBarController` (`资源库`, `空间`, `设置`, Glacier Blue selected / Mist Silver unselected).
+- `Sources/Screens/Settings/SettingsViewController.swift`: Restrained Graphite & Glacier Blue inset-grouped Settings with zero background glow or decorative gradients.

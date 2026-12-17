@@ -42,34 +42,24 @@ enum ArcaAppearancePreference: Int, CaseIterable, Sendable {
     }
 }
 
-// MARK: - In-App Floating Task Capsule Models (Real Task Integration Seam)
+// MARK: - Custom In-App Status Capsule Models (Non-ActivityKit, Graphite Glass)
 
-enum ArcaTaskPhase: Equatable, Sendable {
-    case running
-    case succeeded
-    case failed
-    case cancelled
+enum ArcaCapsuleTone: Equatable, Sendable {
+    case active     // Glacier Blue (#8BBCEB) — checking / pairing / refreshing / renewing
+    case success    // Restrained Green — connected / recovered / done (fades out after ~1.8s)
+    case error      // System Red — persistent failure until genuinely recovered
 }
 
-struct ArcaTaskLogEntry: Equatable, Sendable {
-    let timestamp: Date
-    let message: String
-}
-
-/// Real-data-ready snapshot for the in-app floating capsule below the Dynamic Island.
-/// `progress` is strictly optional: `nil` when the underlying task only emits stage milestones
-/// (never fabricated or guessed).
-struct ArcaTaskSnapshot: Equatable, Sendable {
+/// Concise, user-facing status displayed in the top floating graphite glass capsule below the Dynamic Island.
+/// Strictly omits verbose logs and low-level network jargon.
+struct ArcaStatusCapsuleModel: Equatable, Sendable {
     let id: String
-    let title: String
-    let statusText: String
-    let phase: ArcaTaskPhase
-    let progress: Double?
-    let startedAt: Date
-    let endedAt: Date?
-    let logs: [ArcaTaskLogEntry]
-    let canCancel: Bool
-    let canRetry: Bool
+    let message: String
+    let tone: ArcaCapsuleTone
+    let isLoading: Bool
+    /// When non-nil, fades out automatically after this interval (e.g., 1.8s on success).
+    /// Nil for ongoing tasks and persistent errors until real recovery.
+    let autoDismissAfter: TimeInterval?
 }
 
 // MARK: - Account Models (P04 Integration Seam)

@@ -1,90 +1,84 @@
 import UIKit
 
-/// Arca Design System — Dark Liquid Glass · Purple Accent · Pure UIKit.
-/// Uses genuine iOS 26 `UIGlassEffect` / `.glass()` where available and native `UIBlurEffect`
-/// with optical specular borders on iOS 16–25 (never cheap flat `alpha` faking).
+/// Arca Unified Design System — Graphite & Glacier Blue · Pure UIKit.
+/// Single centralized source of truth for all colors, surfaces, typography, and haptics.
+/// Zero purple accents, zero ambient glows, zero decorative gradients, zero heavy shadows.
 @MainActor
 enum ArcaTheme {
 
-    // MARK: - Purple Liquid Glass Palette
+    // MARK: - Core Tokens (Graphite & Glacier Blue)
 
-    /// Primary Arca Purple accent (luminous lavender-violet in Dark, refined royal violet in Light).
-    static let accent = dynamic(light: 0x6D4AFF, dark: 0xA78BFA)
+    /// Primary canvas background: Deep Titanium Black (#080B0E) in Dark / crisp neutral in Light.
+    static let canvasBackground = dynamic(light: 0xF3F5F7, dark: 0x080B0E)
 
-    /// Brighter highlight purple for glass button foregrounds & active badges.
-    static let accentHighlight = dynamic(light: 0x5B35F5, dark: 0xC4B5FD)
+    /// Elevated glass / grouped surface: Graphite Gray (#20252B) in Dark / clean white in Light.
+    static let surfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x20252B)
 
-    /// Subtle translucent purple tint for glass buttons & count pills.
+    /// Restrained interactive accent: Glacier Blue (#8BBCEB) in Dark / accessible Glacier Blue in Light.
+    static let accent = dynamic(light: 0x2F6FAE, dark: 0x8BBCEB)
+
+    /// Low-contrast Glacier Blue fill for restrained glass buttons & chips.
     static let accentTintFill = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x8B5CF6).withAlphaComponent(0.20)
-            : colorFromHex(0x6D4AFF).withAlphaComponent(0.12)
+            ? colorFromHex(0x8BBCEB).withAlphaComponent(0.14)
+            : colorFromHex(0x2F6FAE).withAlphaComponent(0.11)
     }
 
-    /// Delicate luminous purple edge rim for glass pills/buttons.
-    static let accentGlassBorder = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? colorFromHex(0xC4B5FD).withAlphaComponent(0.30)
-            : colorFromHex(0x6D4AFF).withAlphaComponent(0.24)
-    }
+    /// Secondary neutral ink: Mist Silver Gray (#A5ADB6) in Dark / slate gray in Light.
+    static let secondaryText = dynamic(light: 0x5E6772, dark: 0xA5ADB6)
 
-    /// Deep obsidian dark canvas for Dark Liquid Glass (adapts cleanly in Light mode).
-    static let canvasBackground = dynamic(light: 0xF5F4F8, dark: 0x06050B)
+    /// Primary ink: Soft White (#F2F4F7) in Dark / deep graphite in Light.
+    static let primaryText = dynamic(light: 0x11161C, dark: 0xF2F4F7)
 
-    /// Elevated grouped surface for secondary inset-grouped screens (Settings, Detail).
-    static let surfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x15131F)
+    /// Tertiary muted ink for subtle metadata and disabled states.
+    static let tertiaryText = dynamic(light: 0x8B949E, dark: 0x6E7781)
 
-    /// Subtle semantic fill for neutral pills and compact wells.
+    /// Subtle semantic fill for tracks, icon wells, and count badges.
     static let subtleFill = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0xA78BFA).withAlphaComponent(0.11)
-            : UIColor.tertiarySystemFill.resolvedColor(with: traits)
+            ? colorFromHex(0xA5ADB6).withAlphaComponent(0.13)
+            : colorFromHex(0x20252B).withAlphaComponent(0.07)
     }
 
-    /// Whisper-subtle ambient tint layered inside Liquid Glass cards (never solid purple!).
-    static let glassCardTint = UIColor { traits in
+    /// Subtle graphite tint passed to iOS 26 UIGlassEffect so surfaces stay cohesive across Dark/Light.
+    static let nativeGlassTint = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x1E192E).withAlphaComponent(0.46)
-            : UIColor.white.withAlphaComponent(0.55)
+            ? colorFromHex(0x20252B).withAlphaComponent(0.32)
+            : UIColor.white.withAlphaComponent(0.34)
     }
 
-    /// iOS 26 UIGlassEffect whisper tint so dark glass picks up subtle violet depth without turning opaque.
-    static let nativeGlassCardTint = UIColor { traits in
+    /// Slightly denser graphite tint for the top floating status capsule for clear contrast over nav bar.
+    static let capsuleGlassTint = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x2B2144).withAlphaComponent(0.22)
-            : colorFromHex(0xF3F0FF).withAlphaComponent(0.28)
+            ? colorFromHex(0x20252B).withAlphaComponent(0.56)
+            : UIColor.white.withAlphaComponent(0.68)
     }
 
-    /// Semantic status colors.
-    static let successStatus = UIColor.systemGreen
-    static let warningStatus = dynamic(light: 0xE67E00, dark: 0xFF9F43)
-    static let warningTintFill = UIColor { traits in
+    /// Fine architectural hairline border for glass/graphite surfaces.
+    static let hairlineBorder = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0xFF9F43).withAlphaComponent(0.18)
-            : colorFromHex(0xE67E00).withAlphaComponent(0.14)
+            ? UIColor.white.withAlphaComponent(0.10)
+            : UIColor.black.withAlphaComponent(0.08)
     }
-    static let warningGlassBorder = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? colorFromHex(0xFFB86C).withAlphaComponent(0.32)
-            : colorFromHex(0xE67E00).withAlphaComponent(0.26)
-    }
+
+    /// Semantic status colors (restrained & purposeful).
+    static let successStatus = dynamic(light: 0x2E8B57, dark: 0x5EC28B)
+    static let warningStatus = dynamic(light: 0xC47B1B, dark: 0xE0A254)
     static let errorStatus = UIColor.systemRed
-    static let errorTintFill = UIColor.systemRed.withAlphaComponent(0.18)
 
-    /// Subtle cool-lavender secondary text for normal expiry info on Dark Liquid Glass cards.
-    static let expiryNormalText = dynamic(light: 0x5C5870, dark: 0xB8B2CC)
-
-    /// Semantic text & separator hierarchy.
-    static let primaryText = UIColor.label
-    static let secondaryText = UIColor.secondaryLabel
-    static let tertiaryText = UIColor.tertiaryLabel
-    static let separator = UIColor.separator
+    /// Semantic separator.
+    static let separator = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.10)
+            : UIColor.separator.resolvedColor(with: traits)
+    }
 
     // MARK: - Metrics
 
     enum Radius {
-        static let icon: CGFloat = 12
-        static let card: CGFloat = 22
+        static let icon: CGFloat = 11
+        static let card: CGFloat = 20
+        static let badge: CGFloat = 10
     }
 
     // MARK: - Color Helpers
@@ -137,6 +131,7 @@ enum ArcaTheme {
 
     // MARK: - Navigation Bar Configuration
 
+    /// Configures native large titles and Glacier Blue tint without stripping iOS 26 Liquid Glass chrome.
     static func configureNavigationBar(_ navigationBar: UINavigationBar, prefersLargeTitles: Bool = true) {
         navigationBar.prefersLargeTitles = prefersLargeTitles
         navigationBar.tintColor = accent
@@ -158,7 +153,7 @@ enum ArcaTheme {
 
     // MARK: - App Icon Resolution
 
-    static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 50) -> UIImage? {
+    static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 48) -> UIImage? {
         switch descriptor {
         case .iconFile(let path):
             return UIImage(contentsOfFile: path)
@@ -186,86 +181,6 @@ enum ArcaTheme {
                 let origin = CGPoint(x: (size - imgSize.width) / 2, y: (size - imgSize.height) / 2)
                 img.draw(at: origin)
             }
-        }
-    }
-}
-
-// MARK: - Subtle Dark Liquid Glass Ambient Backdrop
-
-/// Restrained GPU-light ambient purple light field behind Dark Liquid Glass surfaces.
-/// Gives native UIGlassEffect / UIBlurEffect subtle optical refraction without loud gradients or bitmaps.
-@MainActor
-final class ArcaAmbientBackdropView: UIView {
-
-    private let primaryGlow = CAGradientLayer()
-    private let secondaryGlow = CAGradientLayer()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        backgroundColor = ArcaTheme.canvasBackground
-
-        primaryGlow.type = .radial
-        primaryGlow.startPoint = CGPoint(x: 0.5, y: 0.5)
-        primaryGlow.endPoint = CGPoint(x: 1.0, y: 1.0)
-        layer.addSublayer(primaryGlow)
-
-        secondaryGlow.type = .radial
-        secondaryGlow.startPoint = CGPoint(x: 0.5, y: 0.5)
-        secondaryGlow.endPoint = CGPoint(x: 1.0, y: 1.0)
-        layer.addSublayer(secondaryGlow)
-
-        updateColors()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic UIKit only")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let w = bounds.width
-        // Top-right soft violet silk aura behind header buttons & upper cards
-        primaryGlow.frame = CGRect(x: w * 0.22, y: -60, width: w * 0.92, height: 340)
-        // Whisper-subtle deep indigo glow behind the card list for gentle glass refraction
-        secondaryGlow.frame = CGRect(x: -w * 0.25, y: 150, width: w * 0.95, height: 360)
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        updateColors()
-    }
-
-    private func updateColors() {
-        backgroundColor = ArcaTheme.canvasBackground
-        let isDark = (traitCollection.userInterfaceStyle == .dark)
-        if isDark {
-            primaryGlow.colors = [
-                ArcaTheme.colorFromHex(0x8B5CF6).withAlphaComponent(0.32).cgColor,
-                ArcaTheme.colorFromHex(0x5B21B6).withAlphaComponent(0.12).cgColor,
-                UIColor.clear.cgColor,
-            ]
-            primaryGlow.locations = [0.0, 0.48, 1.0]
-
-            secondaryGlow.colors = [
-                ArcaTheme.colorFromHex(0x6D28D9).withAlphaComponent(0.14).cgColor,
-                ArcaTheme.colorFromHex(0x3B1D74).withAlphaComponent(0.05).cgColor,
-                UIColor.clear.cgColor,
-            ]
-            secondaryGlow.locations = [0.0, 0.55, 1.0]
-        } else {
-            primaryGlow.colors = [
-                ArcaTheme.colorFromHex(0x8B5CF6).withAlphaComponent(0.12).cgColor,
-                ArcaTheme.colorFromHex(0xC4B5FD).withAlphaComponent(0.04).cgColor,
-                UIColor.clear.cgColor,
-            ]
-            primaryGlow.locations = [0.0, 0.5, 1.0]
-
-            secondaryGlow.colors = [
-                ArcaTheme.colorFromHex(0xA78BFA).withAlphaComponent(0.08).cgColor,
-                UIColor.clear.cgColor,
-            ]
-            secondaryGlow.locations = [0.0, 1.0]
         }
     }
 }
