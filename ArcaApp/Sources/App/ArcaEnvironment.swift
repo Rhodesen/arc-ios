@@ -6,7 +6,7 @@ import UIKit
 final class ArcaEnvironment {
     let featureFlags: ArcaFeatureFlags
     private(set) var store: ArcaStoreProviding
-    private(set) var appearancePreference: ArcaAppearancePreference = .system
+    private(set) var appearancePreference: ArcaAppearancePreference = .dark
     private var observers: [UUID: () -> Void] = [:]
 
     var isPreviewModeAvailable: Bool {

@@ -18,7 +18,7 @@ final class ArcaCoordinator {
         var tabs: [ArcaTabDestination] = [
             ArcaTabDestination(
                 id: "library",
-                title: "资料库",
+                title: "资源库",
                 symbol: "square.grid.2x2",
                 selectedSymbol: "square.grid.2x2.fill",
                 navigationController: libraryNav

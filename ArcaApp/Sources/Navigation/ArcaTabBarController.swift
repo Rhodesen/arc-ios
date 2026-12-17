@@ -93,6 +93,6 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
     }
 
     func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-        ArcaTheme.selectionHaptic()
+        ArcaTheme.lightImpactHaptic()
     }
 }

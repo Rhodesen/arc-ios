@@ -59,14 +59,14 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
 
         self.installedApps = [
             InstalledAppItem(
-                id: "arca",
-                name: "Arca",
-                bundleIdentifier: "org.example.arca",
-                version: "0.1.0",
-                validitySource: .expirationDate(daysFromNow(6)),
+                id: "delta",
+                name: "Delta",
+                bundleIdentifier: "org.example.delta",
+                version: "1.6.1",
+                validitySource: .expirationDate(daysFromNow(1)),
                 teamName: "Personal Team",
                 signingAccountHint: "a***@example.com",
-                icon: .previewGlyph(name: "square.grid.2x2.fill", tintHex: 0xFFFFFF, backdropHex: 0x007AFF),
+                icon: .previewGlyph(name: "gamecontroller.fill", tintHex: 0xFFFFFF, backdropHex: 0x5E5CE6),
                 renewalState: .idle
             ),
             InstalledAppItem(
@@ -81,14 +81,14 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
                 renewalState: .idle
             ),
             InstalledAppItem(
-                id: "delta",
-                name: "Delta",
-                bundleIdentifier: "org.example.delta",
-                version: "1.6.1",
-                validitySource: .expirationDate(daysFromNow(1)),
+                id: "arca",
+                name: "Arca",
+                bundleIdentifier: "org.example.arca",
+                version: "0.1.0",
+                validitySource: .expirationDate(daysFromNow(6)),
                 teamName: "Personal Team",
                 signingAccountHint: "a***@example.com",
-                icon: .previewGlyph(name: "gamecontroller.fill", tintHex: 0xFFFFFF, backdropHex: 0x5E5CE6),
+                icon: .previewGlyph(name: "square.grid.2x2.fill", tintHex: 0xFFFFFF, backdropHex: 0x0A84FF),
                 renewalState: .idle
             ),
         ]
