@@ -12,12 +12,10 @@ final class AccountLoginViewController: UITableViewController {
     private let environment: ArcaEnvironment
     private var observerID: UUID?
 
-    private let originField = UITextField()
     private let emailField = UITextField()
     private let passwordField = UITextField()
     private let twoFactorField = UITextField()
-
-    private var lastLoadedOrigin: String?
+    private var presentedFallbackOrigin: String?
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -49,26 +47,22 @@ final class AccountLoginViewController: UITableViewController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AccountRow")
 
         configureInputFields()
-        syncOriginFromEngine()
 
         observerID = environment.addObserver { [weak self] in
-            self?.syncOriginFromEngine()
             self?.tableView.reloadData()
+            self?.presentSuggestedFallbackIfNeeded()
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Silent, zero-tap smart server check when unauthenticated (read-only /v3/client_info, zero credentials)
+        if let engine = environment.realEngine, !engine.authDetail.hasSavedSession {
+            engine.probeAnisetteDirectory(includeOthers: false, force: false)
         }
     }
 
     private func configureInputFields() {
-        originField.placeholder = "Mac V3 辅助服务 HTTPS 地址"
-        originField.text = "https://ani.sidestore.io"
-        originField.keyboardType = .URL
-        originField.autocapitalizationType = .none
-        originField.autocorrectionType = .no
-        originField.spellCheckingType = .no
-        originField.font = ArcaTheme.font(for: .body)
-        originField.textColor = ArcaTheme.primaryText
-        originField.adjustsFontForContentSizeCategory = true
-        originField.clearButtonMode = .whileEditing
-
         emailField.placeholder = "Apple ID 邮箱"
         emailField.keyboardType = .emailAddress
         emailField.autocapitalizationType = .none
@@ -98,13 +92,27 @@ final class AccountLoginViewController: UITableViewController {
         twoFactorField.clearButtonMode = .whileEditing
     }
 
-    private func syncOriginFromEngine() {
-        guard let detail = environment.realEngine?.authDetail else { return }
-        let preferred = detail.savedOrigin ?? detail.defaultOrigin
-        if lastLoadedOrigin == nil && !preferred.isEmpty {
-            originField.text = preferred
-            lastLoadedOrigin = preferred
-        }
+    private func presentSuggestedFallbackIfNeeded() {
+        guard let engine = environment.realEngine,
+              !engine.authDetail.isBusy,
+              !engine.authDetail.hasSavedSession,
+              let fallback = engine.suggestedFallbackServer,
+              presentedFallbackOrigin != fallback.origin,
+              presentedViewController == nil else { return }
+        presentedFallbackOrigin = fallback.origin
+        let alert = UIAlertController(
+            title: "当前 Anisette 节点暂不可用",
+            message: "已找到可用备用节点「\(fallback.name)」（\(fallback.origin)）。是否切换到该节点后重新登录？\n（仅发送随机标识与注册材料，绝不发送密码或验证码）",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "暂不切换", style: .cancel) { _ in
+            engine.clearSuggestedFallbackServer()
+        })
+        alert.addAction(UIAlertAction(title: "切换节点", style: .default) { _ in
+            engine.selectAnisetteManual(origin: fallback.origin, clearingSessionIfNeeded: false)
+            engine.clearSuggestedFallbackServer()
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     // MARK: - Section Structure
@@ -288,8 +296,27 @@ final class AccountLoginViewController: UITableViewController {
             }
 
         case .loginForm:
-            let fields = [originField, emailField, passwordField]
-            return textFieldCell(fields[indexPath.row])
+            if indexPath.row == 0 {
+                let dir = engine.anisetteDirectory
+                let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
+                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+                cell.selectionStyle = .default
+                cell.accessoryType = .disclosureIndicator
+                var cfg = UIListContentConfiguration.valueCell()
+                cfg.text = "Anisette 服务器"
+                cfg.textProperties.color = ArcaTheme.primaryText
+                if dir.isProbingAll && dir.probeStates[dir.activeOrigin] == nil && !dir.isLockedToSavedSession {
+                    cfg.secondaryText = "自动 · 检测中…"
+                } else if dir.selectionMode == .auto && !dir.isLockedToSavedSession {
+                    cfg.secondaryText = "自动 · \(dir.activeDisplayName)"
+                } else {
+                    cfg.secondaryText = dir.activeDisplayName
+                }
+                cfg.secondaryTextProperties.color = ArcaTheme.accent
+                cell.contentConfiguration = cfg
+                return cell
+            }
+            return textFieldCell(indexPath.row == 1 ? emailField : passwordField)
 
         case .submitLogin:
             let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
@@ -414,8 +441,15 @@ final class AccountLoginViewController: UITableViewController {
         let sec = realSections()[indexPath.section]
 
         switch sec {
-        case .statusAxes, .loginForm:
+        case .statusAxes:
             break
+
+        case .loginForm:
+            if indexPath.row == 0 {
+                let vc = AnisetteSettingsViewController(environment: environment)
+                vc.hidesBottomBarWhenPushed = true
+                navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
 
         case .twoFactorOrActions:
             if detail.awaitingTwoFactor {
@@ -435,7 +469,8 @@ final class AccountLoginViewController: UITableViewController {
 
         case .submitLogin:
             view.endEditing(true)
-            let origin = (originField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let dir = engine.anisetteDirectory
+            let origin = dir.activeOrigin
             if indexPath.row == 1 {
                 engine.probeAnisette(origin: origin)
                 return
@@ -443,20 +478,21 @@ final class AccountLoginViewController: UITableViewController {
             let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let password = passwordField.text ?? ""
             guard !origin.isEmpty, !email.isEmpty, !password.isEmpty else {
-                showSimpleAlert(title: "信息不完整", message: "请填写 Mac V3 辅助服务地址、Apple ID 邮箱和密码。")
+                showSimpleAlert(title: "信息不完整", message: "请填写 Apple ID 邮箱和密码。")
                 return
             }
             if engine.checkOriginBindingConflict(for: origin) {
                 showSimpleAlert(
                     title: "辅助服务地址已绑定",
-                    message: "当前本机会话已绑定其他 Mac 辅助服务。切换辅助服务前，请先点击下方「清除本机会话及注册记录」。"
+                    message: "当前本机会话已绑定其他 Anisette 服务器。切换前，请先清除本机会话或在「Anisette 服务器」中确认切换。"
                 )
                 return
             }
 
+            presentedFallbackOrigin = nil
             let alert = UIAlertController(
-                title: "允许使用此 Mac 辅助服务？",
-                message: "\(origin)\n\n辅助服务可见 IP、随机注册标识及注册材料。密码、验证码和开发者会话仅直连 Apple，绝不发送给辅助服务。登录成功后仅保存令牌、账户标识与注册材料到本机钥匙串，不保存密码。",
+                title: "允许使用此 Anisette 服务器？",
+                message: "\(dir.activeDisplayName)\n\(origin)\n\n辅助服务可见 IP、随机注册标识及注册材料。密码、验证码和开发者会话仅直连 Apple，绝不发送给辅助服务。登录成功后仅保存令牌、账户标识与注册材料到本机钥匙串，不保存密码。",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in

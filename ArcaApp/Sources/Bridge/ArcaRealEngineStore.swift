@@ -52,6 +52,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private let signingVault = ArcaSigningVault()
     private let resourceCache = ResourceCache()
     private let submissionGuard = SubmissionGuard()
+    private let anisetteRegistry = ArcaAnisetteRegistry()
+    private var probingDirectory = false
+    private(set) var suggestedFallbackServer: ArcaAnisetteServer? = nil
 
     private let authStages = [
         "检查设置",
@@ -460,8 +463,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     var authDetail: ArcaAuthDetailSnapshot {
         let verified: Bool
         if case .verifiedOnline = authState.appleAuth { verified = true } else { verified = false }
+        let resolvedOrigin = anisetteRegistry.resolvedOrigin(savedSessionOrigin: authState.keychain.savedOrigin)
         return ArcaAuthDetailSnapshot(
-            defaultOrigin: authState.defaultOrigin,
+            defaultOrigin: resolvedOrigin,
             savedOrigin: authState.keychain.savedOrigin,
             hasSavedSession: authState.keychain.hasSavedSession,
             isVerifiedOnline: verified,
@@ -475,6 +479,140 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             developerPortalLabel: authState.developerPortal.label,
             lastNote: lastAuthNote
         )
+    }
+
+    var anisetteDirectory: ArcaAnisetteDirectorySnapshot {
+        anisetteRegistry.snapshot(
+            savedSessionOrigin: authState.keychain.savedOrigin,
+            isProbingAll: probingDirectory
+        )
+    }
+
+    func clearSuggestedFallbackServer() {
+        suggestedFallbackServer = nil
+    }
+
+    func probeAnisetteDirectory(includeOthers: Bool, force: Bool) {
+        guard !probingDirectory else { return }
+        if !force && !anisetteRegistry.needsFreshProbe(ttl: 60) {
+            return
+        }
+        var targets = ArcaAnisetteRegistry.builtInRecommended + anisetteRegistry.customServers
+        if includeOthers {
+            targets.append(contentsOf: ArcaAnisetteRegistry.builtInOthers)
+        }
+        guard !targets.isEmpty else { return }
+
+        probingDirectory = true
+        for server in targets {
+            if force || anisetteRegistry.probeStates[server.origin] == nil {
+                anisetteRegistry.setProbeState(.probing, for: server.origin)
+            }
+        }
+        onChange?()
+
+        let origins = targets.map(\.origin)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let group = DispatchGroup()
+            let limit = DispatchSemaphore(value: 6)
+            for origin in origins {
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    limit.wait()
+                    defer {
+                        limit.signal()
+                        group.leave()
+                    }
+                    let rawPtr = origin.withCString { arca_probe_anisette($0) }
+                    var parsedObj: Dict = [:]
+                    if let rawPtr {
+                        defer { arca_free(rawPtr) }
+                        let data = Data(bytes: rawPtr, count: strlen(rawPtr))
+                        parsedObj = (try? JSONSerialization.jsonObject(with: data) as? Dict) ?? [:]
+                    }
+                    let probe = AnisetteProbeResult.parse(origin: origin, json: parsedObj)
+                    let state: ArcaAnisetteProbeState
+                    if probe.reachable && probe.platformOk {
+                        state = .online(latencyMs: max(1, probe.latencyMs), platformOk: true)
+                    } else if probe.reachable {
+                        state = .online(latencyMs: max(1, probe.latencyMs), platformOk: false)
+                    } else {
+                        state = .offline(reason: probe.error.isEmpty ? "离线" : probe.error)
+                    }
+                    DispatchQueue.main.async {
+                        self.anisetteRegistry.setProbeState(state, for: origin)
+                        self.onChange?()
+                    }
+                }
+            }
+            group.notify(queue: .main) {
+                self.probingDirectory = false
+                self.anisetteRegistry.markProbeBatchCompleted()
+                self.onChange?()
+            }
+        }
+    }
+
+    func selectAnisetteAuto(clearingSessionIfNeeded: Bool) {
+        if clearingSessionIfNeeded && authState.keychain.hasSavedSession {
+            _ = signOut()
+        }
+        anisetteRegistry.setAutoMode()
+        suggestedFallbackServer = nil
+        onChange?()
+        if !authState.keychain.hasSavedSession {
+            probeAnisetteDirectory(includeOthers: false, force: false)
+        }
+    }
+
+    func selectAnisetteManual(origin: String, clearingSessionIfNeeded: Bool) {
+        let norm = ArcaAnisetteRegistry.normalizeOrigin(origin) ?? origin
+        if clearingSessionIfNeeded && authState.keychain.hasSavedSession && authState.keychain.savedOrigin != norm {
+            _ = signOut()
+        }
+        anisetteRegistry.selectManual(origin: norm)
+        suggestedFallbackServer = nil
+        onChange?()
+    }
+
+    func addCustomAnisetteServer(
+        name: String?,
+        rawURL: String,
+        selectImmediately: Bool,
+        clearingSessionIfNeeded: Bool
+    ) -> Result<ArcaAnisetteServer, Error> {
+        let res = anisetteRegistry.addCustomServer(name: name, rawURL: rawURL)
+        if case .success(let server) = res {
+            if selectImmediately {
+                selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: clearingSessionIfNeeded)
+            }
+            let origin = server.origin
+            anisetteRegistry.setProbeState(.probing, for: origin)
+            onChange?()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let rawPtr = origin.withCString { arca_probe_anisette($0) }
+                var parsedObj: Dict = [:]
+                if let rawPtr {
+                    defer { arca_free(rawPtr) }
+                    let data = Data(bytes: rawPtr, count: strlen(rawPtr))
+                    parsedObj = (try? JSONSerialization.jsonObject(with: data) as? Dict) ?? [:]
+                }
+                let probe = AnisetteProbeResult.parse(origin: origin, json: parsedObj)
+                let state: ArcaAnisetteProbeState = (probe.reachable && probe.platformOk)
+                    ? .online(latencyMs: max(1, probe.latencyMs), platformOk: true)
+                    : (probe.reachable ? .online(latencyMs: max(1, probe.latencyMs), platformOk: false) : .offline(reason: probe.error))
+                DispatchQueue.main.async {
+                    self.anisetteRegistry.setProbeState(state, for: origin)
+                    self.onChange?()
+                }
+            }
+        }
+        return res
+    }
+
+    func removeCustomAnisetteServer(origin: String) {
+        anisetteRegistry.removeCustomServer(origin: origin)
+        onChange?()
     }
 
     func checkOriginBindingConflict(for origin: String) -> Bool {
@@ -763,6 +901,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 origin: origin,
                 diag: diag
             )
+            if failedStage == 1 {
+                anisetteRegistry.recordStageOneFailure(origin: origin)
+                if !restored && !authState.keychain.hasSavedSession {
+                    suggestedFallbackServer = anisetteRegistry.nextHealthyFallback(excluding: origin)
+                }
+            }
             lastAuthNote = authState.appleAuth.label
             finishCapsuleError(
                 kind: .auth,
@@ -830,6 +974,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             diag: diag,
             savedToKeychain: savedOK
         )
+        anisetteRegistry.recordLoginSuccess(origin: origin)
+        suggestedFallbackServer = nil
         lastAuthNote = savedOK ? "认证通过并已保存到本机钥匙串" : "认证通过，但钥匙串保存失败"
         finishCapsuleSuccess(
             title: restored ? "会话已验证" : "登录成功",

@@ -130,8 +130,21 @@ struct ArcaSignedResultViewModel: Equatable, Sendable {
 protocol ArcaRealEngineControlling: AnyObject {
     // P04 Auth
     var authDetail: ArcaAuthDetailSnapshot { get }
+    var anisetteDirectory: ArcaAnisetteDirectorySnapshot { get }
+    var suggestedFallbackServer: ArcaAnisetteServer? { get }
     func checkOriginBindingConflict(for origin: String) -> Bool
     func probeAnisette(origin: String)
+    func probeAnisetteDirectory(includeOthers: Bool, force: Bool)
+    func selectAnisetteAuto(clearingSessionIfNeeded: Bool)
+    func selectAnisetteManual(origin: String, clearingSessionIfNeeded: Bool)
+    func addCustomAnisetteServer(
+        name: String?,
+        rawURL: String,
+        selectImmediately: Bool,
+        clearingSessionIfNeeded: Bool
+    ) -> Result<ArcaAnisetteServer, Error>
+    func removeCustomAnisetteServer(origin: String)
+    func clearSuggestedFallbackServer()
     func signIn(origin: String, email: String, password: String)
     func submitTwoFactorCode(_ code: String) -> Bool
     func verifySavedSession()

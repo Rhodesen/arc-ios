@@ -1,0 +1,399 @@
+import Foundation
+
+/// Platform tier of an Anisette V3 server (mirrors SideStore servers.json `kind`).
+/// Higher rawValue = higher Apple acceptance reliability (Mac ADI > Windows ADI > Community V3).
+enum ArcaAnisetteTier: Int, Codable, Sendable {
+    case community = 0
+    case windowsADI = 1
+    case macADI = 2
+
+    var shortBadge: String {
+        switch self {
+        case .macADI: return "Mac"
+        case .windowsADI: return "Windows"
+        case .community: return "社区 V3"
+        }
+    }
+}
+
+enum ArcaAnisetteSelectionMode: String, Codable, Sendable {
+    case auto
+    case manual
+}
+
+struct ArcaAnisetteServer: Identifiable, Codable, Equatable, Sendable {
+    var id: String { origin }
+    let name: String
+    let origin: String
+    let tier: ArcaAnisetteTier
+    let isRecommended: Bool
+    let isCustom: Bool
+}
+
+enum ArcaAnisetteProbeState: Equatable, Sendable {
+    case idle
+    case probing
+    case online(latencyMs: Int, platformOk: Bool)
+    case offline(reason: String)
+
+    var isUsable: Bool {
+        if case .online(_, let ok) = self { return ok }
+        return false
+    }
+
+    var latencyMs: Int? {
+        if case .online(let ms, true) = self { return ms }
+        return nil
+    }
+}
+
+struct ArcaAnisetteHealthRecord: Codable, Equatable, Sendable {
+    var lastLoginSuccessAt: Date?
+    var lastAuthFailureAt: Date?
+    var consecutiveFailures: Int = 0
+
+    func isCooledDown(now: Date = Date()) -> Bool {
+        guard let failAt = lastAuthFailureAt else { return false }
+        if let okAt = lastLoginSuccessAt, okAt > failAt { return false }
+        // 15-minute cooldown after a Stage-1 auth failure so Auto immediately prefers healthy nodes
+        return now.timeIntervalSince(failAt) < 900
+    }
+}
+
+struct ArcaAnisetteDirectorySnapshot: Equatable, Sendable {
+    let selectionMode: ArcaAnisetteSelectionMode
+    let activeOrigin: String
+    let activeDisplayName: String
+    let isLockedToSavedSession: Bool
+    let isProbingAll: Bool
+    let recommended: [ArcaAnisetteServer]
+    let others: [ArcaAnisetteServer]
+    let custom: [ArcaAnisetteServer]
+    let probeStates: [String: ArcaAnisetteProbeState]
+    let healthRecords: [String: ArcaAnisetteHealthRecord]
+}
+
+/// Manages Arca's curated HTTPS Anisette V3 server directory, user-added custom HTTPS servers,
+/// local reliability memory (zero telemetry), and smart Auto selection.
+///
+/// Auto ranking priority ("只要能登录上就是好节点", never latency-only):
+/// 1. Live `/v3/client_info` reachable & valid Mac V3 metadata (`platformOk`)
+/// 2. Not in recent Stage-1 failure cooldown
+/// 3. Previously succeeded real Apple login (`lastLoginSuccessAt` most recent first)
+/// 4. Platform tier (`Mac ADI > Windows ADI > Community V3`)
+/// 5. Latency (`latencyMs`) ONLY as final tiebreaker
+@MainActor
+final class ArcaAnisetteRegistry {
+
+    private static let defaultsModeKey = "arca.anisette.mode.v1"
+    private static let defaultsManualOriginKey = "arca.anisette.manualOrigin.v1"
+    private static let defaultsCustomServersKey = "arca.anisette.customServers.v1"
+    private static let defaultsHealthKey = "arca.anisette.health.v1"
+
+    /// Curated HTTPS-only V3 servers audited against SideStore/anisette-servers & StikStore.
+    /// Plaintext HTTP servers are strictly excluded.
+    static let builtInRecommended: [ArcaAnisetteServer] = [
+        ArcaAnisetteServer(name: "jkcoxson (Mac)", origin: "https://mac-ani.jkcoxson.com", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "StikStore (Mac)", origin: "https://ani.stikstore.app", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore (New)", origin: "https://new.ani.sidestore.io", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore", origin: "https://ani.sidestore.io", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore (.app)", origin: "https://ani.sidestore.app", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore (.zip)", origin: "https://ani.sidestore.zip", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore (.xyz)", origin: "https://ani.846969.xyz", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "Lill q (Mac)", origin: "https://anisette.lillq.me", tier: .macADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "jkcoxson (Windows)", origin: "https://ani.jkcoxson.com", tier: .windowsADI, isRecommended: true, isCustom: false),
+        ArcaAnisetteServer(name: "SideStore (Windows)", origin: "https://win.ani.sidestore.io", tier: .windowsADI, isRecommended: true, isCustom: false),
+    ]
+
+    static let builtInOthers: [ArcaAnisetteServer] = [
+        ArcaAnisetteServer(name: "iDH Server", origin: "https://ani.idevicehacked.com", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "pythonplayer123", origin: "https://ani3server.fly.dev", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "ethxn", origin: "https://omni.ethxn.xyz", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "crystall1nedev", origin: "https://anisette.crystall1ne.dev", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "koremi", origin: "https://ani.sjwon0368.dpdns.org", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "Jayden's Server", origin: "https://ani.jaydenha.uk", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "SteX", origin: "https://ani.xu30.top", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "WE. Studio", origin: "https://anisette.wedotstud.io", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "uwucloud", origin: "https://ani.uwucloud.fun", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "nythepegasus", origin: "https://ani.npeg.us", tier: .community, isRecommended: false, isCustom: false),
+        ArcaAnisetteServer(name: "neoarz", origin: "https://ani.neoarz.com", tier: .community, isRecommended: false, isCustom: false),
+    ]
+
+    private(set) var selectionMode: ArcaAnisetteSelectionMode
+    private(set) var manualOrigin: String?
+    private(set) var customServers: [ArcaAnisetteServer]
+    private(set) var probeStates: [String: ArcaAnisetteProbeState] = [:]
+    private(set) var healthRecords: [String: ArcaAnisetteHealthRecord]
+    private(set) var lastFullProbeAt: Date?
+
+    private var autoPickedOrigin: String = "https://mac-ani.jkcoxson.com"
+
+    init() {
+        let ud = UserDefaults.standard
+        if let rawMode = ud.string(forKey: Self.defaultsModeKey),
+           let parsed = ArcaAnisetteSelectionMode(rawValue: rawMode) {
+            self.selectionMode = parsed
+        } else {
+            self.selectionMode = .auto
+        }
+        self.manualOrigin = ud.string(forKey: Self.defaultsManualOriginKey)
+
+        if let data = ud.data(forKey: Self.defaultsCustomServersKey),
+           let decoded = try? JSONDecoder().decode([ArcaAnisetteServer].self, from: data) {
+            self.customServers = decoded
+        } else {
+            self.customServers = []
+        }
+
+        if let data = ud.data(forKey: Self.defaultsHealthKey),
+           let decoded = try? JSONDecoder().decode([String: ArcaAnisetteHealthRecord].self, from: data) {
+            self.healthRecords = decoded
+        } else {
+            self.healthRecords = [:]
+        }
+
+        recomputeAutoPick()
+    }
+
+    var allServers: [ArcaAnisetteServer] {
+        Self.builtInRecommended + Self.builtInOthers + customServers
+    }
+
+    func server(forOrigin origin: String) -> ArcaAnisetteServer? {
+        let norm = Self.normalizeOrigin(origin) ?? origin
+        return allServers.first { $0.origin == norm }
+    }
+
+    func displayName(forOrigin origin: String) -> String {
+        if let found = server(forOrigin: origin) {
+            return found.name
+        }
+        return URL(string: origin)?.host ?? origin
+    }
+
+    /// Resolves the active Anisette origin.
+    /// When a Keychain session is saved, ALWAYS stays locked to `savedSessionOrigin` (never switches behind user's back!).
+    func resolvedOrigin(savedSessionOrigin: String?) -> String {
+        if let saved = savedSessionOrigin, !saved.isEmpty {
+            return saved
+        }
+        if selectionMode == .manual, let manual = manualOrigin, !manual.isEmpty {
+            return manual
+        }
+        return autoPickedOrigin
+    }
+
+    func snapshot(savedSessionOrigin: String?, isProbingAll: Bool) -> ArcaAnisetteDirectorySnapshot {
+        let active = resolvedOrigin(savedSessionOrigin: savedSessionOrigin)
+        return ArcaAnisetteDirectorySnapshot(
+            selectionMode: (savedSessionOrigin != nil) ? .manual : selectionMode,
+            activeOrigin: active,
+            activeDisplayName: displayName(forOrigin: active),
+            isLockedToSavedSession: (savedSessionOrigin != nil),
+            isProbingAll: isProbingAll,
+            recommended: Self.builtInRecommended,
+            others: Self.builtInOthers,
+            custom: customServers,
+            probeStates: probeStates,
+            healthRecords: healthRecords
+        )
+    }
+
+    func setAutoMode() {
+        selectionMode = .auto
+        manualOrigin = nil
+        persistPreferences()
+        recomputeAutoPick()
+    }
+
+    func selectManual(origin: String) {
+        let norm = Self.normalizeOrigin(origin) ?? origin
+        selectionMode = .manual
+        manualOrigin = norm
+        persistPreferences()
+    }
+
+    @discardableResult
+    func addCustomServer(name: String?, rawURL: String) -> Result<ArcaAnisetteServer, Error> {
+        guard let norm = Self.normalizeOrigin(rawURL) else {
+            return .failure(NSError(
+                domain: "ArcaAnisette",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "请输入合法的 HTTPS 服务器地址（不含路径、查询参数或 apple.com 域名），例如 https://ani.example.com"]
+            ))
+        }
+        if let existing = allServers.first(where: { $0.origin == norm }) {
+            return .success(existing)
+        }
+        let cleanName = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = URL(string: norm)?.host ?? norm
+        let server = ArcaAnisetteServer(
+            name: cleanName.isEmpty ? host : cleanName,
+            origin: norm,
+            tier: .macADI,
+            isRecommended: false,
+            isCustom: true
+        )
+        customServers.append(server)
+        persistCustomServers()
+        return .success(server)
+    }
+
+    func removeCustomServer(origin: String) {
+        customServers.removeAll { $0.origin == origin }
+        probeStates.removeValue(forKey: origin)
+        if manualOrigin == origin {
+            selectionMode = .auto
+            manualOrigin = nil
+            persistPreferences()
+        }
+        persistCustomServers()
+        recomputeAutoPick()
+    }
+
+    func setProbeState(_ state: ArcaAnisetteProbeState, for origin: String) {
+        probeStates[origin] = state
+        recomputeAutoPick()
+    }
+
+    func markProbeBatchCompleted() {
+        lastFullProbeAt = Date()
+        recomputeAutoPick()
+    }
+
+    func recordLoginSuccess(origin: String) {
+        let norm = Self.normalizeOrigin(origin) ?? origin
+        var rec = healthRecords[norm] ?? ArcaAnisetteHealthRecord()
+        rec.lastLoginSuccessAt = Date()
+        rec.consecutiveFailures = 0
+        healthRecords[norm] = rec
+        persistHealth()
+        recomputeAutoPick()
+    }
+
+    func recordStageOneFailure(origin: String) {
+        let norm = Self.normalizeOrigin(origin) ?? origin
+        var rec = healthRecords[norm] ?? ArcaAnisetteHealthRecord()
+        rec.lastAuthFailureAt = Date()
+        rec.consecutiveFailures += 1
+        healthRecords[norm] = rec
+        persistHealth()
+        recomputeAutoPick()
+    }
+
+    /// Suggests the next healthy candidate after a Stage-1 failure (for unauthenticated retry prompt).
+    func nextHealthyFallback(excluding excludedOrigin: String) -> ArcaAnisetteServer? {
+        let normExcluded = Self.normalizeOrigin(excludedOrigin) ?? excludedOrigin
+        let ranked = rankedCandidates(now: Date()).filter { $0.origin != normExcluded }
+        if let usable = ranked.first(where: { probeStates[$0.origin]?.isUsable == true }) {
+            return usable
+        }
+        return ranked.first
+    }
+
+    func needsFreshProbe(ttl: TimeInterval = 60) -> Bool {
+        guard let last = lastFullProbeAt else { return true }
+        return Date().timeIntervalSince(last) >= ttl
+    }
+
+    // MARK: - Smart Reliability-First Ranking
+
+    private func recomputeAutoPick() {
+        let now = Date()
+        let ranked = rankedCandidates(now: now)
+        if let bestUsable = ranked.first(where: { probeStates[$0.origin]?.isUsable == true }) {
+            autoPickedOrigin = bestUsable.origin
+        } else if let best = ranked.first {
+            autoPickedOrigin = best.origin
+        }
+    }
+
+    private func rankedCandidates(now: Date) -> [ArcaAnisetteServer] {
+        let candidates = allServers
+        return candidates.sorted { lhs, rhs in
+            let lUsable = probeStates[lhs.origin]?.isUsable ?? false
+            let rUsable = probeStates[rhs.origin]?.isUsable ?? false
+            if lUsable != rUsable { return lUsable }
+
+            let lHealth = healthRecords[lhs.origin]
+            let rHealth = healthRecords[rhs.origin]
+            let lCool = lHealth?.isCooledDown(now: now) ?? false
+            let rCool = rHealth?.isCooledDown(now: now) ?? false
+            if lCool != rCool { return !lCool }
+
+            // Reliability first: a server that has actually completed Apple login ranks above untested ones
+            let lOk = lHealth?.lastLoginSuccessAt
+            let rOk = rHealth?.lastLoginSuccessAt
+            if (lOk != nil) != (rOk != nil) { return lOk != nil }
+            if let lDate = lOk, let rDate = rOk, lDate != rDate {
+                return lDate > rDate
+            }
+
+            // Platform tier: Mac ADI > Windows ADI > Community V3
+            if lhs.tier.rawValue != rhs.tier.rawValue {
+                return lhs.tier.rawValue > rhs.tier.rawValue
+            }
+
+            // Recommended before unverified community servers
+            if lhs.isRecommended != rhs.isRecommended {
+                return lhs.isRecommended
+            }
+
+            // Latency ONLY as final tiebreaker among equally reliable nodes
+            let lMs = probeStates[lhs.origin]?.latencyMs ?? Int.max
+            let rMs = probeStates[rhs.origin]?.latencyMs ?? Int.max
+            if lMs != rMs { return lMs < rMs }
+
+            return lhs.name < rhs.name
+        }
+    }
+
+    /// Mirrors frozen P04 `provider::origin` strict HTTPS origin rules.
+    static func normalizeOrigin(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard let comps = URLComponents(string: trimmed),
+              comps.scheme?.lowercased() == "https",
+              let host = comps.host?.lowercased(),
+              !host.isEmpty,
+              host.contains("."),
+              !host.hasSuffix("."),
+              host != "apple.com",
+              !host.hasSuffix(".apple.com"),
+              comps.user == nil,
+              comps.password == nil,
+              comps.query == nil,
+              comps.fragment == nil,
+              comps.path.isEmpty else {
+            return nil
+        }
+        if let port = comps.port {
+            return "https://\(host):\(port)"
+        }
+        return "https://\(host)"
+    }
+
+    // MARK: - Persistence
+
+    private func persistPreferences() {
+        let ud = UserDefaults.standard
+        ud.set(selectionMode.rawValue, forKey: Self.defaultsModeKey)
+        if let manual = manualOrigin {
+            ud.set(manual, forKey: Self.defaultsManualOriginKey)
+        } else {
+            ud.removeObject(forKey: Self.defaultsManualOriginKey)
+        }
+    }
+
+    private func persistCustomServers() {
+        if let data = try? JSONEncoder().encode(customServers) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsCustomServersKey)
+        }
+    }
+
+    private func persistHealth() {
+        if let data = try? JSONEncoder().encode(healthRecords) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsHealthKey)
+        }
+    }
+}

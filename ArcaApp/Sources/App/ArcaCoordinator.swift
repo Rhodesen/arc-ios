@@ -79,6 +79,12 @@ final class ArcaCoordinator {
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
+    func showAnisetteSettings(from navigationController: UINavigationController?) {
+        let vc = AnisetteSettingsViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
     func showAppIDs(from navigationController: UINavigationController?) {
         let vc = AppIDsViewController(environment: environment)
         vc.hidesBottomBarWhenPushed = true

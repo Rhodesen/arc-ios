@@ -102,7 +102,7 @@ final class SettingsViewController: UITableViewController {
                 quotaText = "未获取"
             }
             let certText = store.certificates.isEmpty ? "未获取" : "\(store.certificates.count) 项"
-            return [
+            var deviceRows: [RowSpec] = [
                 RowSpec(
                     title: "设备配对",
                     detail: store.deviceState.compactStatusText,
@@ -135,6 +135,26 @@ final class SettingsViewController: UITableViewController {
                         self?.pushCertificatesScreen()
                     }
                 ),
+            ]
+            if let dir = environment.realEngine?.anisetteDirectory {
+                let anisetteDetail = (dir.selectionMode == .auto && !dir.isLockedToSavedSession)
+                    ? "自动 · \(dir.activeDisplayName)"
+                    : dir.activeDisplayName
+                deviceRows.append(
+                    RowSpec(
+                        title: "Anisette 服务器",
+                        detail: anisetteDetail,
+                        symbol: "server.rack",
+                        iconTopHex: 0x4EC4A8,
+                        iconBottomHex: 0x2F9B82,
+                        action: { [weak self] in
+                            guard let self else { return }
+                            self.coordinator?.showAnisetteSettings(from: self.navigationController)
+                        }
+                    )
+                )
+            }
+            deviceRows.append(
                 RowSpec(
                     title: "插件管理",
                     detail: "未开放",
@@ -151,8 +171,9 @@ final class SettingsViewController: UITableViewController {
                             footer: "当前阶段聚焦资源库与签名续签基础体验，不展示虚假插件列表。"
                         )
                     }
-                ),
-            ]
+                )
+            )
+            return deviceRows
 
         case .preferences:
             return [
