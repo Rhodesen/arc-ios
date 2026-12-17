@@ -29,7 +29,8 @@ final class SettingsViewController: UITableViewController {
         let title: String
         let detail: String?
         let symbol: String
-        let iconTint: UIColor
+        let iconTopHex: Int
+        let iconBottomHex: Int
         let action: () -> Void
     }
 
@@ -67,8 +68,9 @@ final class SettingsViewController: UITableViewController {
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
-        tableView.sectionHeaderTopPadding = 16
-        tableView.estimatedRowHeight = 54
+        tableView.separatorInsetReference = .fromAutomaticInsets
+        tableView.sectionHeaderTopPadding = 18
+        tableView.estimatedRowHeight = 56
         tableView.register(SettingsAccountCardCell.self, forCellReuseIdentifier: SettingsAccountCardCell.reuseID)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingsNativeRow")
 
@@ -102,7 +104,8 @@ final class SettingsViewController: UITableViewController {
                     title: "设备配对",
                     detail: store.deviceState.compactStatusText,
                     symbol: "iphone.gen3",
-                    iconTint: ArcaTheme.accent,
+                    iconTopHex: 0x589AF2,
+                    iconBottomHex: 0x3574D4,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showDevicePairing(from: self.navigationController)
@@ -111,8 +114,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "App IDs",
                     detail: quotaText,
-                    symbol: "app.badge",
-                    iconTint: ArcaTheme.accent,
+                    symbol: "app.badge.fill",
+                    iconTopHex: 0x7678EC,
+                    iconBottomHex: 0x5456CF,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showAppIDs(from: self.navigationController)
@@ -121,8 +125,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "证书与签名",
                     detail: certText,
-                    symbol: "checkmark.seal",
-                    iconTint: ArcaTheme.accent,
+                    symbol: "checkmark.seal.fill",
+                    iconTopHex: 0xF2B94B,
+                    iconBottomHex: 0xD99626,
                     action: { [weak self] in
                         self?.pushCertificatesScreen()
                     }
@@ -130,8 +135,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "插件管理",
                     detail: "未开放",
-                    symbol: "puzzlepiece.extension",
-                    iconTint: ArcaTheme.secondaryText,
+                    symbol: "puzzlepiece.extension.fill",
+                    iconTopHex: 0x4BB7C9,
+                    iconBottomHex: 0x2F93A6,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "插件管理",
@@ -150,8 +156,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "通用",
                     detail: nil,
-                    symbol: "gearshape",
-                    iconTint: ArcaTheme.secondaryText,
+                    symbol: "gearshape.fill",
+                    iconTopHex: 0x7E8794,
+                    iconBottomHex: 0x5E6672,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "通用",
@@ -168,7 +175,8 @@ final class SettingsViewController: UITableViewController {
                     title: "外观",
                     detail: environment.appearancePreference.title,
                     symbol: "circle.lefthalf.filled",
-                    iconTint: ArcaTheme.accent,
+                    iconTopHex: 0x8574EB,
+                    iconBottomHex: 0x6250D2,
                     action: { [weak self] in
                         self?.pushAppearanceScreen()
                     }
@@ -176,8 +184,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "通知",
                     detail: "未开放",
-                    symbol: "bell",
-                    iconTint: ArcaTheme.secondaryText,
+                    symbol: "bell.fill",
+                    iconTopHex: 0xE67E66,
+                    iconBottomHex: 0xCC5B43,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "通知",
@@ -193,7 +202,8 @@ final class SettingsViewController: UITableViewController {
                     title: "自动续签",
                     detail: "未开放",
                     symbol: "arrow.triangle.2.circlepath",
-                    iconTint: ArcaTheme.secondaryText,
+                    iconTopHex: 0x69C95B,
+                    iconBottomHex: 0x48A63B,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "自动续签",
@@ -213,8 +223,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "隐私与安全性",
                     detail: nil,
-                    symbol: "hand.raised",
-                    iconTint: ArcaTheme.secondaryText,
+                    symbol: "hand.raised.fill",
+                    iconTopHex: 0x5B92E8,
+                    iconBottomHex: 0x3A6FC8,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "隐私与安全性",
@@ -231,7 +242,8 @@ final class SettingsViewController: UITableViewController {
                     title: "诊断与日志",
                     detail: modeDetail,
                     symbol: "waveform.path.ecg",
-                    iconTint: ArcaTheme.secondaryText,
+                    iconTopHex: 0x738294,
+                    iconBottomHex: 0x556272,
                     action: { [weak self] in
                         self?.pushDiagnosticsScreen()
                     }
@@ -239,8 +251,9 @@ final class SettingsViewController: UITableViewController {
                 RowSpec(
                     title: "关于 Arca",
                     detail: "0.1.0",
-                    symbol: "info.circle",
-                    iconTint: ArcaTheme.accent,
+                    symbol: "info.circle.fill",
+                    iconTopHex: 0x5BAAD9,
+                    iconBottomHex: 0x3988B8,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: "关于 Arca",
@@ -329,12 +342,14 @@ final class SettingsViewController: UITableViewController {
         cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
         cfg.secondaryTextProperties.font = ArcaTheme.font(for: .subheadline, weight: .regular)
 
-        let symCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
-        cfg.image = UIImage(systemName: spec.symbol, withConfiguration: symCfg)
-        cfg.imageProperties.tintColor = spec.iconTint
-        cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+        cfg.image = Self.makeSettingsSquircleIcon(
+            symbol: spec.symbol,
+            topHex: spec.iconTopHex,
+            bottomHex: spec.iconBottomHex
+        )
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 30, height: 30)
         cfg.imageToTextPadding = 14
-        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 12)
+        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 12)
 
         cell.contentConfiguration = cfg
         var bg = cell.defaultBackgroundConfiguration()
@@ -342,6 +357,45 @@ final class SettingsViewController: UITableViewController {
         cell.backgroundConfiguration = bg
         cell.accessoryType = .disclosureIndicator
         return cell
+    }
+
+    private static var iconCache: [String: UIImage] = [:]
+
+    private static func makeSettingsSquircleIcon(symbol: String, topHex: Int, bottomHex: Int) -> UIImage {
+        let key = "\(symbol)-\(topHex)-\(bottomHex)"
+        if let cached = iconCache[key] { return cached }
+
+        let size: CGFloat = 30
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        let img = renderer.image { ctx in
+            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 8.5)
+            ctx.cgContext.addPath(path.cgPath)
+            ctx.cgContext.clip()
+
+            let colors = [
+                ArcaTheme.colorFromHex(topHex).cgColor,
+                ArcaTheme.colorFromHex(bottomHex).cgColor,
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
+                ctx.cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: size / 2, y: 0),
+                    end: CGPoint(x: size / 2, y: size),
+                    options: []
+                )
+            }
+
+            let symCfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            if let sym = UIImage(systemName: symbol, withConfiguration: symCfg)?
+                .withTintColor(.white, renderingMode: .alwaysOriginal) {
+                let s = sym.size
+                sym.draw(at: CGPoint(x: (size - s.width) / 2, y: (size - s.height) / 2))
+            }
+        }.withRenderingMode(.alwaysOriginal)
+
+        iconCache[key] = img
+        return img
     }
 
     // MARK: - UITableViewDelegate
