@@ -20,6 +20,7 @@ protocol ArcaStoreProviding: AnyObject {
     func refreshAllApps()
     func renewApp(id: String)
     func cancelActiveTask()
+    func cancelSubTask(id: String)
     func retryActiveTask()
     func clearTransientCapsule(matchingID id: String)
     func dismissCapsuleByUser()
@@ -262,6 +263,7 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
     func refreshAllApps() {}
     func renewApp(id: String) {}
     func cancelActiveTask() {}
+    func cancelSubTask(id: String) {}
     func retryActiveTask() {}
 
     func clearTransientCapsule(matchingID id: String) {

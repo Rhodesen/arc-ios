@@ -26,7 +26,24 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
     var canRenew: Bool { true }
     var onChange: (() -> Void)?
 
+    private struct TrackedRenewal {
+        let id: String
+        let name: String
+        let bundleID: String
+        var statusText: String
+        var tone: ArcaCapsuleTone
+        var isLoading: Bool
+        var progress: Double
+        var startedAt: Date
+        var endedAt: Date?
+    }
+
     private var activeTasks: [String: Task<Void, Never>] = [:]
+    private var trackedRenewals: [String: TrackedRenewal] = [:]
+    private var trackedOrder: [String] = []
+    private var batchCapsuleID: String = UUID().uuidString
+    private var batchStartedAt: Date = Date()
+    private var batchLogs: [ArcaTaskLogEntry] = []
     private var launchCheckTask: Task<Void, Never>?
     private var hasCheckedLaunch = false
     private var isSimulatedFaultActive = false
@@ -204,86 +221,203 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
 
         let appName = installedApps[idx].name
         let bundleID = installedApps[idx].bundleIdentifier
-        let taskID = UUID().uuidString
-        let start = Date()
+        let now = Date()
         lastRetryAction = { [weak self] in self?.renewApp(id: id) }
+
+        // If no renewals are currently running, start a fresh aggregation batch.
+        let hasRunning = trackedRenewals.values.contains { $0.isLoading }
+        if !hasRunning {
+            trackedRenewals.removeAll()
+            trackedOrder.removeAll()
+            batchLogs.removeAll()
+            batchCapsuleID = UUID().uuidString
+            batchStartedAt = now
+        }
 
         activeTasks[id]?.cancel()
         installedApps[idx].renewalState = .renewing(progress: 0.25, stage: "正在续签...")
-        var logs = [
-            ArcaTaskLogEntry(timestamp: start, message: "开始 \(appName)（\(bundleID)）续签演示"),
-            ArcaTaskLogEntry(timestamp: start, message: "检查本地证书与描述文件缓存（未真实写入）"),
-        ]
-        statusCapsule = ArcaStatusCapsuleModel(
-            id: taskID,
-            title: "续签 \(appName)",
-            message: "正在续签 \(appName)...",
-            stageSummary: "阶段 1/3 · 准备材料",
+        trackedRenewals[id] = TrackedRenewal(
+            id: id,
+            name: appName,
+            bundleID: bundleID,
+            statusText: "准备材料…",
             tone: .active,
             isLoading: true,
-            progress: 0.28,
-            startedAt: start,
-            endedAt: nil,
-            logs: logs,
-            canCancel: true,
-            canRetry: false,
-            autoDismissAfter: nil
+            progress: 0.25,
+            startedAt: now,
+            endedAt: nil
         )
-        onChange?()
+        if !trackedOrder.contains(id) {
+            trackedOrder.append(id)
+        }
+        batchLogs.append(ArcaTaskLogEntry(timestamp: now, source: appName, message: "开始续签演示（\(bundleID)）"))
+        batchLogs.append(ArcaTaskLogEntry(timestamp: now, source: appName, message: "检查本地证书与描述文件缓存"))
+        rebuildAggregatedCapsule()
 
         activeTasks[id] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 950_000_000)
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
             guard let self, !Task.isCancelled else { return }
             let t2 = Date()
-            logs.append(ArcaTaskLogEntry(timestamp: t2, message: "正在核验签名结构与包体完整性（预览演示）"))
             self.updateRenewal(id: id, state: .renewing(progress: 0.72, stage: "校验签名中..."))
-            if self.statusCapsule?.id == taskID {
-                self.statusCapsule = ArcaStatusCapsuleModel(
-                    id: taskID,
-                    title: "续签 \(appName)",
-                    message: "正在校验 \(appName)...",
-                    stageSummary: "阶段 2/3 · 完整性校验",
-                    tone: .active,
-                    isLoading: true,
-                    progress: 0.72,
-                    startedAt: start,
-                    endedAt: nil,
-                    logs: logs,
-                    canCancel: true,
-                    canRetry: false,
-                    autoDismissAfter: nil
-                )
-            }
-            self.onChange?()
+            self.trackedRenewals[id]?.statusText = "校验签名中…"
+            self.trackedRenewals[id]?.progress = 0.72
+            self.batchLogs.append(ArcaTaskLogEntry(timestamp: t2, source: appName, message: "核验签名结构与包体完整性"))
+            self.rebuildAggregatedCapsule()
 
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: 1_150_000_000)
             guard !Task.isCancelled else { return }
             let end = Date()
-            logs.append(ArcaTaskLogEntry(timestamp: end, message: "界面交互演示完成（正式模式接入真实 P05/P06 后生效）"))
             self.updateRenewal(id: id, state: .succeeded(note: "演示完成 · 未真实签名"))
-            if !self.isSimulatedFaultActive && self.statusCapsule?.id == taskID {
-                self.statusCapsule = ArcaStatusCapsuleModel(
-                    id: taskID,
-                    title: "续签 \(appName)",
-                    message: "\(appName) 续签演示完成",
-                    stageSummary: "阶段 3/3 · 已完成",
-                    tone: .success,
-                    isLoading: false,
-                    progress: 1.0,
-                    startedAt: start,
-                    endedAt: end,
-                    logs: logs,
-                    canCancel: false,
-                    canRetry: false,
-                    autoDismissAfter: 1.8
-                )
-            }
-            self.onChange?()
+            self.trackedRenewals[id]?.statusText = "已完成"
+            self.trackedRenewals[id]?.tone = .success
+            self.trackedRenewals[id]?.isLoading = false
+            self.trackedRenewals[id]?.progress = 1.0
+            self.trackedRenewals[id]?.endedAt = end
+            self.activeTasks.removeValue(forKey: id)
+            self.batchLogs.append(ArcaTaskLogEntry(timestamp: end, source: appName, message: "续签演示完成"))
+            self.rebuildAggregatedCapsule()
 
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             guard !Task.isCancelled else { return }
             self.updateRenewal(id: id, state: .idle)
         }
+    }
+
+    private func rebuildAggregatedCapsule() {
+        guard !isSimulatedFaultActive else {
+            onChange?()
+            return
+        }
+        let ordered = trackedOrder.compactMap { trackedRenewals[$0] }
+        guard !ordered.isEmpty else {
+            onChange?()
+            return
+        }
+
+        let running = ordered.filter { $0.isLoading }
+        let succeeded = ordered.filter { !$0.isLoading && $0.tone == .success }
+        let failed = ordered.filter { !$0.isLoading && $0.tone == .error }
+        let avgProgress = ordered.map(\.progress).reduce(0, +) / Double(ordered.count)
+
+        let subItems: [ArcaCapsuleTaskItem] = ordered.map { item in
+            ArcaCapsuleTaskItem(
+                id: item.id,
+                title: item.name,
+                statusText: item.statusText,
+                tone: item.tone,
+                isLoading: item.isLoading,
+                progress: item.progress,
+                canCancel: item.isLoading
+            )
+        }
+
+        if !running.isEmpty {
+            let title: String
+            let message: String
+            let stageSummary: String
+            if ordered.count == 1, let only = running.first {
+                title = "续签 \(only.name)"
+                message = "正在续签 \(only.name)..."
+                stageSummary = only.statusText
+            } else {
+                title = "并行续签（\(ordered.count) 个应用）"
+                if succeeded.isEmpty {
+                    message = "正在续签 \(running.count) 个应用"
+                } else {
+                    message = "续签中 · \(succeeded.count)/\(ordered.count) 完成"
+                }
+                stageSummary = "\(running.count) 个进行中 · \(succeeded.count) 个已完成"
+            }
+
+            statusCapsule = ArcaStatusCapsuleModel(
+                id: batchCapsuleID,
+                title: title,
+                message: message,
+                stageSummary: stageSummary,
+                tone: .active,
+                isLoading: true,
+                progress: avgProgress,
+                startedAt: batchStartedAt,
+                endedAt: nil,
+                logs: batchLogs,
+                subTasks: subItems,
+                canCancel: true,
+                canRetry: false,
+                autoDismissAfter: nil
+            )
+        } else {
+            let end = ordered.compactMap(\.endedAt).max() ?? Date()
+            if !failed.isEmpty {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: batchCapsuleID,
+                    title: "并行续签结果",
+                    message: "\(succeeded.count) 成功 · \(failed.count) 失败",
+                    stageSummary: "部分未完成",
+                    tone: .error,
+                    isLoading: false,
+                    progress: nil,
+                    startedAt: batchStartedAt,
+                    endedAt: end,
+                    logs: batchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: true,
+                    autoDismissAfter: nil
+                )
+            } else if succeeded.isEmpty {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: batchCapsuleID,
+                    title: "并行续签已取消",
+                    message: "任务已取消",
+                    stageSummary: "已取消",
+                    tone: .active,
+                    isLoading: false,
+                    progress: nil,
+                    startedAt: batchStartedAt,
+                    endedAt: end,
+                    logs: batchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 1.6
+                )
+            } else if ordered.count == 1, let only = ordered.first {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: batchCapsuleID,
+                    title: "续签 \(only.name)",
+                    message: "\(only.name) 续签演示完成",
+                    stageSummary: "已完成",
+                    tone: .success,
+                    isLoading: false,
+                    progress: 1.0,
+                    startedAt: batchStartedAt,
+                    endedAt: end,
+                    logs: batchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 1.8
+                )
+            } else {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: batchCapsuleID,
+                    title: "并行续签完成",
+                    message: "已完成 \(succeeded.count) 个应用续签",
+                    stageSummary: "全部完成 · \(succeeded.count)/\(ordered.count)",
+                    tone: .success,
+                    isLoading: false,
+                    progress: 1.0,
+                    startedAt: batchStartedAt,
+                    endedAt: end,
+                    logs: batchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 1.8
+                )
+            }
+        }
+        onChange?()
     }
 
     func refreshAllApps() {
@@ -373,9 +507,27 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
         }
     }
 
+    func cancelSubTask(id: String) {
+        activeTasks[id]?.cancel()
+        activeTasks.removeValue(forKey: id)
+        updateRenewal(id: id, state: .idle)
+        if var item = trackedRenewals[id], item.isLoading {
+            let now = Date()
+            item.isLoading = false
+            item.statusText = "已取消"
+            item.tone = .active
+            item.endedAt = now
+            trackedRenewals[id] = item
+            batchLogs.append(ArcaTaskLogEntry(timestamp: now, source: item.name, message: "用户已单独取消"))
+            rebuildAggregatedCapsule()
+        }
+    }
+
     func cancelActiveTask() {
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
+        trackedRenewals.removeAll()
+        trackedOrder.removeAll()
         for idx in installedApps.indices {
             if case .renewing = installedApps[idx].renewalState {
                 installedApps[idx].renewalState = .idle
@@ -393,7 +545,7 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
                 progress: current.progress,
                 startedAt: current.startedAt,
                 endedAt: now,
-                logs: current.logs + [ArcaTaskLogEntry(timestamp: now, message: "用户已手动取消当前任务")],
+                logs: current.logs + [ArcaTaskLogEntry(timestamp: now, message: "用户已手动取消全部任务")],
                 canCancel: false,
                 canRetry: true,
                 autoDismissAfter: 1.8

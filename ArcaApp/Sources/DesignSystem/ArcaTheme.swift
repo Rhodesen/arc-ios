@@ -154,6 +154,10 @@ enum ArcaTheme {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
+    static func successNotificationHaptic() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
     // MARK: - App Icon Resolution
 
     static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 48) -> UIImage? {

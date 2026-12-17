@@ -104,6 +104,9 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
         statusCapsuleOverlay.onCancelTask = { [weak self] in
             self?.environment.store.cancelActiveTask()
         }
+        statusCapsuleOverlay.onCancelSubTask = { [weak self] taskID in
+            self?.environment.store.cancelSubTask(id: taskID)
+        }
         statusCapsuleOverlay.onRetryTask = { [weak self] in
             self?.environment.store.retryActiveTask()
         }

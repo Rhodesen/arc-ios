@@ -13,6 +13,7 @@ import UIKit
 final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
 
     var onCancelTask: (() -> Void)?
+    var onCancelSubTask: ((String) -> Void)?
     var onRetryTask: (() -> Void)?
     var onAutoDismiss: ((String) -> Void)?
     var onUserDismiss: (() -> Void)?
@@ -38,6 +39,7 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
     private let stageSummaryLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
     private let progressPercentLabel = ArcaTheme.label(style: .footnote, weight: .semibold, color: ArcaTheme.accent, lines: 1)
     private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let subTasksStack = UIStackView()
     private let logWell = UIView()
     private let logTextView = UITextView()
     private let actionRow = UIStackView()
@@ -52,6 +54,7 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
     private var collapsedMaxWidthConstraint: NSLayoutConstraint!
 
     private var currentModel: ArcaStatusCapsuleModel?
+    private var selectedLogFilterSource: String?
     private var isVisible = false
     private var isExpanded = false
     private var elapsedTimer: Timer?
@@ -163,9 +166,10 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
     // MARK: - UIGestureRecognizerDelegate
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        // Never intercept taps on the action buttons or scrolling inside the log text view
+        // Never intercept taps on the action buttons, sub-task rows, or scrolling inside the log text view
         if touch.view is UIControl { return false }
         if let v = touch.view, v.isDescendant(of: logWell) { return false }
+        if let v = touch.view, v.isDescendant(of: subTasksStack) { return false }
         if gestureRecognizer === tapGesture, let v = touch.view, v.isDescendant(of: detailStack) {
             return false
         }
@@ -280,6 +284,12 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         progressBar.layer.cornerRadius = 2
         progressBar.clipsToBounds = true
         detailStack.addArrangedSubview(progressBar)
+
+        // Concurrent sub-tasks list (visible only when >= 2 parallel tasks are tracked)
+        subTasksStack.axis = .vertical
+        subTasksStack.spacing = 6
+        subTasksStack.isHidden = true
+        detailStack.addArrangedSubview(subTasksStack)
 
         // Recessed timestamped execution log viewer
         logWell.backgroundColor = UIColor { traits in
@@ -533,25 +543,80 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
             progressPercentLabel.isHidden = true
         }
 
-        if model.logs.isEmpty {
-            logTextView.text = "暂无执行记录"
-        } else {
-            let formatted = model.logs.map { entry in
-                "[\(Self.logTimeFormatter.string(from: entry.timestamp))] \(entry.message)"
-            }.joined(separator: "\n")
-            logTextView.text = formatted
-            let endRange = NSRange(location: max(formatted.utf16.count - 1, 0), length: 1)
-            logTextView.scrollRangeToVisible(endRange)
+        if let filter = selectedLogFilterSource,
+           !model.subTasks.contains(where: { $0.title == filter }) {
+            selectedLogFilterSource = nil
         }
+        renderSubTasks(model.subTasks)
+        renderLogs(model.logs)
 
         configureActionButtons(for: model)
         updateElapsedText(for: model)
     }
 
+    private func renderSubTasks(_ subTasks: [ArcaCapsuleTaskItem]) {
+        for view in subTasksStack.arrangedSubviews {
+            subTasksStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        guard subTasks.count > 1 else {
+            subTasksStack.isHidden = true
+            return
+        }
+        subTasksStack.isHidden = false
+
+        for item in subTasks {
+            let isSelected = (selectedLogFilterSource == item.title)
+            let row = ArcaCapsuleSubTaskRowView(
+                item: item,
+                isSelected: isSelected,
+                onSelect: { [weak self] in
+                    guard let self else { return }
+                    ArcaTheme.selectionHaptic()
+                    self.selectedLogFilterSource = (self.selectedLogFilterSource == item.title) ? nil : item.title
+                    if let m = self.currentModel {
+                        self.renderSubTasks(m.subTasks)
+                        self.renderLogs(m.logs)
+                    }
+                },
+                onCancel: item.canCancel ? { [weak self] in
+                    ArcaTheme.lightImpactHaptic()
+                    self?.onCancelSubTask?(item.id)
+                } : nil
+            )
+            subTasksStack.addArrangedSubview(row)
+        }
+    }
+
+    private func renderLogs(_ logs: [ArcaTaskLogEntry]) {
+        let filtered: [ArcaTaskLogEntry]
+        if let filter = selectedLogFilterSource {
+            filtered = logs.filter { $0.source == filter || $0.source == nil }
+        } else {
+            filtered = logs
+        }
+
+        if filtered.isEmpty {
+            logTextView.text = "暂无执行记录"
+        } else {
+            let formatted = filtered.map { entry in
+                let ts = Self.logTimeFormatter.string(from: entry.timestamp)
+                if let src = entry.source, !src.isEmpty {
+                    return "[\(ts)] [\(src)] \(entry.message)"
+                }
+                return "[\(ts)] \(entry.message)"
+            }.joined(separator: "\n")
+            logTextView.text = formatted
+            let endRange = NSRange(location: max(formatted.utf16.count - 1, 0), length: 1)
+            logTextView.scrollRangeToVisible(endRange)
+        }
+    }
+
     private func configureActionButtons(for model: ArcaStatusCapsuleModel) {
         if model.isLoading {
             secondaryActionButton.isHidden = !model.canCancel
-            applyActionButton(secondaryActionButton, title: "取消任务", fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
+            let cancelLabel = model.subTasks.count > 1 ? "取消全部" : "取消任务"
+            applyActionButton(secondaryActionButton, title: cancelLabel, fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
             primaryActionButton.isHidden = false
             applyActionButton(primaryActionButton, title: "收起", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         } else if model.tone == .error {
@@ -751,5 +816,133 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         elapsedTimer = nil
         autoDismissWorkItem?.cancel()
         autoDismissWorkItem = nil
+    }
+}
+
+// MARK: - Concurrent Sub-Task Row View
+
+@MainActor
+private final class ArcaCapsuleSubTaskRowView: UIControl {
+    private let onSelectAction: () -> Void
+    private let onCancelAction: (() -> Void)?
+
+    init(
+        item: ArcaCapsuleTaskItem,
+        isSelected: Bool,
+        onSelect: @escaping () -> Void,
+        onCancel: (() -> Void)?
+    ) {
+        self.onSelectAction = onSelect
+        self.onCancelAction = onCancel
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer.cornerCurve = .continuous
+        layer.cornerRadius = 10
+        backgroundColor = isSelected
+            ? ArcaTheme.accent.withAlphaComponent(0.16)
+            : ArcaTheme.subtleFill.withAlphaComponent(0.65)
+        layer.borderWidth = isSelected ? 1.0 : 0
+        layer.borderColor = isSelected ? ArcaTheme.accent.withAlphaComponent(0.45).cgColor : nil
+
+        addTarget(self, action: #selector(handleRowTap), for: .touchUpInside)
+
+        let iconContainer = UIView()
+        iconContainer.translatesAutoresizingMaskIntoConstraints = false
+        iconContainer.isUserInteractionEnabled = false
+
+        if item.isLoading {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.color = ArcaTheme.accent
+            spinner.transform = CGAffineTransform(scaleX: 0.65, y: 0.65)
+            spinner.startAnimating()
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            iconContainer.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
+            ])
+        } else {
+            let icon = UIImageView()
+            let symCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+            switch item.tone {
+            case .success:
+                icon.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: symCfg)
+                icon.tintColor = ArcaTheme.successStatus
+            case .error:
+                icon.image = UIImage(systemName: "exclamationmark.circle.fill", withConfiguration: symCfg)
+                icon.tintColor = ArcaTheme.errorStatus
+            case .active:
+                icon.image = UIImage(systemName: "circle.fill", withConfiguration: symCfg)
+                icon.tintColor = ArcaTheme.accent
+            }
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            iconContainer.addSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
+                icon.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
+            ])
+        }
+
+        let nameLabel = ArcaTheme.label(item.title, style: .footnote, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+        nameLabel.isUserInteractionEnabled = false
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let statusLabel = ArcaTheme.label(item.statusText, style: .caption1, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
+        statusLabel.isUserInteractionEnabled = false
+        statusLabel.lineBreakMode = .byTruncatingTail
+
+        let topRow = UIStackView(arrangedSubviews: [iconContainer, nameLabel, statusLabel, UIView()])
+        topRow.axis = .horizontal
+        topRow.alignment = .center
+        topRow.spacing = 6
+        topRow.isUserInteractionEnabled = false
+
+        if let onCancel {
+            let cancelBtn = UIButton(type: .system)
+            var cfg = UIButton.Configuration.plain()
+            cfg.image = UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+            cfg.baseForegroundColor = ArcaTheme.secondaryText
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 2)
+            cancelBtn.configuration = cfg
+            cancelBtn.addAction(UIAction { _ in onCancel() }, for: .touchUpInside)
+            cancelBtn.accessibilityLabel = "取消 \(item.title)"
+            topRow.addArrangedSubview(cancelBtn)
+            topRow.isUserInteractionEnabled = true
+        }
+
+        let vStack = UIStackView(arrangedSubviews: [topRow])
+        vStack.axis = .vertical
+        vStack.spacing = 5
+        vStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(vStack)
+
+        if let p = item.progress, item.isLoading {
+            let bar = UIProgressView(progressViewStyle: .default)
+            bar.progress = Float(min(max(p, 0), 1))
+            bar.progressTintColor = ArcaTheme.accent
+            bar.trackTintColor = ArcaTheme.subtleFill
+            bar.layer.cornerRadius = 1.25
+            bar.clipsToBounds = true
+            bar.isUserInteractionEnabled = false
+            bar.heightAnchor.constraint(equalToConstant: 2.5).isActive = true
+            vStack.addArrangedSubview(bar)
+        }
+
+        NSLayoutConstraint.activate([
+            iconContainer.widthAnchor.constraint(equalToConstant: 15),
+            iconContainer.heightAnchor.constraint(equalToConstant: 15),
+            vStack.topAnchor.constraint(equalTo: topAnchor, constant: 7),
+            vStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            vStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            vStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    @objc private func handleRowTap() {
+        onSelectAction()
     }
 }

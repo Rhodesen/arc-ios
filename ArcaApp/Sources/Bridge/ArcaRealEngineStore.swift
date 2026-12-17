@@ -299,6 +299,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    func cancelSubTask(id: String) {
+        cancelActiveTask()
+    }
+
     func retryActiveTask() {
         switch activeCapsuleKind {
         case .connectionCheck, .pairing:

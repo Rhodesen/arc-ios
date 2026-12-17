@@ -52,12 +52,29 @@ enum ArcaCapsuleTone: Equatable, Sendable {
 
 struct ArcaTaskLogEntry: Equatable, Sendable {
     let timestamp: Date
+    let source: String?
     let message: String
+
+    init(timestamp: Date, source: String? = nil, message: String) {
+        self.timestamp = timestamp
+        self.source = source
+        self.message = message
+    }
+}
+
+/// Represents a single concurrent sub-task inside Arca's aggregated Graphite Glass status capsule.
+struct ArcaCapsuleTaskItem: Equatable, Sendable {
+    let id: String
+    let title: String
+    let statusText: String
+    let tone: ArcaCapsuleTone
+    let isLoading: Bool
+    let progress: Double?
+    let canCancel: Bool
 }
 
 /// Concise, expandable status model for Arca's top Graphite Glass capsule beneath the Dynamic Island.
-/// Collapsed shows concise `message`; expanded shows title, elapsed duration, stage summary,
-/// optional real progress, scrollable timestamped execution log, and necessary actions.
+/// Supports both single-task execution and concurrent multi-task aggregation (never overwrites running tasks).
 struct ArcaStatusCapsuleModel: Equatable, Sendable {
     let id: String
     let title: String
@@ -69,11 +86,44 @@ struct ArcaStatusCapsuleModel: Equatable, Sendable {
     let startedAt: Date
     let endedAt: Date?
     let logs: [ArcaTaskLogEntry]
+    let subTasks: [ArcaCapsuleTaskItem]
     let canCancel: Bool
     let canRetry: Bool
     /// When non-nil, fades out automatically after this interval (e.g., 1.8s on success).
     /// Nil for ongoing tasks and persistent errors until real recovery.
     let autoDismissAfter: TimeInterval?
+
+    init(
+        id: String,
+        title: String,
+        message: String,
+        stageSummary: String,
+        tone: ArcaCapsuleTone,
+        isLoading: Bool,
+        progress: Double?,
+        startedAt: Date,
+        endedAt: Date?,
+        logs: [ArcaTaskLogEntry],
+        subTasks: [ArcaCapsuleTaskItem] = [],
+        canCancel: Bool,
+        canRetry: Bool,
+        autoDismissAfter: TimeInterval?
+    ) {
+        self.id = id
+        self.title = title
+        self.message = message
+        self.stageSummary = stageSummary
+        self.tone = tone
+        self.isLoading = isLoading
+        self.progress = progress
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.logs = logs
+        self.subTasks = subTasks
+        self.canCancel = canCancel
+        self.canRetry = canRetry
+        self.autoDismissAfter = autoDismissAfter
+    }
 }
 
 // MARK: - Account Models (P04 Integration Seam)
