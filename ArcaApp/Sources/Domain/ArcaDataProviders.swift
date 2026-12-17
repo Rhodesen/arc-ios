@@ -22,6 +22,7 @@ protocol ArcaStoreProviding: AnyObject {
     func cancelActiveTask()
     func retryActiveTask()
     func clearTransientCapsule(matchingID id: String)
+    func dismissCapsuleByUser()
     func toggleSimulatedConnectionFault()
 }
 
@@ -105,6 +106,12 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
 
     func clearTransientCapsule(matchingID id: String) {
         guard statusCapsule?.id == id, statusCapsule?.autoDismissAfter != nil else { return }
+        statusCapsule = nil
+        onChange?()
+    }
+
+    func dismissCapsuleByUser() {
+        guard statusCapsule != nil else { return }
         statusCapsule = nil
         onChange?()
     }

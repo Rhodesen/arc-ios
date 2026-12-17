@@ -110,6 +110,9 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
         statusCapsuleOverlay.onAutoDismiss = { [weak self] id in
             self?.environment.store.clearTransientCapsule(matchingID: id)
         }
+        statusCapsuleOverlay.onUserDismiss = { [weak self] in
+            self?.environment.store.dismissCapsuleByUser()
+        }
         view.addSubview(statusCapsuleOverlay)
         NSLayoutConstraint.activate([
             statusCapsuleOverlay.topAnchor.constraint(equalTo: view.topAnchor),

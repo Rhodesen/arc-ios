@@ -383,6 +383,12 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
         onChange?()
     }
 
+    func dismissCapsuleByUser() {
+        guard statusCapsule != nil else { return }
+        statusCapsule = nil
+        onChange?()
+    }
+
     private func updateRenewal(id: String, state: AppRenewalState) {
         guard let idx = installedApps.firstIndex(where: { $0.id == id }) else { return }
         installedApps[idx].renewalState = state
