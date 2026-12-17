@@ -9,6 +9,13 @@ on:
         options:
           - '1'
           - '0'
+      runner:
+        description: 'Standard free Apple Silicon runner (both include Xcode 26+)'
+        type: choice
+        default: 'macos-15'
+        options:
+          - 'macos-15'
+          - 'macos-26'
 
 permissions:
   contents: read
@@ -19,7 +26,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: macos-26 # Standard hosted Apple Silicon runner ($0 on public repo; ~1 min unsigned arm64 IPA)
+    runs-on: ${{ inputs.runner || 'macos-15' }} # Standard hosted Apple Silicon runner ($0 on public repo; includes Xcode 26.3+)
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
