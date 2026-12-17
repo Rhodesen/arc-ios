@@ -101,12 +101,12 @@ final class AppIDsViewController: UITableViewController {
         cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
         cfg.secondaryTextProperties.font = ArcaTheme.font(for: .caption1)
 
-        if let days = record.daysUntilExpiry {
+        if let days = record.remainingDays() {
             let badge = ArcaTheme.label(
-                "\(days) 天",
+                days <= 0 ? "EXPIRED" : "\(days) 天",
                 style: .footnote,
                 weight: .medium,
-                color: days <= 2 ? ArcaTheme.warningStatus : ArcaTheme.secondaryText,
+                color: days <= 0 ? ArcaTheme.errorStatus : (days <= 2 ? ArcaTheme.warningStatus : ArcaTheme.secondaryText),
                 lines: 1
             )
             badge.sizeToFit()

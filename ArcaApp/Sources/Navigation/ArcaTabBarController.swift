@@ -9,16 +9,20 @@ struct ArcaTabDestination {
     let navigationController: UINavigationController
 }
 
-/// Pure native UITabBarController hosting Arca's 3 equal-width tabs (`资料库`, `空间`, `插件`).
-/// Delegates all Liquid Glass rendering, selection capsule, layout, contrast, safe areas,
-/// and transitions strictly to UIKit's native UITabBar.
+/// Pure native UITabBarController hosting Arca's 3 primary tabs (`资料库`, `空间`, `设置`)
+/// and the Rex-style in-app floating task capsule anchored strictly beneath the Dynamic Island.
+/// Delegates all tab bar Liquid Glass rendering, layout, contrast, and safe areas strictly to UIKit.
 @MainActor
-final class ArcaTabBarController: UITabBarController {
+final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate {
 
     private let destinations: [ArcaTabDestination]
+    private let environment: ArcaEnvironment
+    private let taskCapsuleOverlay = ArcaTaskCapsuleOverlay()
+    private var observerID: UUID?
 
-    init(destinations: [ArcaTabDestination]) {
+    init(destinations: [ArcaTabDestination], environment: ArcaEnvironment) {
         self.destinations = destinations
+        self.environment = environment
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -26,14 +30,23 @@ final class ArcaTabBarController: UITabBarController {
         fatalError("Programmatic UIKit only")
     }
 
+    deinit {
+        if let observerID {
+            let env = environment
+            Task { @MainActor in
+                env.removeObserver(observerID)
+            }
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ArcaTheme.canvasBackground
         tabBar.tintColor = ArcaTheme.accent
+        delegate = self
 
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            // Keep the native Liquid Glass tab bar full-size while scrolling for now.
             tabBarMinimizeBehavior = .never
         }
         #endif
@@ -49,5 +62,37 @@ final class ArcaTabBarController: UITabBarController {
             dest.navigationController.tabBarItem = item
             return dest.navigationController
         }
+
+        mountTaskCapsuleOverlay()
+    }
+
+    private func mountTaskCapsuleOverlay() {
+        taskCapsuleOverlay.translatesAutoresizingMaskIntoConstraints = false
+        taskCapsuleOverlay.onCancelTask = { [weak self] in
+            self?.environment.store.cancelActiveTask()
+        }
+        taskCapsuleOverlay.onRetryTask = { [weak self] in
+            self?.environment.store.retryActiveTask()
+        }
+        taskCapsuleOverlay.onDismissTask = { [weak self] in
+            self?.environment.store.dismissActiveTask()
+        }
+        view.addSubview(taskCapsuleOverlay)
+        NSLayoutConstraint.activate([
+            taskCapsuleOverlay.topAnchor.constraint(equalTo: view.topAnchor),
+            taskCapsuleOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            taskCapsuleOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            taskCapsuleOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        taskCapsuleOverlay.render(snapshot: environment.store.activeTask)
+        observerID = environment.addObserver { [weak self] in
+            guard let self else { return }
+            self.taskCapsuleOverlay.render(snapshot: self.environment.store.activeTask)
+        }
+    }
+
+    func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+        ArcaTheme.selectionHaptic()
     }
 }

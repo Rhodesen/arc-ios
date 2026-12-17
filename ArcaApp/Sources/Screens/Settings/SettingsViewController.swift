@@ -56,11 +56,13 @@ final class SettingsViewController: UITableViewController {
         super.viewDidLoad()
         title = "设置"
         navigationItem.largeTitleDisplayMode = .always
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .close,
-            target: self,
-            action: #selector(closeTapped)
-        )
+        if presentingViewController != nil {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                barButtonSystemItem: .close,
+                target: self,
+                action: #selector(closeTapped)
+            )
+        }
 
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -121,6 +123,22 @@ final class SettingsViewController: UITableViewController {
                     badgeColor: .systemOrange,
                     action: { [weak self] in
                         self?.pushCertificatesScreen()
+                    }
+                ),
+                RowSpec(
+                    title: "插件管理",
+                    detail: "未开放",
+                    symbol: "puzzlepiece.extension",
+                    badgeColor: .systemTeal,
+                    action: { [weak self] in
+                        self?.pushInfoScreen(
+                            title: "插件管理",
+                            rows: [
+                                ("插件支持状态", "后续阶段开放"),
+                                ("支持格式", "dylib / framework 兼容校验与注入"),
+                            ],
+                            footer: "当前阶段聚焦资料库与签名续签基础体验，不展示虚假插件列表。"
+                        )
                     }
                 ),
             ]
@@ -225,7 +243,7 @@ final class SettingsViewController: UITableViewController {
                         self?.pushInfoScreen(
                             title: "关于 Arca",
                             rows: [
-                                ("版本", "0.1.0 (D01-R1 UI 雏形)"),
+                                ("版本", "0.1.0 (D01-R2 首页视觉整改)"),
                                 ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
                                 ("最低系统版本", "iOS 16.0"),
                             ],
@@ -241,6 +259,7 @@ final class SettingsViewController: UITableViewController {
 
     private func pushAppearanceScreen() {
         let vc = SettingsAppearanceViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
@@ -252,7 +271,7 @@ final class SettingsViewController: UITableViewController {
         } else {
             rows = certs.map { cert in
                 let keyNote = cert.hasLocalPrivateKey ? "本机私钥已持有" : "未持有本机私钥"
-                let expiryNote = cert.expiresInDays.map { " · 剩余 \($0) 天" } ?? ""
+                let expiryNote = cert.remainingDays().map { " · 剩余 \($0) 天" } ?? " · 到期时间未知"
                 return (cert.name, "\(keyNote)\(expiryNote)")
             }
         }
@@ -264,11 +283,13 @@ final class SettingsViewController: UITableViewController {
 
     private func pushDiagnosticsScreen() {
         let vc = SettingsDiagnosticsViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushInfoScreen(title: String, rows: [(String, String)], footer: String) {
         let vc = SettingsDetailInfoViewController(title: title, rows: rows, footer: footer)
+        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 

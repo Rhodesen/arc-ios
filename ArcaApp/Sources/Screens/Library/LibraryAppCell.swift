@@ -1,25 +1,24 @@
 import UIKit
 
-/// Compact installed-app list row:
-/// - Left: real/rendered app icon (46×46 continuous corners)
-/// - Middle: app name, expiry countdown / inline renewal status, slim 3 pt progress bar
-/// - Right: independent, compact native blue "续签" button with accessible 44×44 hit region
+/// Refined installed-app card row (Stage 1 visual overhaul):
+/// - Left: Original app icon (46×46 continuous rounded corners, aspect-preserved)
+/// - Middle: App name (high priority) + subtle developer signing / account subtitle
+/// - Right: Interactive Validity Pill ("6 DAYS" / "1 DAY" / "EXPIRED" / "UNKNOWN" / spinner / "DONE") + subtle disclosure chevron
+/// - Zero horizontal progress bar; pill tap strictly triggers single-app renewal without opening app detail.
 @MainActor
 final class LibraryAppCell: UICollectionViewCell {
 
+    private let iconContainer = UIView()
     private let iconView = UIImageView()
     private let nameLabel = ArcaTheme.label(style: .body, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
-    private let expiryLabel = ArcaTheme.label(style: .footnote, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
-    private let progressTrack = UIView()
-    private let progressFill = UIView()
-    private var progressFillWidthConstraint: NSLayoutConstraint!
+    private let subtitleLabel = ArcaTheme.label(style: .footnote, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
 
-    private let renewButton = CompactTouchButton(type: .system)
-    private let activityIndicator = UIActivityIndicatorView(style: .medium)
+    private let validityPillButton = ValidityPillButton(type: .system)
+    private let pillSpinner = UIActivityIndicatorView(style: .medium)
+    private let chevronView = UIImageView()
     private let separatorView = UIView()
 
     private var onRenewTap: (() -> Void)?
-    private var currentFraction: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -33,8 +32,7 @@ final class LibraryAppCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         onRenewTap = nil
-        activityIndicator.stopAnimating()
-        renewButton.isHidden = false
+        pillSpinner.stopAnimating()
     }
 
     override func updateConfiguration(using state: UICellConfigurationState) {
@@ -47,77 +45,93 @@ final class LibraryAppCell: UICollectionViewCell {
         backgroundConfiguration = bg
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateHairlineBorder()
+    }
+
+    private func updateHairlineBorder() {
+        let scale = max(traitCollection.displayScale, 2.0)
+        iconContainer.layer.borderWidth = 1.0 / scale
+        iconContainer.layer.borderColor = ArcaTheme.separator.withAlphaComponent(0.35).resolvedColor(with: traitCollection).cgColor
+    }
+
     private func setupViews() {
         contentView.isOpaque = false
 
-        iconView.contentMode = .scaleAspectFill
-        iconView.layer.cornerCurve = .continuous
-        iconView.layer.cornerRadius = ArcaTheme.Radius.icon
-        iconView.clipsToBounds = true
+        iconContainer.translatesAutoresizingMaskIntoConstraints = false
+        iconContainer.layer.cornerCurve = .continuous
+        iconContainer.layer.cornerRadius = ArcaTheme.Radius.icon
+        iconContainer.clipsToBounds = true
+        updateHairlineBorder()
+
+        iconView.contentMode = .scaleAspectFit
         iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconContainer.addSubview(iconView)
 
-        progressTrack.backgroundColor = ArcaTheme.subtleFill
-        progressTrack.layer.cornerCurve = .continuous
-        progressTrack.layer.cornerRadius = 1.5
-        progressTrack.clipsToBounds = true
-        progressTrack.translatesAutoresizingMaskIntoConstraints = false
-
-        progressFill.layer.cornerCurve = .continuous
-        progressFill.layer.cornerRadius = 1.5
-        progressFill.translatesAutoresizingMaskIntoConstraints = false
-        progressTrack.addSubview(progressFill)
-
-        let textStack = UIStackView(arrangedSubviews: [nameLabel, expiryLabel, progressTrack])
+        let textStack = UIStackView(arrangedSubviews: [nameLabel, subtitleLabel])
         textStack.axis = .vertical
-        textStack.spacing = 3
-        textStack.setCustomSpacing(6, after: expiryLabel)
+        textStack.spacing = 2
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
-        renewButton.translatesAutoresizingMaskIntoConstraints = false
-        renewButton.setContentHuggingPriority(.required, for: .horizontal)
-        renewButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        renewButton.addAction(UIAction { [weak self] _ in
+        // Single UIAction attached once on init (never duplicated on reuse/configure)
+        validityPillButton.translatesAutoresizingMaskIntoConstraints = false
+        validityPillButton.setContentHuggingPriority(.required, for: .horizontal)
+        validityPillButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        validityPillButton.addAction(UIAction { [weak self] _ in
             ArcaTheme.lightImpactHaptic()
             self?.onRenewTap?()
         }, for: .touchUpInside)
 
-        activityIndicator.hidesWhenStopped = true
-        activityIndicator.color = ArcaTheme.accent
-        activityIndicator.translatesAutoresizingMaskIntoConstraints = false
+        pillSpinner.hidesWhenStopped = true
+        pillSpinner.color = ArcaTheme.accent
+        pillSpinner.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        pillSpinner.isUserInteractionEnabled = false
+        pillSpinner.translatesAutoresizingMaskIntoConstraints = false
+        validityPillButton.addSubview(pillSpinner)
+
+        let chevronConfig = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        chevronView.image = UIImage(systemName: "chevron.right", withConfiguration: chevronConfig)
+        chevronView.tintColor = ArcaTheme.tertiaryText
+        chevronView.contentMode = .scaleAspectFit
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        chevronView.setContentHuggingPriority(.required, for: .horizontal)
+        chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         separatorView.backgroundColor = ArcaTheme.separator
         separatorView.translatesAutoresizingMaskIntoConstraints = false
 
-        contentView.addSubview(iconView)
+        contentView.addSubview(iconContainer)
         contentView.addSubview(textStack)
-        contentView.addSubview(renewButton)
-        contentView.addSubview(activityIndicator)
+        contentView.addSubview(validityPillButton)
+        contentView.addSubview(chevronView)
         contentView.addSubview(separatorView)
 
-        progressFillWidthConstraint = progressFill.widthAnchor.constraint(equalTo: progressTrack.widthAnchor, multiplier: 0.5)
-
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            iconView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 46),
-            iconView.heightAnchor.constraint(equalToConstant: 46),
+            iconContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            iconContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            iconContainer.widthAnchor.constraint(equalToConstant: 46),
+            iconContainer.heightAnchor.constraint(equalToConstant: 46),
 
-            textStack.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 13),
-            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
-            textStack.trailingAnchor.constraint(equalTo: renewButton.leadingAnchor, constant: -14),
+            iconView.topAnchor.constraint(equalTo: iconContainer.topAnchor),
+            iconView.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
+            iconView.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
+            iconView.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor),
 
-            progressTrack.heightAnchor.constraint(equalToConstant: 3),
-            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
-            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
-            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
-            progressFillWidthConstraint,
+            textStack.leadingAnchor.constraint(equalTo: iconContainer.trailingAnchor, constant: 13),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 13),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -13),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: validityPillButton.leadingAnchor, constant: -10),
 
-            renewButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
-            renewButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            validityPillButton.trailingAnchor.constraint(equalTo: chevronView.leadingAnchor, constant: -8),
+            validityPillButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            validityPillButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 66),
 
-            activityIndicator.centerXAnchor.constraint(equalTo: renewButton.centerXAnchor),
-            activityIndicator.centerYAnchor.constraint(equalTo: renewButton.centerYAnchor),
+            pillSpinner.centerXAnchor.constraint(equalTo: validityPillButton.centerXAnchor),
+            pillSpinner.centerYAnchor.constraint(equalTo: validityPillButton.centerYAnchor),
+
+            chevronView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            chevronView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
 
             separatorView.leadingAnchor.constraint(equalTo: textStack.leadingAnchor),
             separatorView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
@@ -135,6 +149,7 @@ final class LibraryAppCell: UICollectionViewCell {
     ) {
         self.onRenewTap = onRenew
         nameLabel.text = item.name
+        subtitleLabel.text = item.subtitleText
         separatorView.isHidden = isLast
 
         layer.cornerCurve = .continuous
@@ -155,101 +170,96 @@ final class LibraryAppCell: UICollectionViewCell {
             clipsToBounds = false
         }
 
-        switch item.icon {
-        case .previewSymbol(let name, let tintHex, let backdropHex):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(
-                symbol: name,
-                tint: ArcaTheme.colorFromHex(tintHex),
-                backdrop: ArcaTheme.colorFromHex(backdropHex)
-            )
-        case .systemFallback(let name):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: .white, backdrop: ArcaTheme.accent)
-        }
+        iconView.image = ArcaTheme.resolveAppIcon(item.icon, size: 46)
 
-        let targetFraction: CGFloat
-        let barColor: UIColor
-
-        switch item.renewalState {
-        case .idle:
-            expiryLabel.text = item.expirySummaryText
-            if item.remainingDays <= 0 {
-                expiryLabel.textColor = ArcaTheme.errorStatus
-                barColor = ArcaTheme.errorStatus
-            } else if item.isExpiringSoon {
-                expiryLabel.textColor = ArcaTheme.warningStatus
-                barColor = ArcaTheme.warningStatus
-            } else {
-                expiryLabel.textColor = ArcaTheme.secondaryText
-                barColor = ArcaTheme.accent
-            }
-            targetFraction = CGFloat(item.validityFraction)
-            activityIndicator.stopAnimating()
-            renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: canRenew)
-
-        case .renewing(let progress, let stage):
-            expiryLabel.text = stage
-            expiryLabel.textColor = ArcaTheme.accent
-            targetFraction = CGFloat(min(max(progress, 0.08), 1.0))
-            barColor = ArcaTheme.accent
-            renewButton.isHidden = true
-            activityIndicator.startAnimating()
-
-        case .completed(let note):
-            expiryLabel.text = note
-            expiryLabel.textColor = ArcaTheme.secondaryText
-            targetFraction = CGFloat(item.validityFraction)
-            barColor = ArcaTheme.accent
-            activityIndicator.stopAnimating()
-            renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: canRenew)
-
-        case .unavailable(let reason):
-            expiryLabel.text = reason
-            expiryLabel.textColor = ArcaTheme.secondaryText
-            targetFraction = CGFloat(item.validityFraction)
-            barColor = ArcaTheme.subtleFill
-            activityIndicator.stopAnimating()
-            renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: false)
-        }
-
-        progressFill.backgroundColor = barColor
-        updateProgressMultiplier(targetFraction)
+        configureValidityPill(for: item, canRenew: canRenew)
 
         accessibilityIdentifier = "arca.library.app.\(item.id)"
-        renewButton.accessibilityLabel = "续签 \(item.name)"
+        validityPillButton.accessibilityIdentifier = "arca.library.pill.\(item.id)"
     }
 
-    private func applyRenewButtonStyle(title: String, enabled: Bool) {
-        var cfg = UIButton.Configuration.tinted()
+    private func configureValidityPill(for item: InstalledAppItem, canRenew: Bool) {
+        switch item.renewalState {
+        case .renewing:
+            applyPillStyle(
+                title: " ",
+                foreground: ArcaTheme.accent,
+                background: ArcaTheme.accentTintFill,
+                enabled: false
+            )
+            pillSpinner.startAnimating()
+            validityPillButton.accessibilityLabel = "正在续签 \(item.name)"
+
+        case .succeeded:
+            pillSpinner.stopAnimating()
+            applyPillStyle(
+                title: "DONE",
+                foreground: ArcaTheme.successStatus,
+                background: ArcaTheme.successStatus.withAlphaComponent(0.14),
+                enabled: false
+            )
+            validityPillButton.accessibilityLabel = "\(item.name) 续签完成"
+
+        case .failed:
+            pillSpinner.stopAnimating()
+            applyPillStyle(
+                title: "FAILED",
+                foreground: ArcaTheme.errorStatus,
+                background: ArcaTheme.errorTintFill,
+                enabled: canRenew
+            )
+            validityPillButton.accessibilityLabel = "\(item.name) 续签失败，点击重试"
+
+        case .idle, .unavailable:
+            pillSpinner.stopAnimating()
+            let status = item.validityStatus()
+            let fg: UIColor
+            let bg: UIColor
+            switch status {
+            case .valid:
+                fg = ArcaTheme.accent
+                bg = ArcaTheme.accentTintFill
+            case .expiringSoon:
+                fg = ArcaTheme.warningStatus
+                bg = ArcaTheme.warningTintFill
+            case .expired:
+                fg = ArcaTheme.errorStatus
+                bg = ArcaTheme.errorTintFill
+            case .unknown:
+                fg = ArcaTheme.secondaryText
+                bg = ArcaTheme.subtleFill
+            }
+            applyPillStyle(
+                title: status.pillText,
+                foreground: fg,
+                background: bg,
+                enabled: canRenew
+            )
+            validityPillButton.accessibilityLabel = "续签 \(item.name)，当前有效期 \(status.pillText)"
+        }
+    }
+
+    private func applyPillStyle(title: String, foreground: UIColor, background: UIColor, enabled: Bool) {
+        var cfg = UIButton.Configuration.filled()
         cfg.title = title
         cfg.cornerStyle = .capsule
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
-        cfg.baseBackgroundColor = ArcaTheme.accent
-        cfg.baseForegroundColor = ArcaTheme.accent
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        cfg.baseBackgroundColor = background
+        cfg.baseForegroundColor = foreground
         cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
-            out.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
+            out.font = ArcaTheme.monospacedDigitFont(for: .caption1, weight: .semibold)
             return out
         }
-        renewButton.configuration = cfg
-        renewButton.isEnabled = enabled
-    }
-
-    private func updateProgressMultiplier(_ multiplier: CGFloat) {
-        let clamped = min(max(multiplier, 0.04), 1.0)
-        guard abs(clamped - currentFraction) > 0.001 else { return }
-        currentFraction = clamped
-        progressFillWidthConstraint.isActive = false
-        progressFillWidthConstraint = progressFill.widthAnchor.constraint(equalTo: progressTrack.widthAnchor, multiplier: clamped)
-        progressFillWidthConstraint.isActive = true
+        validityPillButton.configuration = cfg
+        validityPillButton.isEnabled = enabled
     }
 }
 
-/// Visually compact capsule button that maintains an accessible 44×44pt minimum hit target.
+/// Interactive validity capsule button with a guaranteed >= 44pt accessible hit area
+/// strictly isolated from cell row selection so pill taps never accidentally open App Detail.
 @MainActor
-private final class CompactTouchButton: UIButton {
+private final class ValidityPillButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let dx = max(0, (44 - bounds.width) / 2)
         let dy = max(0, (44 - bounds.height) / 2)

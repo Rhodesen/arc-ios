@@ -17,7 +17,6 @@ enum ArcaDataMode: String, Sendable {
 /// Feature flags controlling staged rollout of future product areas.
 struct ArcaFeatureFlags: Sendable {
     var showSpacesTab: Bool = true
-    var showPluginsTab: Bool = true
     var enableDebugPreviewToggle: Bool = true
 }
 
@@ -41,6 +40,36 @@ enum ArcaAppearancePreference: Int, CaseIterable, Sendable {
         case .dark: return .dark
         }
     }
+}
+
+// MARK: - In-App Floating Task Capsule Models (Real Task Integration Seam)
+
+enum ArcaTaskPhase: Equatable, Sendable {
+    case running
+    case succeeded
+    case failed
+    case cancelled
+}
+
+struct ArcaTaskLogEntry: Equatable, Sendable {
+    let timestamp: Date
+    let message: String
+}
+
+/// Real-data-ready snapshot for the in-app floating capsule below the Dynamic Island.
+/// `progress` is strictly optional: `nil` when the underlying task only emits stage milestones
+/// (never fabricated or guessed).
+struct ArcaTaskSnapshot: Equatable, Sendable {
+    let id: String
+    let title: String
+    let statusText: String
+    let phase: ArcaTaskPhase
+    let progress: Double?
+    let startedAt: Date
+    let endedAt: Date?
+    let logs: [ArcaTaskLogEntry]
+    let canCancel: Bool
+    let canRetry: Bool
 }
 
 // MARK: - Account Models (P04 Integration Seam)
@@ -128,7 +157,14 @@ struct AppIDRecord: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let identifier: String
-    let daysUntilExpiry: Int?
+    let expirationDate: Date?
+
+    func remainingDays(referenceDate: Date = Date()) -> Int? {
+        guard let expirationDate else { return nil }
+        let seconds = expirationDate.timeIntervalSince(referenceDate)
+        if seconds <= 0 { return 0 }
+        return max(1, Int(ceil(seconds / 86_400.0)))
+    }
 }
 
 struct AppIDQuotaSnapshot: Sendable, Equatable {
@@ -148,22 +184,70 @@ struct AppIDQuotaSnapshot: Sendable, Equatable {
 
 struct CertificateSummary: Sendable, Equatable {
     let name: String
-    let expiresInDays: Int?
+    let expirationDate: Date?
     let hasLocalPrivateKey: Bool
+
+    func remainingDays(referenceDate: Date = Date()) -> Int? {
+        guard let expirationDate else { return nil }
+        let seconds = expirationDate.timeIntervalSince(referenceDate)
+        if seconds <= 0 { return 0 }
+        return max(1, Int(ceil(seconds / 86_400.0)))
+    }
 }
 
-// MARK: - Installed Apps & Renewal Models (P05/P06 Integration Seam)
+// MARK: - Installed Apps & Real Validity Models (P05/P06 Integration Seam)
+
+/// Source of signing validity derived strictly from Provisioning Profile / Certificate expiration.
+/// Never inferred from install time and never hardcoded to a 7-day countdown.
+enum SigningValiditySource: Equatable, Sendable {
+    case expirationDate(Date)
+    case unknown
+}
+
+enum SigningValidityStatus: Equatable, Sendable {
+    case valid(days: Int)
+    case expiringSoon(days: Int)
+    case expired
+    case unknown
+
+    var pillText: String {
+        switch self {
+        case .valid(let days):
+            return days == 1 ? "1 DAY" : "\(days) DAYS"
+        case .expiringSoon(let days):
+            return days <= 1 ? "1 DAY" : "\(days) DAYS"
+        case .expired:
+            return "EXPIRED"
+        case .unknown:
+            return "UNKNOWN"
+        }
+    }
+
+    var detailText: String {
+        switch self {
+        case .valid(let days), .expiringSoon(let days):
+            return "剩余 \(days) 天"
+        case .expired:
+            return "已过期"
+        case .unknown:
+            return "未知（未获取到有效描述文件到期时间）"
+        }
+    }
+}
 
 enum AppRenewalState: Equatable, Sendable {
     case idle
-    case renewing(progress: Double, stage: String)
-    case completed(note: String)
+    case renewing(progress: Double?, stage: String)
+    case succeeded(note: String)
+    case failed(reason: String)
     case unavailable(reason: String)
 }
 
+/// Real app icon seam: preserves original extracted bundle icons unmodified;
+/// preview symbols are strictly isolated to preview mode when no real app bundle exists.
 enum AppIconDescriptor: Equatable, Sendable {
-    case previewSymbol(name: String, tintHex: Int, backdropHex: Int)
-    case systemFallback(name: String)
+    case iconFile(path: String)
+    case previewGlyph(name: String, tintHex: Int, backdropHex: Int)
 }
 
 struct InstalledAppItem: Identifiable, Equatable, Sendable {
@@ -171,26 +255,36 @@ struct InstalledAppItem: Identifiable, Equatable, Sendable {
     let name: String
     let bundleIdentifier: String
     let version: String
-    let remainingDays: Int
-    let totalValidityDays: Int
+    let validitySource: SigningValiditySource
     let teamName: String
+    let signingAccountHint: String?
     let icon: AppIconDescriptor
     var renewalState: AppRenewalState
 
-    var validityFraction: Double {
-        guard totalValidityDays > 0 else { return 0 }
-        return min(max(Double(remainingDays) / Double(totalValidityDays), 0.04), 1.0)
-    }
-
-    var isExpiringSoon: Bool {
-        remainingDays <= 2
-    }
-
-    var expirySummaryText: String {
-        if remainingDays <= 0 {
-            return "即将过期"
+    /// Computes exact validity status from Provisioning Profile / Certificate expiration date.
+    /// Returns `.unknown` whenever a real expiration timestamp is unavailable.
+    func validityStatus(referenceDate: Date = Date()) -> SigningValidityStatus {
+        switch validitySource {
+        case .unknown:
+            return .unknown
+        case .expirationDate(let date):
+            let remainingSeconds = date.timeIntervalSince(referenceDate)
+            if remainingSeconds <= 0 {
+                return .expired
+            }
+            let days = max(1, Int(ceil(remainingSeconds / 86_400.0)))
+            if days <= 2 {
+                return .expiringSoon(days: days)
+            }
+            return .valid(days: days)
         }
-        return "\(remainingDays) 天后过期"
+    }
+
+    var subtitleText: String {
+        if let hint = signingAccountHint, !hint.isEmpty {
+            return "\(teamName) · \(hint)"
+        }
+        return teamName
     }
 }
 

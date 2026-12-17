@@ -58,17 +58,8 @@ final class AppDetailViewController: UITableViewController {
         iconView.layer.cornerRadius = 15
         iconView.clipsToBounds = true
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        switch app.icon {
-        case .previewSymbol(let name, let tintHex, let backdropHex):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(
-                symbol: name,
-                tint: ArcaTheme.colorFromHex(tintHex),
-                backdrop: ArcaTheme.colorFromHex(backdropHex),
-                size: 64
-            )
-        case .systemFallback(let name):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: .white, backdrop: ArcaTheme.accent, size: 64)
-        }
+        iconView.contentMode = .scaleAspectFit
+        iconView.image = ArcaTheme.resolveAppIcon(app.icon, size: 64)
 
         let nameLabel = ArcaTheme.label(app.name, style: .title2, weight: .bold)
         let versionLabel = ArcaTheme.label("版本 \(app.version) · \(app.bundleIdentifier)", style: .footnote, color: ArcaTheme.secondaryText)
@@ -124,11 +115,15 @@ final class AppDetailViewController: UITableViewController {
             switch indexPath.row {
             case 0:
                 cfg.text = "剩余有效期"
-                cfg.secondaryText = app.expirySummaryText
-                if app.remainingDays <= 0 {
+                let status = app.validityStatus()
+                cfg.secondaryText = status.detailText
+                switch status {
+                case .expired:
                     cfg.secondaryTextProperties.color = ArcaTheme.errorStatus
-                } else if app.isExpiringSoon {
+                case .expiringSoon:
                     cfg.secondaryTextProperties.color = ArcaTheme.warningStatus
+                case .valid, .unknown:
+                    break
                 }
             case 1:
                 cfg.text = "签名团队"
@@ -141,7 +136,8 @@ final class AppDetailViewController: UITableViewController {
                 switch app.renewalState {
                 case .idle: cfg.secondaryText = "待命"
                 case .renewing(_, let stage): cfg.secondaryText = stage
-                case .completed(let note): cfg.secondaryText = note
+                case .succeeded(let note): cfg.secondaryText = note
+                case .failed(let reason): cfg.secondaryText = reason
                 case .unavailable(let reason): cfg.secondaryText = reason
                 }
             }

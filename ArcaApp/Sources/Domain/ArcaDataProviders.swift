@@ -11,15 +11,19 @@ protocol ArcaStoreProviding: AnyObject {
     var appIDQuota: AppIDQuotaSnapshot { get }
     var certificates: [CertificateSummary] { get }
     var installedApps: [InstalledAppItem] { get }
+    var activeTask: ArcaTaskSnapshot? { get }
     var canRenew: Bool { get }
 
     var onChange: (() -> Void)? { get set }
 
     func renewApp(id: String)
     func renewAllApps()
+    func cancelActiveTask()
+    func retryActiveTask()
+    func dismissActiveTask()
 }
 
-/// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, or renewals.
+/// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, tasks, or renewals.
 /// Future stages replace or back this store with real D13 / P04 / P05 / P06 providers.
 @MainActor
 final class ArcaLiveEmptyStore: ArcaStoreProviding {
@@ -30,6 +34,7 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
     private(set) var appIDQuota: AppIDQuotaSnapshot = .unavailable
     private(set) var certificates: [CertificateSummary] = []
     private(set) var installedApps: [InstalledAppItem] = []
+    private(set) var activeTask: ArcaTaskSnapshot? = nil
 
     var canRenew: Bool { false }
     var onChange: (() -> Void)?
@@ -41,4 +46,8 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
     func renewAllApps() {
         // Honest no-op until P05/P06 signing & installation pipeline is wired.
     }
+
+    func cancelActiveTask() {}
+    func retryActiveTask() {}
+    func dismissActiveTask() {}
 }

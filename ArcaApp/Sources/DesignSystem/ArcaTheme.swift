@@ -1,14 +1,17 @@
 import UIKit
 
-/// Arca Design System — Pure UIKit, Apple first-party system blue & semantic neutral palette.
-/// Zero custom brand greens, zero fake glass effects; all colors adapt automatically to Light & Dark Mode.
+/// Arca Design System — Pure UIKit, Apple native system blue & semantic neutral palette.
+/// Zero custom brand greens, zero fake glass effects; adapts automatically to Light & Dark Mode.
 @MainActor
 enum ArcaTheme {
 
     // MARK: - Apple Semantic Palette
 
-    /// Primary interactive accent (Apple native systemBlue).
+    /// Primary Arca tech-blue accent (Apple native systemBlue).
     static let accent = UIColor.systemBlue
+
+    /// Low-contrast Arca blue pill fill.
+    static let accentTintFill = UIColor.systemBlue.withAlphaComponent(0.12)
 
     /// Page canvas background (native inset-grouped canvas).
     static let canvasBackground = UIColor.systemGroupedBackground
@@ -16,13 +19,15 @@ enum ArcaTheme {
     /// Elevated grouped surface for list rows and grouped containers.
     static let surfaceBackground = UIColor.secondarySystemGroupedBackground
 
-    /// Subtle semantic fill for progress tracks and compact neutral wells.
+    /// Subtle semantic fill for neutral pills and compact wells.
     static let subtleFill = UIColor.tertiarySystemFill
 
-    /// Semantic status colors (strictly reserved for true state meaning, never decorative brand).
+    /// Semantic status colors (strictly reserved for true state meaning).
     static let successStatus = UIColor.systemGreen
     static let warningStatus = UIColor.systemOrange
+    static let warningTintFill = UIColor.systemOrange.withAlphaComponent(0.14)
     static let errorStatus = UIColor.systemRed
+    static let errorTintFill = UIColor.systemRed.withAlphaComponent(0.14)
 
     /// Semantic text & separator hierarchy.
     static let primaryText = UIColor.label
@@ -34,7 +39,7 @@ enum ArcaTheme {
 
     enum Radius {
         static let icon: CGFloat = 11
-        static let card: CGFloat = 14
+        static let card: CGFloat = 16
     }
 
     // MARK: - Dynamic Type Typography
@@ -76,47 +81,6 @@ enum ArcaTheme {
         navigationBar.tintColor = accent
     }
 
-    // MARK: - Native Account Avatar Bar Image
-
-    /// Produces a crisp, optically centered image for a native UIBarButtonItem.
-    /// The system owns the outer circular Liquid Glass container and touch feedback (no customView or fake glass).
-    static func makeAccountAvatarImage(account: AccountSnapshot) -> UIImage? {
-        if let initial = account.avatarInitial {
-            let lower = initial.lowercased()
-            if lower.count == 1, let ascii = lower.first, ascii >= "a", ascii <= "z" {
-                let sizeCfg = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
-                let paletteCfg = UIImage.SymbolConfiguration(paletteColors: [.white, .systemGray])
-                if let sym = UIImage(systemName: "\(ascii).circle.fill", withConfiguration: sizeCfg.applying(paletteCfg)) {
-                    return sym.withRenderingMode(.alwaysOriginal)
-                }
-            }
-            return renderMonogramAvatar(initial: initial, size: 24)
-        }
-
-        let sizeCfg = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
-        let paletteCfg = UIImage.SymbolConfiguration(paletteColors: [.white, .systemGray2])
-        return UIImage(systemName: "person.crop.circle.fill", withConfiguration: sizeCfg.applying(paletteCfg))?
-            .withRenderingMode(.alwaysOriginal)
-    }
-
-    private static func renderMonogramAvatar(initial: String, size: CGFloat) -> UIImage {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-        return renderer.image { _ in
-            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
-            UIColor.systemGray.setFill()
-            UIBezierPath(ovalIn: rect).fill()
-
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: size * 0.54, weight: .semibold),
-                .foregroundColor: UIColor.white,
-            ]
-            let text = NSAttributedString(string: initial, attributes: attrs)
-            let textSize = text.size()
-            let origin = CGPoint(x: (size - textSize.width) / 2, y: (size - textSize.height) / 2)
-            text.draw(at: origin)
-        }.withRenderingMode(.alwaysOriginal)
-    }
-
     // MARK: - Haptics
 
     static func selectionHaptic() {
@@ -127,7 +91,23 @@ enum ArcaTheme {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    // MARK: - Preview Icon Renderer (Preview Mode Only)
+    // MARK: - App Icon Resolution
+
+    /// Preserves original app bundle icon images unmodified (original aspect ratio, never replaced by SF Symbols).
+    /// Preview glyphs are rendered only for isolated preview entries that lack a real `.app` bundle on disk.
+    static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 46) -> UIImage? {
+        switch descriptor {
+        case .iconFile(let path):
+            return UIImage(contentsOfFile: path)
+        case .previewGlyph(let name, let tintHex, let backdropHex):
+            return renderPreviewAppIcon(
+                symbol: name,
+                tint: colorFromHex(tintHex),
+                backdrop: colorFromHex(backdropHex),
+                size: size
+            )
+        }
+    }
 
     static func colorFromHex(_ hex: Int) -> UIColor {
         UIColor(
@@ -138,7 +118,7 @@ enum ArcaTheme {
         )
     }
 
-    static func renderPreviewAppIcon(symbol: String, tint: UIColor, backdrop: UIColor, size: CGFloat = 46) -> UIImage {
+    private static func renderPreviewAppIcon(symbol: String, tint: UIColor, backdrop: UIColor, size: CGFloat) -> UIImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
         return renderer.image { _ in
             let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))

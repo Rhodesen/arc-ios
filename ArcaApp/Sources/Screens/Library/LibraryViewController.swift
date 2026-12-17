@@ -1,22 +1,21 @@
 import UIKit
 
-/// Arca Primary Home Screen (资料库):
-/// - Large title "Arca"
-/// - Top-right native UIBarButtonItem groups:
-///   • Shared Liquid Glass capsule: Renew All (`arrow.clockwise`) + Import IPA (`plus` menu), tinted systemBlue.
-///   • Standalone circular Liquid Glass Account Avatar (`sharesBackground = false`) opening Settings Sheet.
-/// - Compact single-line status strip below header: device state (left) + App IDs quota (right).
-/// - Compact grouped "已安装 3/3" list with icon, name, expiry, slim progress bar, and compact blue "续签" button.
+/// Arca Primary Home Screen (资料库) — Stage 1 Visual Overhaul:
+/// - Top-left: "Arca" brand large title + low-contrast "Application Library" subtitle.
+/// - Top-right: Refined native circular '+' add button (NO avatar on home; account unified in Settings tab).
+/// - Installed Apps section header: Left "已安装应用" + count, Right lightweight systemBlue "全部续签".
+/// - Compact app cards with original app icon, title/developer subtitle, and interactive validity pill (zero horizontal progress bar).
+/// - In-app floating task status capsule lives strictly in `ArcaTaskCapsuleOverlay` beneath the Dynamic Island (zero list clutter).
 @MainActor
 final class LibraryViewController: UIViewController {
 
     private enum Section: Int, Hashable {
-        case statusStrip
+        case legacySubtitle
         case installedApps
     }
 
     private enum Item: Hashable {
-        case statusRow
+        case legacySubtitleRow
         case app(String)
         case emptyState
     }
@@ -28,9 +27,12 @@ final class LibraryViewController: UIViewController {
     private lazy var collectionView = makeCollectionView()
     private var dataSource: UICollectionViewDiffableDataSource<Section, Item>!
 
-    private var avatarBarItem: UIBarButtonItem!
-    private var addBarItem: UIBarButtonItem!
-    private var renewAllBarItem: UIBarButtonItem!
+    private var usesNativeLargeSubtitle: Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { return true }
+        #endif
+        return false
+    }
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -57,7 +59,13 @@ final class LibraryViewController: UIViewController {
         navigationItem.title = "Arca"
         navigationItem.largeTitleDisplayMode = .always
 
-        configureNavigationBarItems()
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            navigationItem.largeSubtitle = "Application Library"
+        }
+        #endif
+
+        configureAddBarButton()
         configureCollectionView()
         configureDataSource()
         refreshAll(animating: false)
@@ -67,18 +75,9 @@ final class LibraryViewController: UIViewController {
         }
     }
 
-    // MARK: - Top-Right Native Bar Button Groups
+    // MARK: - Top-Right Refined Circular Add Entry
 
-    private func configureNavigationBarItems() {
-        let avatar = UIBarButtonItem(
-            image: ArcaTheme.makeAccountAvatarImage(account: environment.store.account),
-            style: .plain,
-            target: self,
-            action: #selector(avatarTapped)
-        )
-        avatar.accessibilityLabel = "账户与设置"
-        avatar.accessibilityIdentifier = "arca.library.avatar"
-
+    private func configureAddBarButton() {
         let importMenu = UIMenu(children: [
             UIAction(
                 title: "从文件导入 IPA",
@@ -88,77 +87,61 @@ final class LibraryViewController: UIViewController {
                 self?.coordinator?.presentIPAImport()
             }
         ])
-        let add = UIBarButtonItem(
-            title: nil,
-            image: UIImage(systemName: "plus"),
-            primaryAction: nil,
-            menu: importMenu
-        )
-        add.tintColor = ArcaTheme.accent
-        add.accessibilityLabel = "导入 IPA"
-        add.accessibilityIdentifier = "arca.library.import"
 
-        let renewAll = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.clockwise"),
-            style: .plain,
-            target: self,
-            action: #selector(renewAllTapped)
-        )
-        renewAll.tintColor = ArcaTheme.accent
-        renewAll.accessibilityLabel = "全部续签"
-        renewAll.accessibilityIdentifier = "arca.library.renewAll"
+        let symbolCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        let plusImage = UIImage(systemName: "plus", withConfiguration: symbolCfg)
 
-        self.avatarBarItem = avatar
-        self.addBarItem = add
-        self.renewAllBarItem = renewAll
-
-        // Right-to-left order in UIKit: index 0 is rightmost.
-        // Visual order left-to-right: [ ↻  + ] (shared glass pill)   ( Avatar ) (standalone glass circle).
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            avatar.sharesBackground = false
-            navigationItem.rightBarButtonItems = [avatar, .fixedSpace(), add, renewAll]
-        } else {
-            navigationItem.rightBarButtonItems = [avatar, add, renewAll]
+            let addItem = UIBarButtonItem(title: nil, image: plusImage, primaryAction: nil, menu: importMenu)
+            addItem.tintColor = ArcaTheme.accent
+            addItem.accessibilityLabel = "添加应用"
+            addItem.accessibilityIdentifier = "arca.library.add"
+            navigationItem.rightBarButtonItem = addItem
+            return
         }
-        #else
-        navigationItem.rightBarButtonItems = [avatar, add, renewAll]
         #endif
+
+        var cfg = UIButton.Configuration.tinted()
+        cfg.image = plusImage
+        cfg.baseBackgroundColor = ArcaTheme.accent
+        cfg.baseForegroundColor = ArcaTheme.accent
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 7)
+
+        let button = UIButton(configuration: cfg)
+        button.showsMenuAsPrimaryAction = true
+        button.menu = importMenu
+        button.accessibilityLabel = "添加应用"
+        button.accessibilityIdentifier = "arca.library.add"
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 32),
+            button.heightAnchor.constraint(equalToConstant: 32),
+        ])
+        navigationItem.rightBarButtonItem = UIBarButtonItem(customView: button)
     }
 
-    @objc private func avatarTapped() {
-        ArcaTheme.selectionHaptic()
-        coordinator?.presentSettings(from: self)
-    }
-
-    @objc private func renewAllTapped() {
-        ArcaTheme.lightImpactHaptic()
-        environment.store.renewAllApps()
-    }
-
-    private func updateNavigationItemsState() {
-        avatarBarItem.image = ArcaTheme.makeAccountAvatarImage(account: environment.store.account)
-        let hasApps = !environment.store.installedApps.isEmpty
-        renewAllBarItem.isEnabled = hasApps && environment.store.canRenew
-    }
-
-    // MARK: - Collection View
+    // MARK: - Collection View Layout
 
     private func makeCollectionView() -> UICollectionView {
         let layout = UICollectionViewCompositionalLayout { [weak self] sectionIndex, _ in
-            guard let section = Section(rawValue: sectionIndex) else { return nil }
+            guard let self,
+                  let section = self.dataSource?.snapshot().sectionIdentifiers[safe: sectionIndex] else {
+                return nil
+            }
             switch section {
-            case .statusStrip:
-                let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(34))
+            case .legacySubtitle:
+                let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(22))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
                 let sec = NSCollectionLayoutSection(group: group)
-                sec.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 20, bottom: 14, trailing: 20)
+                sec.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 10, trailing: 20)
                 return sec
 
             case .installedApps:
-                let isEmpty = self?.environment.store.installedApps.isEmpty ?? true
-                let estHeight: CGFloat = isEmpty ? 124 : 74
+                let isEmpty = self.environment.store.installedApps.isEmpty
+                let estHeight: CGFloat = isEmpty ? 116 : 68
                 let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(estHeight))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
@@ -166,7 +149,7 @@ final class LibraryViewController: UIViewController {
                 sec.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 20, trailing: 16)
                 sec.interGroupSpacing = 0
 
-                let headerSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(32))
+                let headerSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(36))
                 let header = NSCollectionLayoutBoundarySupplementaryItem(
                     layoutSize: headerSize,
                     elementKind: UICollectionView.elementKindSectionHeader,
@@ -197,33 +180,19 @@ final class LibraryViewController: UIViewController {
     }
 
     private func configureDataSource() {
-        let statusReg = UICollectionView.CellRegistration<LibraryStatusStripCell, Void> { [weak self] cell, _, _ in
-            guard let self else { return }
-            cell.configure(
-                deviceState: self.environment.store.deviceState,
-                appIDQuota: self.environment.store.appIDQuota,
-                onTapDevice: { [weak self] in
-                    ArcaTheme.selectionHaptic()
-                    self?.coordinator?.showDevicePairing(from: self?.navigationController)
-                },
-                onTapAppIDs: { [weak self] in
-                    ArcaTheme.selectionHaptic()
-                    self?.coordinator?.showAppIDs(from: self?.navigationController)
-                }
-            )
+        let subtitleReg = UICollectionView.CellRegistration<LegacySubtitleCell, Void> { cell, _, _ in
+            cell.configure(text: "Application Library")
         }
 
         let appReg = UICollectionView.CellRegistration<LibraryAppCell, String> { [weak self] cell, indexPath, appID in
             guard let self else { return }
             let apps = self.environment.store.installedApps
             guard let app = apps.first(where: { $0.id == appID }) else { return }
-            let isFirst = (indexPath.item == 0)
-            let isLast = (indexPath.item == apps.count - 1)
             cell.configure(
                 with: app,
                 canRenew: self.environment.store.canRenew,
-                isFirst: isFirst,
-                isLast: isLast,
+                isFirst: indexPath.item == 0,
+                isLast: indexPath.item == apps.count - 1,
                 onRenew: { [weak self] in
                     self?.environment.store.renewApp(id: app.id)
                 }
@@ -234,25 +203,25 @@ final class LibraryViewController: UIViewController {
             guard let self else { return }
             let isLive = (self.environment.store.mode == .live)
             cell.configure(
-                title: "尚未安装应用",
+                title: "暂无已安装应用",
                 subtitle: isLive
-                    ? "点击右上角「+」导入 IPA，或点击右上角头像进入设置完成 Apple 账户与设备配对。"
+                    ? "点击右上角「+」导入 IPA，或前往「设置」管理 Apple 账户与设备配对。"
                     : "当前列表为空。"
             )
         }
 
-        let headerReg = UICollectionView.SupplementaryRegistration<InstalledSectionHeaderView>(
+        let headerReg = UICollectionView.SupplementaryRegistration<InstalledAppsHeaderView>(
             elementKind: UICollectionView.elementKindSectionHeader
         ) { [weak self] header, _, _ in
             guard let self else { return }
-            header.configure(countText: self.environment.store.activeSlots.inlineCountText)
+            self.applyHeaderConfiguration(header)
         }
 
         dataSource = UICollectionViewDiffableDataSource<Section, Item>(collectionView: collectionView) {
             collectionView, indexPath, item in
             switch item {
-            case .statusRow:
-                return collectionView.dequeueConfiguredReusableCell(using: statusReg, for: indexPath, item: ())
+            case .legacySubtitleRow:
+                return collectionView.dequeueConfiguredReusableCell(using: subtitleReg, for: indexPath, item: ())
             case .app(let id):
                 return collectionView.dequeueConfiguredReusableCell(using: appReg, for: indexPath, item: id)
             case .emptyState:
@@ -265,20 +234,35 @@ final class LibraryViewController: UIViewController {
         }
     }
 
-    private func refreshAll(animating: Bool) {
-        updateNavigationItemsState()
+    private func applyHeaderConfiguration(_ header: InstalledAppsHeaderView) {
+        let apps = environment.store.installedApps
+        let countText = environment.store.activeSlots.inlineCountText ?? "\(apps.count)"
+        let canRenewAll = !apps.isEmpty && environment.store.canRenew
+        header.configure(
+            countText: countText,
+            canRenewAll: canRenewAll,
+            onRenewAll: { [weak self] in
+                ArcaTheme.lightImpactHaptic()
+                self?.environment.store.renewAllApps()
+            }
+        )
+    }
 
+    private func refreshAll(animating: Bool) {
         let existing = dataSource.snapshot()
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
-        snap.appendSections([.statusStrip, .installedApps])
-        snap.appendItems([.statusRow], toSection: .statusStrip)
 
+        if !usesNativeLargeSubtitle {
+            snap.appendSections([.legacySubtitle])
+            snap.appendItems([.legacySubtitleRow], toSection: .legacySubtitle)
+        }
+
+        snap.appendSections([.installedApps])
         let apps = environment.store.installedApps
         if apps.isEmpty {
             snap.appendItems([.emptyState], toSection: .installedApps)
         } else {
-            let appItems = apps.map { Item.app($0.id) }
-            snap.appendItems(appItems, toSection: .installedApps)
+            snap.appendItems(apps.map { Item.app($0.id) }, toSection: .installedApps)
         }
 
         let existingSet = Set(existing.itemIdentifiers)
@@ -289,11 +273,12 @@ final class LibraryViewController: UIViewController {
 
         dataSource.apply(snap, animatingDifferences: animating && !UIAccessibility.isReduceMotionEnabled)
 
-        if let header = collectionView.supplementaryView(
-            forElementKind: UICollectionView.elementKindSectionHeader,
-            at: IndexPath(item: 0, section: Section.installedApps.rawValue)
-        ) as? InstalledSectionHeaderView {
-            header.configure(countText: environment.store.activeSlots.inlineCountText)
+        if let installedSectionIdx = snap.indexOfSection(.installedApps),
+           let header = collectionView.supplementaryView(
+               forElementKind: UICollectionView.elementKindSectionHeader,
+               at: IndexPath(item: 0, section: installedSectionIdx)
+           ) as? InstalledAppsHeaderView {
+            applyHeaderConfiguration(header)
         }
     }
 }
@@ -313,120 +298,42 @@ extension LibraryViewController: UICollectionViewDelegate {
     }
 }
 
-// MARK: - Compact Status Strip Cell
+// MARK: - iOS 16–25 Subtitle Fallback Cell
 
 @MainActor
-private final class LibraryStatusStripCell: UICollectionViewCell {
-    private let deviceButton = UIButton(type: .system)
-    private let appIDsButton = UIButton(type: .system)
-    private let dotView = UIView()
-
-    private var onTapDevice: (() -> Void)?
-    private var onTapAppIDs: (() -> Void)?
+private final class LegacySubtitleCell: UICollectionViewCell {
+    private let label = ArcaTheme.label(style: .subheadline, weight: .regular, color: ArcaTheme.tertiaryText, lines: 1)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        setup()
+        backgroundConfiguration = .clear()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: contentView.topAnchor),
+            label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            label.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("Programmatic UIKit only")
     }
 
-    private func setup() {
-        backgroundConfiguration = .clear()
-
-        dotView.layer.cornerRadius = 3.5
-        dotView.translatesAutoresizingMaskIntoConstraints = false
-
-        deviceButton.addAction(UIAction { [weak self] _ in self?.onTapDevice?() }, for: .touchUpInside)
-        deviceButton.contentHorizontalAlignment = .leading
-        deviceButton.titleLabel?.lineBreakMode = .byTruncatingTail
-        deviceButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        appIDsButton.addAction(UIAction { [weak self] _ in self?.onTapAppIDs?() }, for: .touchUpInside)
-        appIDsButton.contentHorizontalAlignment = .trailing
-        appIDsButton.setContentHuggingPriority(.required, for: .horizontal)
-        appIDsButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let leftStack = UIStackView(arrangedSubviews: [dotView, deviceButton])
-        leftStack.axis = .horizontal
-        leftStack.alignment = .center
-        leftStack.spacing = 6
-
-        let row = UIStackView(arrangedSubviews: [leftStack, UIView(), appIDsButton])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(row)
-
-        NSLayoutConstraint.activate([
-            dotView.widthAnchor.constraint(equalToConstant: 7),
-            dotView.heightAnchor.constraint(equalToConstant: 7),
-            deviceButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
-            appIDsButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
-            row.topAnchor.constraint(equalTo: contentView.topAnchor),
-            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        ])
-    }
-
-    func configure(
-        deviceState: DeviceConnectionState,
-        appIDQuota: AppIDQuotaSnapshot,
-        onTapDevice: @escaping () -> Void,
-        onTapAppIDs: @escaping () -> Void
-    ) {
-        self.onTapDevice = onTapDevice
-        self.onTapAppIDs = onTapAppIDs
-
-        switch deviceState {
-        case .connected:
-            dotView.backgroundColor = ArcaTheme.successStatus
-        case .pairedNotConnected:
-            dotView.backgroundColor = ArcaTheme.warningStatus
-        case .unpaired, .unknown:
-            dotView.backgroundColor = ArcaTheme.tertiaryText
-        }
-
-        var dCfg = UIButton.Configuration.plain()
-        dCfg.title = deviceState.compactStatusText
-        dCfg.baseForegroundColor = ArcaTheme.secondaryText
-        dCfg.contentInsets = .zero
-        dCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = ArcaTheme.font(for: .footnote, weight: .medium)
-            return out
-        }
-        deviceButton.configuration = dCfg
-
-        var qCfg = UIButton.Configuration.plain()
-        qCfg.title = appIDQuota.compactDisplayText
-        qCfg.image = UIImage(
-            systemName: "chevron.right",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-        )
-        qCfg.imagePlacement = .trailing
-        qCfg.imagePadding = 4
-        qCfg.baseForegroundColor = ArcaTheme.secondaryText
-        qCfg.contentInsets = .zero
-        qCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .medium)
-            return out
-        }
-        appIDsButton.configuration = qCfg
+    func configure(text: String) {
+        label.text = text
     }
 }
 
-// MARK: - Installed Section Header ("已安装 3/3")
+// MARK: - Installed Apps Section Header ("已安装应用 3/3" + lightweight "全部续签")
 
 @MainActor
-private final class InstalledSectionHeaderView: UICollectionReusableView {
-    private let titleLabel = ArcaTheme.label("已安装", style: .title3, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+private final class InstalledAppsHeaderView: UICollectionReusableView {
+    private let titleLabel = ArcaTheme.label("已安装应用", style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
     private let countLabel = ArcaTheme.label("", style: .subheadline, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let renewAllButton = UIButton(type: .system)
+    private var onRenewAll: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -440,24 +347,48 @@ private final class InstalledSectionHeaderView: UICollectionReusableView {
     private func setup() {
         countLabel.font = ArcaTheme.monospacedDigitFont(for: .subheadline, weight: .medium)
 
-        let row = UIStackView(arrangedSubviews: [titleLabel, countLabel, UIView()])
+        renewAllButton.addAction(UIAction { [weak self] _ in
+            self?.onRenewAll?()
+        }, for: .touchUpInside)
+        renewAllButton.setContentHuggingPriority(.required, for: .horizontal)
+        renewAllButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        renewAllButton.accessibilityIdentifier = "arca.library.renewAll"
+
+        let left = UIStackView(arrangedSubviews: [titleLabel, countLabel])
+        left.axis = .horizontal
+        left.alignment = .firstBaseline
+        left.spacing = 6
+
+        let row = UIStackView(arrangedSubviews: [left, UIView(), renewAllButton])
         row.axis = .horizontal
-        row.alignment = .firstBaseline
-        row.spacing = 7
+        row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
 
         NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            renewAllButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            row.topAnchor.constraint(equalTo: topAnchor),
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
             row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
-    func configure(countText: String?) {
+    func configure(countText: String, canRenewAll: Bool, onRenewAll: @escaping () -> Void) {
+        self.onRenewAll = onRenewAll
         countLabel.text = countText
-        countLabel.isHidden = (countText == nil)
+
+        var cfg = UIButton.Configuration.plain()
+        cfg.title = "全部续签"
+        cfg.baseForegroundColor = canRenewAll ? ArcaTheme.accent : ArcaTheme.tertiaryText
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 2)
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .subheadline, weight: .medium)
+            return out
+        }
+        renewAllButton.configuration = cfg
+        renewAllButton.isEnabled = canRenewAll
     }
 }
 
@@ -498,5 +429,11 @@ private final class LibraryEmptyStateCell: UICollectionViewCell {
     func configure(title: String, subtitle: String) {
         titleLabel.text = title
         subtitleLabel.text = subtitle
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }
