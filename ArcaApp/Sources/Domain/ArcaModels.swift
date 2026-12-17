@@ -50,19 +50,25 @@ enum ArcaCapsuleTone: Equatable, Sendable {
     case error      // System Red — persistent failure until genuinely recovered
 }
 
+struct ArcaTaskLogEntry: Equatable, Sendable {
+    let timestamp: Date
+    let message: String
+}
+
 /// Concise, expandable status model for Arca's top Graphite Glass capsule beneath the Dynamic Island.
-/// Collapsed shows concise `message`; expanded shows title, elapsed duration, optional real progress,
-/// clean human-readable milestones (zero verbose network/debug logs), and necessary actions.
+/// Collapsed shows concise `message`; expanded shows title, elapsed duration, stage summary,
+/// optional real progress, scrollable timestamped execution log, and necessary actions.
 struct ArcaStatusCapsuleModel: Equatable, Sendable {
     let id: String
     let title: String
     let message: String
+    let stageSummary: String
     let tone: ArcaCapsuleTone
     let isLoading: Bool
     let progress: Double?
     let startedAt: Date
     let endedAt: Date?
-    let steps: [String]
+    let logs: [ArcaTaskLogEntry]
     let canCancel: Bool
     let canRetry: Bool
     /// When non-nil, fades out automatically after this interval (e.g., 1.8s on success).

@@ -1,15 +1,16 @@
 import UIKit
 
 /// Arca expandable Graphite Liquid Glass status capsule anchored directly beneath iPhone's Dynamic Island.
-/// - Strictly tight-fits its collapsed pill width to actual text content (detaches detailStack when collapsed
-///   so hidden expanded content never stretches the pill width).
-/// - Plush 42pt collapsed pill height with interactive gestures:
-///   • Swipe down (or tap) on collapsed pill -> pulls out expanded detail card.
-///   • Swipe up on expanded card -> collapses back to pill.
-///   • Swipe up on collapsed pill -> dismisses capsule immediately (restoring top Refresh/Add buttons).
-/// - Non-ActivityKit, zero Widget Extension, zero extra App ID.
+/// - Collapsed: plush 42pt pill strictly tight-fitted to text width (zero wasted blank width).
+/// - Gesture arbitration (strict conflict-free):
+///   • `tap.require(toFail: pan)` + `pan.cancelsTouchesInView = true` ensures swiping up NEVER accidentally triggers tap-expand!
+///   • Swipe up on collapsed pill -> immediately dismisses capsule & restores top Refresh/Add buttons.
+///   • Swipe down (or clean tap) on collapsed pill -> smoothly pulls out detailed expanded panel.
+///   • Swipe up (or tap outside) on expanded panel -> collapses back to pill.
+/// - Expanded detail card: title, live elapsed timer, stage summary badge, Glacier Blue progress bar + %,
+///   scrollable timestamped monospace log container, action buttons, and bottom grabber hint.
 @MainActor
-final class ArcaTaskCapsuleOverlay: UIView {
+final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
 
     var onCancelTask: (() -> Void)?
     var onRetryTask: (() -> Void)?
@@ -21,7 +22,6 @@ final class ArcaTaskCapsuleOverlay: UIView {
 
     // Header row
     private let headerContainer = UIView()
-    private let headerTapButton = UIButton(type: .custom)
     private let headerRow = UIStackView()
     private let indicatorSlot = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -31,17 +31,22 @@ final class ArcaTaskCapsuleOverlay: UIView {
     private let elapsedLabel = ArcaTheme.label(style: .caption1, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
     private let chevronView = UIImageView()
 
-    // Expanded detail area (only mounted into rootStack while expanded!)
+    // Expanded detail area (strictly detached while collapsed!)
     private let detailStack = UIStackView()
     private let separatorLine = UIView()
-    private let progressHeaderRow = UIStackView()
-    private let progressDetailLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let stageHeaderRow = UIStackView()
+    private let stageSummaryLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
     private let progressPercentLabel = ArcaTheme.label(style: .footnote, weight: .semibold, color: ArcaTheme.accent, lines: 1)
     private let progressBar = UIProgressView(progressViewStyle: .default)
-    private let stepsStack = UIStackView()
+    private let logWell = UIView()
+    private let logTextView = UITextView()
     private let actionRow = UIStackView()
     private let secondaryActionButton = UIButton(type: .system)
     private let primaryActionButton = UIButton(type: .system)
+    private let grabberView = UIView()
+
+    private var panGesture: UIPanGestureRecognizer!
+    private var tapGesture: UITapGestureRecognizer!
 
     private var expandedWidthConstraint: NSLayoutConstraint!
     private var collapsedMaxWidthConstraint: NSLayoutConstraint!
@@ -51,6 +56,12 @@ final class ArcaTaskCapsuleOverlay: UIView {
     private var isExpanded = false
     private var elapsedTimer: Timer?
     private var autoDismissWorkItem: DispatchWorkItem?
+
+    private static let logTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -149,6 +160,26 @@ final class ArcaTaskCapsuleOverlay: UIView {
         applySurface()
     }
 
+    // MARK: - UIGestureRecognizerDelegate
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Never intercept taps on the action buttons or scrolling inside the log text view
+        if touch.view is UIControl { return false }
+        if let v = touch.view, v.isDescendant(of: logWell) { return false }
+        if gestureRecognizer === tapGesture, let v = touch.view, v.isDescendant(of: detailStack) {
+            return false
+        }
+        return true
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGesture {
+            let velocity = panGesture.velocity(in: self)
+            return abs(velocity.y) >= abs(velocity.x)
+        }
+        return true
+    }
+
     // MARK: - Hierarchy Setup
 
     private func setupHierarchy() {
@@ -159,9 +190,16 @@ final class ArcaTaskCapsuleOverlay: UIView {
         surfaceEffectView.layer.cornerCurve = .continuous
         addSubview(surfaceEffectView)
 
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePanGesture(_:)))
-        pan.cancelsTouchesInView = false
-        surfaceEffectView.addGestureRecognizer(pan)
+        // Strict conflict-free gesture arbitration: pan cancels touches & tap requires pan to fail!
+        panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePanGesture(_:)))
+        panGesture.cancelsTouchesInView = true
+        panGesture.delegate = self
+        surfaceEffectView.addGestureRecognizer(panGesture)
+
+        tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleHeaderTap))
+        tapGesture.require(toFail: panGesture)
+        tapGesture.delegate = self
+        surfaceEffectView.addGestureRecognizer(tapGesture)
 
         rootStack.axis = .vertical
         rootStack.spacing = 0
@@ -169,15 +207,8 @@ final class ArcaTaskCapsuleOverlay: UIView {
         surfaceEffectView.contentView.addSubview(rootStack)
 
         headerContainer.translatesAutoresizingMaskIntoConstraints = false
-
-        headerTapButton.translatesAutoresizingMaskIntoConstraints = false
-        headerTapButton.accessibilityLabel = "展开或收起状态详情"
-        headerTapButton.accessibilityIdentifier = "arca.statusCapsule.toggle"
-        headerTapButton.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            ArcaTheme.lightImpactHaptic()
-            self.setExpanded(!self.isExpanded, animated: true)
-        }, for: .touchUpInside)
+        headerContainer.accessibilityLabel = "展开或收起状态详情"
+        headerContainer.accessibilityIdentifier = "arca.statusCapsule.toggle"
 
         indicatorSlot.translatesAutoresizingMaskIntoConstraints = false
         indicatorSlot.isUserInteractionEnabled = false
@@ -197,15 +228,12 @@ final class ArcaTaskCapsuleOverlay: UIView {
         headerTextLabel.setContentHuggingPriority(.required, for: .horizontal)
         headerTextLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        // Spacer is only added while expanded so collapsed pill stays strictly tight-fitted to text!
         headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         headerSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        headerSpacer.isHidden = true
 
         elapsedLabel.font = ArcaTheme.monospacedDigitFont(for: .caption1, weight: .medium)
         elapsedLabel.setContentHuggingPriority(.required, for: .horizontal)
         elapsedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        elapsedLabel.isHidden = true
 
         chevronView.contentMode = .scaleAspectFit
         chevronView.tintColor = ArcaTheme.secondaryText
@@ -224,14 +252,13 @@ final class ArcaTaskCapsuleOverlay: UIView {
         headerRow.addArrangedSubview(chevronView)
 
         headerContainer.addSubview(headerRow)
-        headerContainer.addSubview(headerTapButton)
         rootStack.addArrangedSubview(headerContainer)
 
-        // Expanded Detail Area (kept detached from rootStack while collapsed so it NEVER widens the pill!)
+        // Expanded Detail Stack (detached while collapsed!)
         detailStack.axis = .vertical
         detailStack.spacing = 10
         detailStack.isLayoutMarginsRelativeArrangement = true
-        detailStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14)
+        detailStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 10, trailing: 14)
 
         separatorLine.backgroundColor = ArcaTheme.separator
         separatorLine.translatesAutoresizingMaskIntoConstraints = false
@@ -240,13 +267,13 @@ final class ArcaTaskCapsuleOverlay: UIView {
         progressPercentLabel.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .semibold)
         progressPercentLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        progressHeaderRow.axis = .horizontal
-        progressHeaderRow.alignment = .center
-        progressHeaderRow.spacing = 8
-        progressHeaderRow.addArrangedSubview(progressDetailLabel)
-        progressHeaderRow.addArrangedSubview(UIView())
-        progressHeaderRow.addArrangedSubview(progressPercentLabel)
-        detailStack.addArrangedSubview(progressHeaderRow)
+        stageHeaderRow.axis = .horizontal
+        stageHeaderRow.alignment = .center
+        stageHeaderRow.spacing = 8
+        stageHeaderRow.addArrangedSubview(stageSummaryLabel)
+        stageHeaderRow.addArrangedSubview(UIView())
+        stageHeaderRow.addArrangedSubview(progressPercentLabel)
+        detailStack.addArrangedSubview(stageHeaderRow)
 
         progressBar.progressTintColor = ArcaTheme.accent
         progressBar.trackTintColor = ArcaTheme.subtleFill
@@ -254,9 +281,28 @@ final class ArcaTaskCapsuleOverlay: UIView {
         progressBar.clipsToBounds = true
         detailStack.addArrangedSubview(progressBar)
 
-        stepsStack.axis = .vertical
-        stepsStack.spacing = 5
-        detailStack.addArrangedSubview(stepsStack)
+        // Recessed timestamped execution log viewer
+        logWell.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? ArcaTheme.colorFromHex(0x0B0E12).withAlphaComponent(0.68)
+                : ArcaTheme.subtleFill
+        }
+        logWell.layer.cornerCurve = .continuous
+        logWell.layer.cornerRadius = 12
+        logWell.clipsToBounds = true
+        logWell.translatesAutoresizingMaskIntoConstraints = false
+
+        logTextView.backgroundColor = .clear
+        logTextView.isEditable = false
+        logTextView.isSelectable = false
+        logTextView.showsVerticalScrollIndicator = true
+        logTextView.font = UIFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        logTextView.textColor = ArcaTheme.secondaryText
+        logTextView.textContainerInset = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        logTextView.textContainer.lineFragmentPadding = 0
+        logTextView.translatesAutoresizingMaskIntoConstraints = false
+        logWell.addSubview(logTextView)
+        detailStack.addArrangedSubview(logWell)
 
         secondaryActionButton.addAction(UIAction { [weak self] _ in
             self?.handleSecondaryAction()
@@ -273,6 +319,16 @@ final class ArcaTaskCapsuleOverlay: UIView {
         actionRow.addArrangedSubview(primaryActionButton)
         detailStack.addArrangedSubview(actionRow)
 
+        // Subtle drag handle at bottom of expanded panel
+        grabberView.backgroundColor = ArcaTheme.secondaryText.withAlphaComponent(0.35)
+        grabberView.layer.cornerRadius = 2
+        grabberView.translatesAutoresizingMaskIntoConstraints = false
+        let grabberContainer = UIView()
+        grabberContainer.translatesAutoresizingMaskIntoConstraints = false
+        grabberContainer.addSubview(grabberView)
+        detailStack.addArrangedSubview(grabberContainer)
+        detailStack.setCustomSpacing(8, after: actionRow)
+
         expandedWidthConstraint = surfaceEffectView.widthAnchor.constraint(equalTo: safeAreaLayoutGuide.widthAnchor, constant: -32)
         expandedWidthConstraint.priority = .defaultHigh
         expandedWidthConstraint.isActive = false
@@ -283,7 +339,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
         NSLayoutConstraint.activate([
             surfaceEffectView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 4),
             surfaceEffectView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            surfaceEffectView.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
+            surfaceEffectView.widthAnchor.constraint(lessThanOrEqualToConstant: 384),
             surfaceEffectView.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
             surfaceEffectView.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -16),
 
@@ -297,11 +353,6 @@ final class ArcaTaskCapsuleOverlay: UIView {
             headerRow.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 14),
             headerRow.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -13),
             headerRow.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: -10),
-
-            headerTapButton.topAnchor.constraint(equalTo: headerContainer.topAnchor),
-            headerTapButton.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor),
-            headerTapButton.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor),
-            headerTapButton.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor),
 
             indicatorSlot.widthAnchor.constraint(equalToConstant: 17),
             indicatorSlot.heightAnchor.constraint(equalToConstant: 17),
@@ -317,10 +368,27 @@ final class ArcaTaskCapsuleOverlay: UIView {
 
             separatorLine.heightAnchor.constraint(equalToConstant: 1.0 / max(traitCollection.displayScale, 2.0)),
             progressBar.heightAnchor.constraint(equalToConstant: 3.5),
+
+            logWell.heightAnchor.constraint(equalToConstant: 100),
+            logTextView.topAnchor.constraint(equalTo: logWell.topAnchor),
+            logTextView.leadingAnchor.constraint(equalTo: logWell.leadingAnchor),
+            logTextView.trailingAnchor.constraint(equalTo: logWell.trailingAnchor),
+            logTextView.bottomAnchor.constraint(equalTo: logWell.bottomAnchor),
+
+            grabberContainer.heightAnchor.constraint(equalToConstant: 6),
+            grabberView.centerXAnchor.constraint(equalTo: grabberContainer.centerXAnchor),
+            grabberView.centerYAnchor.constraint(equalTo: grabberContainer.centerYAnchor),
+            grabberView.widthAnchor.constraint(equalToConstant: 34),
+            grabberView.heightAnchor.constraint(equalToConstant: 4),
         ])
     }
 
-    // MARK: - Interactive Swipe Up (Dismiss / Collapse) & Swipe Down (Expand)
+    // MARK: - Gestures (Conflict-Free Tap + Swipe Up/Down)
+
+    @objc private func handleHeaderTap() {
+        ArcaTheme.lightImpactHaptic()
+        setExpanded(!isExpanded, animated: true)
+    }
 
     @objc private func handlePanGesture(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: self)
@@ -334,19 +402,16 @@ final class ArcaTaskCapsuleOverlay: UIView {
             let dy = translation.y
             if !isExpanded {
                 if dy < 0 {
-                    // Pulling upward on collapsed pill -> smooth dismiss track
-                    let clamped = max(dy, -44)
-                    surfaceEffectView.transform = CGAffineTransform(translationX: 0, y: clamped * 0.72)
-                    alpha = max(0.35, 1.0 + clamped / 58.0)
+                    let clamped = max(dy, -46)
+                    surfaceEffectView.transform = CGAffineTransform(translationX: 0, y: clamped * 0.78)
+                    alpha = max(0.25, 1.0 + clamped / 54.0)
                 } else {
-                    // Pulling downward on collapsed pill -> rubber-band pull toward expansion
-                    let damped = min(dy * 0.35, 20)
+                    let damped = min(dy * 0.38, 22)
                     surfaceEffectView.transform = CGAffineTransform(translationX: 0, y: damped)
                 }
             } else {
                 if dy < 0 {
-                    // Pulling upward on expanded card -> collapse track
-                    let damped = max(dy * 0.42, -32)
+                    let damped = max(dy * 0.45, -36)
                     surfaceEffectView.transform = CGAffineTransform(translationX: 0, y: damped)
                 } else {
                     let damped = min(dy * 0.16, 12)
@@ -359,14 +424,14 @@ final class ArcaTaskCapsuleOverlay: UIView {
             let vy = velocity.y
 
             if !isExpanded {
-                if dy < -18 || vy < -260 {
-                    // Swipe up -> dismiss capsule immediately
+                // Upward swipe -> dismiss (never expands!)
+                if dy < -12 || vy < -180 {
                     ArcaTheme.lightImpactHaptic()
                     onUserDismiss?()
                     return
                 }
-                if dy > 20 || vy > 260 {
-                    // Swipe down -> pull out expanded detail panel
+                // Downward swipe -> pull out detail panel
+                if dy > 16 || vy > 200 {
                     ArcaTheme.lightImpactHaptic()
                     animate(animated: true) {
                         self.surfaceEffectView.transform = .identity
@@ -375,7 +440,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
                     setExpanded(true, animated: true)
                     return
                 }
-                // Snap back
+                // Snap back without toggling expansion
                 animate(animated: true) {
                     self.surfaceEffectView.transform = .identity
                     self.alpha = 1
@@ -384,8 +449,8 @@ final class ArcaTaskCapsuleOverlay: UIView {
                     scheduleAutoDismissIfCollapsed(for: model)
                 }
             } else {
-                if dy < -24 || vy < -300 {
-                    // Swipe up on expanded card -> collapse back to pill
+                // Upward swipe on expanded card -> collapse back to pill
+                if dy < -20 || vy < -240 {
                     ArcaTheme.lightImpactHaptic()
                     animate(animated: true) {
                         self.surfaceEffectView.transform = .identity
@@ -433,7 +498,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
 
     private func applyModel(_ model: ArcaStatusCapsuleModel) {
         headerTextLabel.text = isExpanded ? model.title : model.message
-        progressDetailLabel.text = model.message
+        stageSummaryLabel.text = model.stageSummary
         accessibilityLabel = model.message
 
         if model.isLoading {
@@ -468,23 +533,16 @@ final class ArcaTaskCapsuleOverlay: UIView {
             progressPercentLabel.isHidden = true
         }
 
-        stepsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (idx, step) in model.steps.suffix(4).enumerated() {
-            let isLast = (idx == min(model.steps.count, 4) - 1)
-            let row = UIStackView()
-            row.axis = .horizontal
-            row.alignment = .top
-            row.spacing = 7
-
-            let dot = ArcaTheme.label("•", style: .caption1, weight: .bold, color: isLast ? ArcaTheme.accent : ArcaTheme.tertiaryText, lines: 1)
-            dot.setContentHuggingPriority(.required, for: .horizontal)
-
-            let text = ArcaTheme.label(step, style: .caption1, color: isLast ? ArcaTheme.primaryText : ArcaTheme.secondaryText, lines: 2)
-            row.addArrangedSubview(dot)
-            row.addArrangedSubview(text)
-            stepsStack.addArrangedSubview(row)
+        if model.logs.isEmpty {
+            logTextView.text = "暂无执行记录"
+        } else {
+            let formatted = model.logs.map { entry in
+                "[\(Self.logTimeFormatter.string(from: entry.timestamp))] \(entry.message)"
+            }.joined(separator: "\n")
+            logTextView.text = formatted
+            let endRange = NSRange(location: max(formatted.utf16.count - 1, 0), length: 1)
+            logTextView.scrollRangeToVisible(endRange)
         }
-        stepsStack.isHidden = model.steps.isEmpty
 
         configureActionButtons(for: model)
         updateElapsedText(for: model)
@@ -493,7 +551,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
     private func configureActionButtons(for model: ArcaStatusCapsuleModel) {
         if model.isLoading {
             secondaryActionButton.isHidden = !model.canCancel
-            applyActionButton(secondaryActionButton, title: "取消", fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
+            applyActionButton(secondaryActionButton, title: "取消任务", fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
             primaryActionButton.isHidden = false
             applyActionButton(primaryActionButton, title: "收起", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         } else if model.tone == .error {
@@ -504,7 +562,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
         } else {
             secondaryActionButton.isHidden = true
             primaryActionButton.isHidden = false
-            applyActionButton(primaryActionButton, title: "完成", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+            applyActionButton(primaryActionButton, title: "关闭", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         }
     }
 
@@ -588,11 +646,9 @@ final class ArcaTaskCapsuleOverlay: UIView {
 
     private func attachExpandedViews() {
         if headerSpacer.superview == nil {
-            headerSpacer.isHidden = false
             headerRow.insertArrangedSubview(headerSpacer, at: 2)
         }
         if elapsedLabel.superview == nil {
-            elapsedLabel.isHidden = false
             headerRow.insertArrangedSubview(elapsedLabel, at: 3)
         }
         if detailStack.superview == nil {
