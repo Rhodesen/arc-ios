@@ -337,7 +337,7 @@ private final class LiquidGlassRenewButton: UIButton {
 
     private let blurBackdrop = UIVisualEffectView(effect: nil)
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private var currentTitle: String = "续签"
+    private var labelTitle: String = "续签"
     private var currentTone: Tone = .purple
     private var isLoadingState = false
 
@@ -403,7 +403,7 @@ private final class LiquidGlassRenewButton: UIButton {
     }
 
     func configure(title: String, tone: Tone, enabled: Bool, loading: Bool) {
-        currentTitle = title
+        labelTitle = title
         currentTone = tone
         isEnabled = enabled
         setLoading(loading)
@@ -440,7 +440,7 @@ private final class LiquidGlassRenewButton: UIButton {
             blurBackdrop.effect = nil
 
             var cfg = UIButton.Configuration.glass()
-            cfg.title = isLoadingState ? " " : currentTitle
+            cfg.title = isLoadingState ? " " : labelTitle
             cfg.baseForegroundColor = fg
             cfg.baseBackgroundColor = tintFill
             cfg.cornerStyle = .capsule
@@ -465,7 +465,7 @@ private final class LiquidGlassRenewButton: UIButton {
         blurBackdrop.layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
 
         var cfg = UIButton.Configuration.plain()
-        cfg.title = isLoadingState ? " " : currentTitle
+        cfg.title = isLoadingState ? " " : labelTitle
         cfg.baseForegroundColor = fg
         cfg.cornerStyle = .capsule
         if reduceTransparency {
