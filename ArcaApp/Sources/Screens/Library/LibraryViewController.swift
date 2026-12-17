@@ -112,7 +112,7 @@ final class LibraryViewController: UIViewController {
 
     private func syncBarButtonsWithCapsule(animated: Bool) {
         let apps = environment.store.installedApps
-        refreshBarItem.isEnabled = !apps.isEmpty && environment.store.canRenew
+        refreshBarItem.isEnabled = (environment.realEngine != nil) || (!apps.isEmpty && environment.store.canRenew)
 
         let capsuleVisible = (environment.store.statusCapsule != nil)
         guard capsuleVisible != areActionButtonsHiddenForCapsule else { return }
@@ -184,11 +184,14 @@ final class LibraryViewController: UIViewController {
         let emptyReg = UICollectionView.CellRegistration<LibraryEmptyStateCell, Void> { [weak self] cell, _, _ in
             guard let self else { return }
             let isLive = (self.environment.store.mode == .live)
+            let isRealEngine = (self.environment.realEngine != nil)
             cell.configure(
                 title: "暂无已安装的应用",
-                subtitle: isLive
-                    ? "点击右上角「+」导入 IPA，或前往「设置」管理账户与设备配对。"
-                    : "当前列表为空。"
+                subtitle: isRealEngine
+                    ? "点击右上角「+」导入 IPA 并执行本地签名与导出；前往「设置」登录 Apple 账户与配置设备配对。"
+                    : (isLive
+                        ? "点击右上角「+」导入 IPA，或前往「设置」管理账户与设备配对。"
+                        : "当前列表为空。")
             )
         }
 

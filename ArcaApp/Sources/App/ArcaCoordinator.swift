@@ -93,12 +93,71 @@ final class ArcaCoordinator {
 
     func presentIPAImport() {
         guard let presenter = topMostPresenter() else { return }
-        let importer = IPAImportCoordinator(environment: environment)
+        let importer = IPAImportCoordinator(environment: environment, coordinator: self)
         importer.onFinished = { [weak self] in
             self?.ipaImportCoordinator = nil
         }
         self.ipaImportCoordinator = importer
         importer.start(from: presenter)
+    }
+
+    func presentSigningFlow(for ipaURL: URL, fromPicker: Bool, onDismiss: (() -> Void)? = nil) {
+        guard let presenter = topMostPresenter() else {
+            onDismiss?()
+            return
+        }
+        let vc = SigningPlanViewController(
+            environment: environment,
+            ipaURL: ipaURL,
+            fromPicker: fromPicker,
+            onClose: onDismiss
+        )
+        let nav = UINavigationController(rootViewController: vc)
+        ArcaTheme.configureNavigationBar(nav.navigationBar, prefersLargeTitles: false)
+        nav.modalPresentationStyle = .pageSheet
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        presenter.present(nav, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func handleExternalURLs(_ contexts: Set<UIOpenURLContext>) {
+        guard let url = contexts.first?.url, url.isFileURL else { return }
+        let ext = url.pathExtension.lowercased()
+        if ext == "ipa" {
+            if environment.realEngine != nil {
+                presentSigningFlow(for: url, fromPicker: false)
+            }
+            return
+        }
+        let pairingExts: Set<String> = ["plist", "xml", "mobiledevicepairing", "mobiledevicepair"]
+        if pairingExts.contains(ext), let engine = environment.realEngine {
+            let alert = UIAlertController(
+                title: "导入本机配对记录？",
+                message: "收到外部文件「\(url.lastPathComponent)」。确认后将校验结构并写入本机钥匙串（不会自动撤销已有证书或上传配对文件）。",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+            alert.addAction(UIAlertAction(title: "导入", style: .default) { _ in
+                engine.importPairingFile(url: url, fromPicker: false)
+            })
+            topMostPresenter()?.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+
+    var isSensitiveScreenVisible: Bool {
+        guard let top = topMostPresenter() else { return false }
+        if top is AccountLoginViewController { return true }
+        if let nav = top as? UINavigationController, nav.topViewController is AccountLoginViewController {
+            return true
+        }
+        if let tab = top as? UITabBarController,
+           let nav = tab.selectedViewController as? UINavigationController,
+           nav.topViewController is AccountLoginViewController {
+            return true
+        }
+        return false
     }
 
     private func topMostPresenter() -> UIViewController? {

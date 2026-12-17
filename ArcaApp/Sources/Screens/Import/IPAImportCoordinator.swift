@@ -7,11 +7,13 @@ import UniformTypeIdentifiers
 final class IPAImportCoordinator: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
 
     private let environment: ArcaEnvironment
+    private weak var coordinator: ArcaCoordinator?
     private weak var presenter: UIViewController?
     var onFinished: (() -> Void)?
 
-    init(environment: ArcaEnvironment) {
+    init(environment: ArcaEnvironment, coordinator: ArcaCoordinator? = nil) {
         self.environment = environment
+        self.coordinator = coordinator
         super.init()
     }
 
@@ -53,6 +55,14 @@ final class IPAImportCoordinator: NSObject, UIDocumentPickerDelegate, UIAdaptive
     private func handlePickedURL(_ url: URL?) {
         guard let url, let presenter else {
             onFinished?()
+            return
+        }
+
+        // When real P05 signing engine is active, hand off the picker copy directly to SigningPlanViewController!
+        if environment.realEngine != nil, let coordinator {
+            coordinator.presentSigningFlow(for: url, fromPicker: true) { [weak self] in
+                self?.onFinished?()
+            }
             return
         }
 

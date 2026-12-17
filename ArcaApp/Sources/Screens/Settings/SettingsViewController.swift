@@ -96,6 +96,8 @@ final class SettingsViewController: UITableViewController {
             let quotaText: String
             if let used = store.appIDQuota.used, let limit = store.appIDQuota.limit {
                 quotaText = "\(used)/\(limit)"
+            } else if let used = store.appIDQuota.used {
+                quotaText = "\(used) 个"
             } else {
                 quotaText = "未获取"
             }
@@ -228,14 +230,17 @@ final class SettingsViewController: UITableViewController {
                     iconTopHex: 0x5B92E8,
                     iconBottomHex: 0x3A6FC8,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
+                        guard let self else { return }
+                        let hasEngine = (self.environment.realEngine != nil)
+                        self.pushInfoScreen(
                             title: "隐私与安全性",
                             rows: [
-                                ("凭据存储", "仅限本机钥匙串（未接入）"),
-                                ("私钥边界", "签名私钥不离开本机"),
+                                ("凭据存储", hasEngine ? "本机钥匙串（仅此设备解锁后可用）" : "仅限本机钥匙串（未接入）"),
+                                ("私钥边界", "签名私钥不离开本机，不自动撤销证书"),
+                                ("辅助服务边界", "仅发随机标识与注册材料，绝不发密码与验证码"),
                                 ("远端遥测", "无"),
                             ],
-                            footer: "Arca 严格遵守本地优先原则：账户认证仅直连 Apple，不上传私钥或配对记录。"
+                            footer: "Arca 严格遵守本地优先原则：账户认证仅直连 Apple，不上传私钥、密码或配对记录。"
                         )
                     }
                 ),
@@ -251,20 +256,12 @@ final class SettingsViewController: UITableViewController {
                 ),
                 RowSpec(
                     title: "关于 Arca",
-                    detail: "0.1.0",
+                    detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0",
                     symbol: "info.circle.fill",
                     iconTopHex: 0x5BAAD9,
                     iconBottomHex: 0x3988B8,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
-                            title: "关于 Arca",
-                            rows: [
-                                ("版本", "0.1.0 (Graphite & Glacier Blue)"),
-                                ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
-                                ("最低系统版本", "iOS 16.0"),
-                            ],
-                            footer: "Lightweight · Powerful · Free · Flexible"
-                        )
+                        self?.pushAboutScreen()
                     }
                 ),
             ]
@@ -280,21 +277,15 @@ final class SettingsViewController: UITableViewController {
     }
 
     private func pushCertificatesScreen() {
-        let certs = environment.store.certificates
-        let rows: [(String, String)]
-        if certs.isEmpty {
-            rows = [("证书列表", "未获取")]
-        } else {
-            rows = certs.map { cert in
-                let keyNote = cert.hasLocalPrivateKey ? "本机私钥已持有" : "未持有本机私钥"
-                let expiryNote = cert.remainingDays().map { " · 剩余 \($0) 天" } ?? " · 到期时间未知"
-                return (cert.name, "\(keyNote)\(expiryNote)")
-            }
-        }
-        let footer = environment.store.mode == .debugPreview
-            ? "当前为界面预览数据。账户证书列表不代表本机持有对应私钥；正式阶段将由 P05 签名模块核验本地钥匙串。"
-            : "尚未接入 P05 开发者证书与本机钥匙串查询。账户证书列表不证明持有私钥。"
-        pushInfoScreen(title: "证书与签名", rows: rows, footer: footer)
+        let vc = SettingsCertificatesViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func pushAboutScreen() {
+        let vc = SettingsAboutViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushDiagnosticsScreen() {
@@ -337,7 +328,17 @@ final class SettingsViewController: UITableViewController {
         guard let sec = Section(rawValue: indexPath.section) else { return UITableViewCell() }
         if sec == .account {
             let cell = tableView.dequeueReusableCell(withIdentifier: SettingsAccountCardCell.reuseID, for: indexPath) as! SettingsAccountCardCell
-            cell.configure(account: environment.store.account, isPreviewMode: environment.store.mode == .debugPreview)
+            let authStatusNote: String?
+            if let auth = environment.realEngine?.authDetail {
+                authStatusNote = auth.isVerifiedOnline ? "已在线验证" : (auth.hasSavedSession ? "本地已保存（可按需在线验证）" : "未登录")
+            } else {
+                authStatusNote = nil
+            }
+            cell.configure(
+                account: environment.store.account,
+                isPreviewMode: environment.store.mode == .debugPreview,
+                realAuthStatusNote: authStatusNote
+            )
             return cell
         }
 
@@ -490,7 +491,7 @@ private final class SettingsAccountCardCell: UITableViewCell {
         fatalError("Programmatic UIKit only")
     }
 
-    func configure(account: AccountSnapshot, isPreviewMode: Bool) {
+    func configure(account: AccountSnapshot, isPreviewMode: Bool, realAuthStatusNote: String? = nil) {
         if account.isSignedIn, let initial = account.avatarInitial {
             avatarContainer.backgroundColor = ArcaTheme.accentTintFill
             avatarImageView.isHidden = true
@@ -501,7 +502,11 @@ private final class SettingsAccountCardCell: UITableViewCell {
             titleLabel.text = account.displayName ?? "Apple 账户"
             let team = account.teamName ?? "个人团队"
             subtitleLabel.text = "\(team) · \(account.tier.rawValue)"
-            statusLabel.text = isPreviewMode ? "界面预览账户 · 尚未接入真实认证" : "已登录"
+            if let realAuthStatusNote {
+                statusLabel.text = realAuthStatusNote
+            } else {
+                statusLabel.text = isPreviewMode ? "界面预览账户 · 尚未接入真实认证" : "已登录"
+            }
             statusLabel.isHidden = false
         } else {
             avatarContainer.backgroundColor = ArcaTheme.subtleFill
@@ -750,5 +755,240 @@ private final class SettingsDetailInfoViewController: UITableViewController {
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.selectionStyle = .none
         return cell
+    }
+}
+
+// MARK: - Live Certificates Screen (P05 Read-Only + Local Private Key Verification)
+
+@MainActor
+private final class SettingsCertificatesViewController: UITableViewController {
+    private let environment: ArcaEnvironment
+    private var observerID: UUID?
+
+    init(environment: ArcaEnvironment) {
+        self.environment = environment
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    deinit {
+        if let observerID {
+            let env = environment
+            Task { @MainActor in
+                env.removeObserver(observerID)
+            }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "证书与签名"
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "CertCell")
+
+        if environment.realEngine != nil {
+            let refresh = UIRefreshControl()
+            refresh.tintColor = ArcaTheme.accent
+            refresh.addTarget(self, action: #selector(refreshTriggered), for: .valueChanged)
+            refreshControl = refresh
+
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                image: UIImage(systemName: "arrow.clockwise"),
+                style: .plain,
+                target: self,
+                action: #selector(refreshTriggered)
+            )
+            navigationItem.rightBarButtonItem?.tintColor = ArcaTheme.accent
+        }
+
+        observerID = environment.addObserver { [weak self] in
+            guard let self else { return }
+            if self.environment.realEngine?.isRefreshingResources == false {
+                self.refreshControl?.endRefreshing()
+            }
+            self.tableView.reloadData()
+        }
+
+        if let engine = environment.realEngine,
+           environment.store.account.isSignedIn,
+           environment.store.certificates.isEmpty,
+           !engine.isRefreshingResources {
+            engine.refreshDeveloperResources()
+        }
+    }
+
+    @objc private func refreshTriggered() {
+        ArcaTheme.lightImpactHaptic()
+        environment.realEngine?.refreshDeveloperResources()
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        max(environment.store.certificates.count, 1)
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if let err = environment.realEngine?.lastResourceError {
+            return "最近一次只读查询失败：\(err)"
+        }
+        return "账户证书列表不证明本机持有对应私钥；仅标示「本机私钥已匹配」的证书可直接用于本地重签名。Arca 绝不撤销已有证书。"
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "CertCell", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        cell.selectionStyle = .none
+
+        let certs = environment.store.certificates
+        if certs.isEmpty {
+            var cfg = UIListContentConfiguration.cell()
+            if environment.realEngine?.isRefreshingResources == true {
+                cfg.text = "正在查询开发者证书…"
+            } else if environment.realEngine != nil && !environment.store.account.isSignedIn {
+                cfg.text = "请先登录 Apple 账户后再查询证书"
+            } else {
+                cfg.text = "暂无已获取的证书记录"
+            }
+            cfg.textProperties.color = ArcaTheme.secondaryText
+            cell.contentConfiguration = cfg
+            return cell
+        }
+
+        let cert = certs[indexPath.row]
+        let keyNote = cert.hasLocalPrivateKey ? "本机私钥已匹配" : "未持有本机私钥"
+        let expiryNote = cert.remainingDays().map { "剩余 \($0) 天" } ?? "到期时间未知"
+        var cfg = UIListContentConfiguration.subtitleCell()
+        cfg.text = cert.name
+        cfg.textProperties.color = ArcaTheme.primaryText
+        cfg.secondaryText = "\(keyNote) · \(expiryNote)"
+        cfg.secondaryTextProperties.color = cert.hasLocalPrivateKey ? ArcaTheme.successStatus : ArcaTheme.secondaryText
+        cell.contentConfiguration = cfg
+        return cell
+    }
+}
+
+// MARK: - About & Open Source Notices Screen
+
+@MainActor
+private final class SettingsAboutViewController: UITableViewController {
+    private let environment: ArcaEnvironment
+    private let hasNotices: Bool
+
+    init(environment: ArcaEnvironment) {
+        self.environment = environment
+        self.hasNotices = Bundle.main.url(forResource: "Notices", withExtension: "txt") != nil
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "关于 Arca"
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AboutCell")
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        hasNotices ? 2 : 1
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? 5 : 1
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == 0 ? "Lightweight · Powerful · Free · Flexible" : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "AboutCell", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+
+        if indexPath.section == 1 {
+            cell.selectionStyle = .default
+            cell.accessoryType = .disclosureIndicator
+            var cfg = UIListContentConfiguration.cell()
+            cfg.text = "开源许可声明 (Notices.txt)"
+            cfg.textProperties.color = ArcaTheme.accent
+            cell.contentConfiguration = cfg
+            return cell
+        }
+
+        cell.selectionStyle = .none
+        cell.accessoryType = .none
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.arca.app"
+        let engineMode = environment.realEngine != nil ? "D13 · P04 · P05 已集成" : "独立 UI 构建"
+        let rows: [(String, String)] = [
+            ("版本", version),
+            ("应用标识", bundleID),
+            ("引擎状态", engineMode),
+            ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
+            ("最低系统版本", "iOS 16.0"),
+        ]
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.text = rows[indexPath.row].0
+        cfg.secondaryText = rows[indexPath.row].1
+        cell.contentConfiguration = cfg
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.section == 1,
+              let url = Bundle.main.url(forResource: "Notices", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let viewer = NoticesTextViewController(text: text)
+        viewer.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(viewer, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+@MainActor
+private final class NoticesTextViewController: UIViewController {
+    private let text: String
+
+    init(text: String) {
+        self.text = text
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "开源许可声明"
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+
+        let textView = UITextView()
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.backgroundColor = ArcaTheme.canvasBackground
+        textView.textColor = ArcaTheme.secondaryText
+        textView.font = UIFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        textView.isEditable = false
+        textView.text = text
+        textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
+        view.addSubview(textView)
+
+        NSLayoutConstraint.activate([
+            textView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            textView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
     }
 }

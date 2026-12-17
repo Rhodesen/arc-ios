@@ -1,0 +1,57 @@
+name: Arca Integrated IPA (D13 + P04 + P05)
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Formal CFBundleIdentifier for ArcaApp'
+        type: string
+        default: 'com.arca.app'
+      runner:
+        description: 'Standard free Apple Silicon runner (includes Xcode 26.3+)'
+        type: choice
+        default: 'macos-15'
+        options:
+          - 'macos-15'
+          - 'macos-26'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arca-integrated-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-integrated-ipa:
+    runs-on: ${{ inputs.runner || 'macos-15' }} # Standard hosted Apple Silicon runner ($0 on public repo; includes Xcode 26.3+)
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain (aarch64-apple-ios) & fetch pinned isideload
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          git init --quiet "$RUNNER_TEMP/isideload-src"
+          git -C "$RUNNER_TEMP/isideload-src" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
+      - name: Build unsigned arm64 Arca Integrated IPA (Xcode 26+ SDK, min iOS 16.0)
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+          XCODE_MODE: ios26
+          ARCA_BUNDLE_ID: ${{ inputs.bundle_id || 'com.arca.app' }}
+          ISIDELOAD_SOURCE_DIR: ${{ runner.temp }}/isideload-src
+        run: bash ArcaApp/build-integrated-ipa.sh
+      - name: Upload unsigned Arca Integrated IPA and build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Arca-Integrated-unsigned-ipa
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ArcaApp/artifacts/*.ipa
+            ArcaApp/artifacts/logs/**

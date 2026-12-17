@@ -9,6 +9,10 @@ final class ArcaEnvironment {
     private(set) var appearancePreference: ArcaAppearancePreference = .dark
     private var observers: [UUID: () -> Void] = [:]
 
+    var realEngine: ArcaRealEngineControlling? {
+        store as? ArcaRealEngineControlling
+    }
+
     var isPreviewModeAvailable: Bool {
         #if ARCA_PREVIEW_MODE
         return true
@@ -19,7 +23,9 @@ final class ArcaEnvironment {
 
     init(featureFlags: ArcaFeatureFlags = ArcaFeatureFlags()) {
         self.featureFlags = featureFlags
-        #if ARCA_PREVIEW_MODE
+        #if ARCA_REAL_ENGINE
+        self.store = ArcaRealEngineStore()
+        #elseif ARCA_PREVIEW_MODE
         self.store = ArcaDebugPreviewStore()
         #else
         self.store = ArcaLiveEmptyStore()
@@ -48,10 +54,16 @@ final class ArcaEnvironment {
         guard mode != store.mode else { return }
         switch mode {
         case .live:
+            #if ARCA_REAL_ENGINE
+            store = ArcaRealEngineStore()
+            #else
             store = ArcaLiveEmptyStore()
+            #endif
         case .debugPreview:
             #if ARCA_PREVIEW_MODE
             store = ArcaDebugPreviewStore()
+            #elseif ARCA_REAL_ENGINE
+            store = ArcaRealEngineStore()
             #else
             store = ArcaLiveEmptyStore()
             #endif

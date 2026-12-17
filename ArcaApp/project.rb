@@ -21,7 +21,7 @@ preview_flag = ENV.fetch('ARCA_PREVIEW_MODE', '1') == '1' ? 'ARCA_PREVIEW_MODE' 
 target.build_configurations.each do |config|
   settings = {
     'PRODUCT_NAME' => 'Arca',
-    'PRODUCT_BUNDLE_IDENTIFIER' => ENV.fetch('ARCA_BUNDLE_ID', 'org.example.arca.app'),
+    'PRODUCT_BUNDLE_IDENTIFIER' => ENV.fetch('ARCA_BUNDLE_ID', 'com.arca.app'),
     'INFOPLIST_FILE' => 'Info.plist',
     'IPHONEOS_DEPLOYMENT_TARGET' => '16.0',
     'SWIFT_VERSION' => '5.0',

@@ -26,6 +26,157 @@ protocol ArcaStoreProviding: AnyObject {
     func toggleSimulatedConnectionFault()
 }
 
+// MARK: - Real Engine Seam (D13 Pairing + P04 Auth + P05 Portal & Local Signing)
+
+struct ArcaAuthDetailSnapshot: Equatable, Sendable {
+    let defaultOrigin: String
+    let savedOrigin: String?
+    let hasSavedSession: Bool
+    let isVerifiedOnline: Bool
+    let isBusy: Bool
+    let isProbingAnisette: Bool
+    let awaitingTwoFactor: Bool
+    let currentStageText: String?
+    let keychainLabel: String
+    let appleAuthLabel: String
+    let anisetteLabel: String
+    let developerPortalLabel: String
+    let lastNote: String?
+}
+
+struct ArcaPairingDetailSnapshot: Equatable, Sendable {
+    let recordSummary: String
+    let hasRPPairingRecord: Bool
+    let hasAnyRecord: Bool
+    let cachedUDIDMasked: String?
+    let cachedUDIDSource: String?
+    let hostIP: String
+    let rpPort: String
+    let isBusy: Bool
+    let lastStatusText: String?
+}
+
+struct ArcaSigningExtensionItem: Equatable, Sendable {
+    let folderName: String
+    let bundleID: String
+    let displayName: String
+    let typeLabel: String
+    let impactSummary: String
+    let isCoreLikely: Bool
+    let isExcluded: Bool
+}
+
+struct ArcaSigningEntitlementFindingItem: Equatable, Sendable {
+    let componentName: String
+    let key: String
+    let dispositionLabel: String
+    let reason: String
+    let isBlocker: Bool
+    let requiresDegradationConsent: Bool
+}
+
+struct ArcaSigningPlanViewModel: Equatable, Sendable {
+    let planID: UUID
+    let appDisplayName: String
+    let originalRootBundleID: String
+    let mappedRootBundleID: String
+    let appVersion: String?
+    let appIconPath: String?
+    let ipaSHA256Prefix: String
+    let teamID: String
+    let teamTierLabel: String
+    let deviceSummary: String
+    let needsDeviceRegistration: Bool
+    let registeredDeviceSummary: String
+    let certificateSummary: String
+    let needsNewCertificate: Bool
+    let quotaSummary: String
+    let quotaBlocksRegistration: Bool
+    let appGroupsSummary: String?
+    let profilesSummary: String
+    let usedCachedMaterials: Bool
+    let extensions: [ArcaSigningExtensionItem]
+    let findings: [ArcaSigningEntitlementFindingItem]
+    let hasBlockers: Bool
+    let requiresDegradationConsent: Bool
+    let allowDegradations: Bool
+    let canProceed: Bool
+    let willPerformAccountWrites: Bool
+    let writeImpactBullets: [String]
+    let fullSummary: String
+}
+
+struct ArcaSignedResultViewModel: Equatable, Sendable {
+    let planID: UUID
+    let appDisplayName: String
+    let mappedRootBundleID: String
+    let teamID: String
+    let verifiedMachOCount: Int
+    let verifiedComponentCount: Int
+    let unpackMs: Int
+    let preflightMs: Int
+    let signMs: Int
+    let verifyMs: Int
+    let anisetteCalls: Int
+    let appleCalls: Int
+    let usedCachedMaterials: Bool
+    let earliestExpiry: Date?
+    let exportedIPAURL: URL?
+}
+
+/// Optional real-engine control seam implemented by `ArcaRealEngineStore` when built with `-D ARCA_REAL_ENGINE`.
+@MainActor
+protocol ArcaRealEngineControlling: AnyObject {
+    // P04 Auth
+    var authDetail: ArcaAuthDetailSnapshot { get }
+    func checkOriginBindingConflict(for origin: String) -> Bool
+    func probeAnisette(origin: String)
+    func signIn(origin: String, email: String, password: String)
+    func submitTwoFactorCode(_ code: String) -> Bool
+    func verifySavedSession()
+    func cancelAuth()
+    func signOut() -> Result<Void, Error>
+
+    // D13 Device Pairing & Loopback
+    var pairingDetail: ArcaPairingDetailSnapshot { get }
+    func updatePairingEndpoint(host: String, port: String)
+    func importPairingFile(url: URL, fromPicker: Bool)
+    func runSelfPairing(host: String, port: String)
+    func verifyLoopbackConnection(host: String, port: String, forceD13: Bool)
+    func deletePairingRecord()
+
+    // P05 Read-Only Developer Portal Resources
+    var isRefreshingResources: Bool { get }
+    var lastResourceError: String? { get }
+    func refreshDeveloperResources()
+
+    // P05 Local IPA Signing & Verified Export
+    func prepareSigningSession(
+        ipaURL: URL,
+        fromPicker: Bool,
+        allowDegradations: Bool,
+        forceOnline: Bool,
+        completion: @escaping (Result<ArcaSigningPlanViewModel, Error>) -> Void
+    )
+    func rebuildSigningPlan(
+        excludedExtensionFolders: Set<String>,
+        allowDegradations: Bool,
+        forceOnline: Bool,
+        completion: @escaping (Result<ArcaSigningPlanViewModel, Error>) -> Void
+    )
+    func executeSigningPlan(
+        planID: UUID,
+        allowDegradations: Bool,
+        completion: @escaping (Result<ArcaSignedResultViewModel, Error>) -> Void
+    )
+    func exportSignedIPA(
+        planID: UUID,
+        completion: @escaping (Result<URL, Error>) -> Void
+    )
+    func cancelActiveSigning()
+    func cleanupActiveSigningSession()
+}
+
 /// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, or renewals.
 /// Future stages replace or back this store with real D13 / P04 / P05 / P06 providers.
 @MainActor
