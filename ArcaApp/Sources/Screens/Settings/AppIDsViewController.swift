@@ -63,7 +63,7 @@ final class AppIDsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "AppIDRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.selectionStyle = .none
         cell.accessoryType = .none
         cell.accessoryView = nil

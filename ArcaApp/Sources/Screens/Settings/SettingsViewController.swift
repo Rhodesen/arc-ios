@@ -67,8 +67,10 @@ final class SettingsViewController: UITableViewController {
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
+        tableView.sectionHeaderTopPadding = 16
+        tableView.estimatedRowHeight = 54
         tableView.register(SettingsAccountCardCell.self, forCellReuseIdentifier: SettingsAccountCardCell.reuseID)
-        tableView.register(SettingsMenuCell.self, forCellReuseIdentifier: SettingsMenuCell.reuseID)
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingsNativeRow")
 
         observerID = environment.addObserver { [weak self] in
             self?.tableView.reloadData()
@@ -318,8 +320,27 @@ final class SettingsViewController: UITableViewController {
         }
 
         let spec = rows(for: sec)[indexPath.row]
-        let cell = tableView.dequeueReusableCell(withIdentifier: SettingsMenuCell.reuseID, for: indexPath) as! SettingsMenuCell
-        cell.configure(title: spec.title, detail: spec.detail, symbol: spec.symbol, iconTint: spec.iconTint)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "SettingsNativeRow", for: indexPath)
+        var cfg = UIListContentConfiguration.valueCell()
+        cfg.text = spec.title
+        cfg.textProperties.color = ArcaTheme.primaryText
+        cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .regular)
+        cfg.secondaryText = spec.detail
+        cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+        cfg.secondaryTextProperties.font = ArcaTheme.font(for: .subheadline, weight: .regular)
+
+        let symCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
+        cfg.image = UIImage(systemName: spec.symbol, withConfiguration: symCfg)
+        cfg.imageProperties.tintColor = spec.iconTint
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+        cfg.imageToTextPadding = 14
+        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 12)
+
+        cell.contentConfiguration = cfg
+        var bg = cell.defaultBackgroundConfiguration()
+        bg.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        cell.backgroundConfiguration = bg
+        cell.accessoryType = .disclosureIndicator
         return cell
     }
 
@@ -352,7 +373,9 @@ private final class SettingsAccountCardCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         accessoryType = .disclosureIndicator
-        backgroundColor = ArcaTheme.surfaceBackground
+        var bg = defaultBackgroundConfiguration()
+        bg.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        backgroundConfiguration = bg
 
         avatarContainer.translatesAutoresizingMaskIntoConstraints = false
         avatarContainer.layer.cornerRadius = 26
@@ -395,8 +418,8 @@ private final class SettingsAccountCardCell: UITableViewCell {
 
             textStack.leadingAnchor.constraint(equalTo: avatarContainer.trailingAnchor, constant: 14),
             textStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
-            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 13),
-            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -13),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
         ])
     }
 
@@ -429,80 +452,6 @@ private final class SettingsAccountCardCell: UITableViewCell {
             statusLabel.text = "未登录"
             statusLabel.isHidden = false
         }
-    }
-}
-
-// MARK: - Settings Menu Row Cell
-
-@MainActor
-private final class SettingsMenuCell: UITableViewCell {
-    static let reuseID = "SettingsMenuCell"
-
-    private let badgeView = UIView()
-    private let iconView = UIImageView()
-    private let titleLabel = ArcaTheme.label(style: .body, color: ArcaTheme.primaryText, lines: 1)
-    private let detailLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 1)
-
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        accessoryType = .disclosureIndicator
-        backgroundColor = ArcaTheme.surfaceBackground
-
-        badgeView.translatesAutoresizingMaskIntoConstraints = false
-        badgeView.layer.cornerRadius = 7
-        badgeView.layer.cornerCurve = .continuous
-
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.contentMode = .scaleAspectFit
-        iconView.tintColor = .white
-        badgeView.addSubview(iconView)
-
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        detailLabel.translatesAutoresizingMaskIntoConstraints = false
-        detailLabel.textAlignment = .right
-        detailLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        detailLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-
-        contentView.addSubview(badgeView)
-        contentView.addSubview(titleLabel)
-        contentView.addSubview(detailLabel)
-
-        NSLayoutConstraint.activate([
-            badgeView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            badgeView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            badgeView.widthAnchor.constraint(equalToConstant: 29),
-            badgeView.heightAnchor.constraint(equalToConstant: 29),
-
-            iconView.centerXAnchor.constraint(equalTo: badgeView.centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: badgeView.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 16),
-            iconView.heightAnchor.constraint(equalToConstant: 16),
-
-            titleLabel.leadingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: 13),
-            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            titleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
-
-            detailLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 10),
-            detailLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
-            detailLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic UIKit only")
-    }
-
-    func configure(title: String, detail: String?, symbol: String, iconTint: UIColor) {
-        badgeView.backgroundColor = ArcaTheme.subtleFill
-        iconView.tintColor = iconTint
-        let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        iconView.image = UIImage(systemName: symbol, withConfiguration: cfg)
-        titleLabel.text = title
-        detailLabel.text = detail
-        detailLabel.isHidden = (detail == nil)
     }
 }
 
@@ -544,7 +493,7 @@ private final class SettingsAppearanceViewController: UITableViewController {
         var cfg = UIListContentConfiguration.cell()
         cfg.text = option.title
         cell.contentConfiguration = cfg
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.tintColor = ArcaTheme.accent
         cell.accessoryType = (environment.appearancePreference == option) ? .checkmark : .none
         return cell
@@ -624,7 +573,7 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "DiagCell", for: indexPath)
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.tintColor = ArcaTheme.accent
 
         if environment.isPreviewModeAvailable && indexPath.section == 0 {
@@ -735,7 +684,7 @@ private final class SettingsDetailInfoViewController: UITableViewController {
         cfg.text = row.0
         cfg.secondaryText = row.1
         cell.contentConfiguration = cfg
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.selectionStyle = .none
         return cell
     }

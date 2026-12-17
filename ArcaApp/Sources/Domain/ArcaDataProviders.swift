@@ -16,15 +16,12 @@ protocol ArcaStoreProviding: AnyObject {
 
     var onChange: (() -> Void)? { get set }
 
-    /// Runs active connection check on app launch without fabricating connection success.
     func checkConnectionOnLaunch()
-    /// Refreshes status for all installed apps (top Refresh button).
     func refreshAllApps()
-    /// Renews a single app (card Renew button / context menu).
     func renewApp(id: String)
-    /// Clears transient status capsule after auto-dismiss completes.
+    func cancelActiveTask()
+    func retryActiveTask()
     func clearTransientCapsule(matchingID id: String)
-    /// Diagnostic helper compiled only in preview mode to test error -> recovery transitions.
     func toggleSimulatedConnectionFault()
 }
 
@@ -49,45 +46,62 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
     func checkConnectionOnLaunch() {
         guard !hasCheckedLaunch else { return }
         hasCheckedLaunch = true
+        let now = Date()
 
         switch deviceState {
-        case .connected:
+        case .connected(let name, _):
             statusCapsule = ArcaStatusCapsuleModel(
                 id: UUID().uuidString,
+                title: "设备连接",
                 message: "设备已连接",
                 tone: .success,
                 isLoading: false,
+                progress: nil,
+                startedAt: now,
+                endedAt: now,
+                steps: ["\(name) 已验证在线"],
+                canCancel: false,
+                canRetry: false,
                 autoDismissAfter: 1.8
             )
-        case .pairedNotConnected:
-            // Persistent until real D13 loopback recovery occurs.
+        case .pairedNotConnected(let name):
             statusCapsule = ArcaStatusCapsuleModel(
                 id: UUID().uuidString,
-                message: "设备连接异常",
+                title: "设备连接异常",
+                message: "设备未连接",
                 tone: .error,
                 isLoading: false,
+                progress: nil,
+                startedAt: now,
+                endedAt: now,
+                steps: ["已保存 \(name) 配对记录，但尚未建立有效连接", "请前往「设置 → 设备配对」排查连接"],
+                canCancel: false,
+                canRetry: false,
                 autoDismissAfter: nil
             )
         case .unpaired, .unknown:
-            // Honest transient notice on unpaired fresh state so '+' and refresh remain accessible.
             statusCapsule = ArcaStatusCapsuleModel(
                 id: UUID().uuidString,
+                title: "设备状态",
                 message: "尚未配对设备",
                 tone: .active,
                 isLoading: false,
+                progress: nil,
+                startedAt: now,
+                endedAt: now,
+                steps: ["尚未导入本机配对记录", "可前往「设置 → 设备配对」完成配置"],
+                canCancel: false,
+                canRetry: false,
                 autoDismissAfter: 1.8
             )
         }
         onChange?()
     }
 
-    func refreshAllApps() {
-        // Honest no-op until P05/P06 signing & installation pipeline is wired.
-    }
-
-    func renewApp(id: String) {
-        // Honest no-op until P05/P06 signing & installation pipeline is wired.
-    }
+    func refreshAllApps() {}
+    func renewApp(id: String) {}
+    func cancelActiveTask() {}
+    func retryActiveTask() {}
 
     func clearTransientCapsule(matchingID id: String) {
         guard statusCapsule?.id == id, statusCapsule?.autoDismissAfter != nil else { return }
@@ -95,7 +109,5 @@ final class ArcaLiveEmptyStore: ArcaStoreProviding {
         onChange?()
     }
 
-    func toggleSimulatedConnectionFault() {
-        // Never available in production live mode.
-    }
+    func toggleSimulatedConnectionFault() {}
 }

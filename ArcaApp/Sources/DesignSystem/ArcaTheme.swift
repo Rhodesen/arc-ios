@@ -11,8 +11,11 @@ enum ArcaTheme {
     /// Primary canvas background: Deep Titanium Black (#080B0E) in Dark / crisp neutral in Light.
     static let canvasBackground = dynamic(light: 0xF3F5F7, dark: 0x080B0E)
 
-    /// Elevated glass / grouped surface: Graphite Gray (#20252B) in Dark / clean white in Light.
+    /// Elevated glass surface: Graphite Gray (#20252B) in Dark / clean white in Light.
     static let surfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x20252B)
+
+    /// Deeper, understated graphite card surface for native inset-grouped Settings & detail lists.
+    static let groupedSurfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x15191E)
 
     /// Restrained interactive accent: Glacier Blue (#8BBCEB) in Dark / accessible Glacier Blue in Light.
     static let accent = dynamic(light: 0x2F6FAE, dark: 0x8BBCEB)
@@ -69,7 +72,7 @@ enum ArcaTheme {
     /// Semantic separator.
     static let separator = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.10)
+            ? UIColor.white.withAlphaComponent(0.12)
             : UIColor.separator.resolvedColor(with: traits)
     }
 

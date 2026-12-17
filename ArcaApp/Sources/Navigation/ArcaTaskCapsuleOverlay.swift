@@ -1,25 +1,52 @@
 import UIKit
 
-/// Arca custom in-app floating status capsule (non-ActivityKit, zero Widget Extension, zero extra App ID).
-/// - Anchored centered directly beneath iPhone's native Dynamic Island (`safeAreaLayoutGuide.topAnchor + 4`),
-///   inside the top navigation bar band so it never obscures the native large title or shifts list layout.
-/// - Deep Graphite Liquid Glass surface (`UIGlassEffect(.regular)` on iOS 26+, restrained Graphite `#20252B` on iOS 16–25).
-/// - Glacier Blue (#8BBCEB) for active states, restrained green for success (~1.8s fade-out), system red for persistent faults.
-/// - Zero purple glow, zero verbose logs, zero network jargon.
+/// Arca expandable Graphite Liquid Glass status capsule anchored directly beneath iPhone's Dynamic Island.
+/// - Non-ActivityKit, zero Widget Extension, zero extra App ID.
+/// - Collapsed: compact 36pt Graphite Glass pill right inside the top nav-bar band (zero jump of title or list).
+/// - Tap pill -> smoothly expands downward into a refined 22pt Graphite Glass detail card showing:
+///   title, live elapsed duration, optional real progress bar (Glacier Blue), concise human-readable steps,
+///   and necessary controls (Cancel / Retry / Collapse / Close). Zero verbose network dumps or purple glow.
+/// - Smart auto-dismiss: fades out ~1.8s after success when collapsed; pauses dismissal while expanded.
 @MainActor
 final class ArcaTaskCapsuleOverlay: UIView {
 
+    var onCancelTask: (() -> Void)?
+    var onRetryTask: (() -> Void)?
     var onAutoDismiss: ((String) -> Void)?
 
     private let surfaceEffectView = UIVisualEffectView(effect: nil)
-    private let rowStack = UIStackView()
+    private let rootStack = UIStackView()
+
+    // Header row (visible in both collapsed pill and expanded card)
+    private let headerContainer = UIView()
+    private let headerTapButton = UIButton(type: .custom)
+    private let headerRow = UIStackView()
     private let indicatorSlot = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let statusIcon = UIImageView()
-    private let messageLabel = ArcaTheme.label(style: .footnote, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+    private let headerTextLabel = ArcaTheme.label(style: .footnote, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+    private let elapsedLabel = ArcaTheme.label(style: .caption1, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let chevronView = UIImageView()
+
+    // Expanded detail area
+    private let detailStack = UIStackView()
+    private let separatorLine = UIView()
+    private let progressHeaderRow = UIStackView()
+    private let progressDetailLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let progressPercentLabel = ArcaTheme.label(style: .footnote, weight: .semibold, color: ArcaTheme.accent, lines: 1)
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let stepsStack = UIStackView()
+    private let actionRow = UIStackView()
+    private let secondaryActionButton = UIButton(type: .system)
+    private let primaryActionButton = UIButton(type: .system)
+
+    private var expandedWidthConstraint: NSLayoutConstraint!
+    private var collapsedMaxWidthConstraint: NSLayoutConstraint!
 
     private var currentModel: ArcaStatusCapsuleModel?
     private var isVisible = false
+    private var isExpanded = false
+    private var elapsedTimer: Timer?
     private var autoDismissWorkItem: DispatchWorkItem?
 
     override init(frame: CGRect) {
@@ -42,6 +69,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        elapsedTimer?.invalidate()
         autoDismissWorkItem?.cancel()
     }
 
@@ -53,6 +81,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
         currentModel = model
 
         guard let model else {
+            stopTimers()
             hideCapsule(animated: true)
             return
         }
@@ -63,21 +92,39 @@ final class ArcaTaskCapsuleOverlay: UIView {
             showCapsule(animated: true)
         }
 
-        if let delay = model.autoDismissAfter {
-            let targetID = model.id
-            let work = DispatchWorkItem { [weak self] in
-                self?.onAutoDismiss?(targetID)
-            }
-            autoDismissWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        if model.isLoading {
+            startElapsedTimer()
+        } else {
+            elapsedTimer?.invalidate()
+            elapsedTimer = nil
+            updateElapsedText(for: model)
+            scheduleAutoDismissIfCollapsed(for: model)
         }
     }
 
     // MARK: - Pass-Through Hit Testing
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        // Purely passive status capsule: never blocks touches to navigation bar or content below.
-        nil
+        guard !isHidden, alpha > 0.01 else { return nil }
+        let local = convert(point, to: surfaceEffectView)
+        let hitBounds = isExpanded
+            ? surfaceEffectView.bounds
+            : surfaceEffectView.bounds.insetBy(dx: -6, dy: -6)
+
+        if hitBounds.contains(local) {
+            return super.hitTest(point, with: event) ?? surfaceEffectView
+        }
+        if isExpanded {
+            return self
+        }
+        return nil
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        if isExpanded {
+            setExpanded(false, animated: true)
+        }
     }
 
     override func layoutSubviews() {
@@ -87,7 +134,7 @@ final class ArcaTaskCapsuleOverlay: UIView {
             return
         }
         #endif
-        surfaceEffectView.layer.cornerRadius = surfaceEffectView.bounds.height / 2
+        surfaceEffectView.layer.cornerRadius = isExpanded ? 22 : min(surfaceEffectView.bounds.height / 2, 20)
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -99,18 +146,34 @@ final class ArcaTaskCapsuleOverlay: UIView {
         applySurface()
     }
 
-    // MARK: - Setup
+    // MARK: - Hierarchy Setup
 
     private func setupHierarchy() {
         backgroundColor = .clear
-        isUserInteractionEnabled = false
 
         surfaceEffectView.translatesAutoresizingMaskIntoConstraints = false
         surfaceEffectView.clipsToBounds = true
         surfaceEffectView.layer.cornerCurve = .continuous
         addSubview(surfaceEffectView)
 
+        rootStack.axis = .vertical
+        rootStack.spacing = 0
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
+        surfaceEffectView.contentView.addSubview(rootStack)
+
+        headerContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        headerTapButton.translatesAutoresizingMaskIntoConstraints = false
+        headerTapButton.accessibilityLabel = "展开或收起状态详情"
+        headerTapButton.accessibilityIdentifier = "arca.statusCapsule.toggle"
+        headerTapButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            ArcaTheme.lightImpactHaptic()
+            self.setExpanded(!self.isExpanded, animated: true)
+        }, for: .touchUpInside)
+
         indicatorSlot.translatesAutoresizingMaskIntoConstraints = false
+        indicatorSlot.isUserInteractionEnabled = false
 
         spinner.hidesWhenStopped = true
         spinner.color = ArcaTheme.accent
@@ -123,22 +186,113 @@ final class ArcaTaskCapsuleOverlay: UIView {
         indicatorSlot.addSubview(spinner)
         indicatorSlot.addSubview(statusIcon)
 
-        messageLabel.lineBreakMode = .byTruncatingTail
+        headerTextLabel.lineBreakMode = .byTruncatingTail
+        headerTextLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        rowStack.axis = .horizontal
-        rowStack.alignment = .center
-        rowStack.spacing = 7
-        rowStack.translatesAutoresizingMaskIntoConstraints = false
-        rowStack.addArrangedSubview(indicatorSlot)
-        rowStack.addArrangedSubview(messageLabel)
-        surfaceEffectView.contentView.addSubview(rowStack)
+        elapsedLabel.font = ArcaTheme.monospacedDigitFont(for: .caption1, weight: .medium)
+        elapsedLabel.setContentHuggingPriority(.required, for: .horizontal)
+        elapsedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        elapsedLabel.isHidden = true
+
+        chevronView.contentMode = .scaleAspectFit
+        chevronView.tintColor = ArcaTheme.secondaryText
+        chevronView.setContentHuggingPriority(.required, for: .horizontal)
+        chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        updateChevron()
+
+        headerRow.axis = .horizontal
+        headerRow.alignment = .center
+        headerRow.spacing = 7
+        headerRow.isUserInteractionEnabled = false
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        headerRow.addArrangedSubview(indicatorSlot)
+        headerRow.addArrangedSubview(headerTextLabel)
+        headerRow.addArrangedSubview(elapsedLabel)
+        headerRow.addArrangedSubview(chevronView)
+
+        headerContainer.addSubview(headerRow)
+        headerContainer.addSubview(headerTapButton)
+        rootStack.addArrangedSubview(headerContainer)
+
+        // Expanded Detail Area
+        detailStack.axis = .vertical
+        detailStack.spacing = 10
+        detailStack.isLayoutMarginsRelativeArrangement = true
+        detailStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14)
+        detailStack.isHidden = true
+
+        separatorLine.backgroundColor = ArcaTheme.separator
+        separatorLine.translatesAutoresizingMaskIntoConstraints = false
+        detailStack.addArrangedSubview(separatorLine)
+
+        progressPercentLabel.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .semibold)
+        progressPercentLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        progressHeaderRow.axis = .horizontal
+        progressHeaderRow.alignment = .center
+        progressHeaderRow.spacing = 8
+        progressHeaderRow.addArrangedSubview(progressDetailLabel)
+        progressHeaderRow.addArrangedSubview(UIView())
+        progressHeaderRow.addArrangedSubview(progressPercentLabel)
+        detailStack.addArrangedSubview(progressHeaderRow)
+
+        progressBar.progressTintColor = ArcaTheme.accent
+        progressBar.trackTintColor = ArcaTheme.subtleFill
+        progressBar.layer.cornerRadius = 2
+        progressBar.clipsToBounds = true
+        detailStack.addArrangedSubview(progressBar)
+
+        stepsStack.axis = .vertical
+        stepsStack.spacing = 5
+        detailStack.addArrangedSubview(stepsStack)
+
+        secondaryActionButton.addAction(UIAction { [weak self] _ in
+            self?.handleSecondaryAction()
+        }, for: .touchUpInside)
+        primaryActionButton.addAction(UIAction { [weak self] _ in
+            self?.handlePrimaryAction()
+        }, for: .touchUpInside)
+
+        actionRow.axis = .horizontal
+        actionRow.alignment = .center
+        actionRow.spacing = 8
+        actionRow.distribution = .fillEqually
+        actionRow.addArrangedSubview(secondaryActionButton)
+        actionRow.addArrangedSubview(primaryActionButton)
+        detailStack.addArrangedSubview(actionRow)
+
+        rootStack.addArrangedSubview(detailStack)
+
+        expandedWidthConstraint = surfaceEffectView.widthAnchor.constraint(equalTo: safeAreaLayoutGuide.widthAnchor, constant: -32)
+        expandedWidthConstraint.priority = .defaultHigh
+        expandedWidthConstraint.isActive = false
+
+        collapsedMaxWidthConstraint = surfaceEffectView.widthAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.widthAnchor, constant: -48)
+        collapsedMaxWidthConstraint.isActive = true
 
         NSLayoutConstraint.activate([
             surfaceEffectView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 4),
             surfaceEffectView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            surfaceEffectView.heightAnchor.constraint(equalToConstant: 36),
-            surfaceEffectView.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            surfaceEffectView.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            surfaceEffectView.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
+            surfaceEffectView.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            surfaceEffectView.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -16),
+
+            rootStack.topAnchor.constraint(equalTo: surfaceEffectView.contentView.topAnchor),
+            rootStack.leadingAnchor.constraint(equalTo: surfaceEffectView.contentView.leadingAnchor),
+            rootStack.trailingAnchor.constraint(equalTo: surfaceEffectView.contentView.trailingAnchor),
+            rootStack.bottomAnchor.constraint(equalTo: surfaceEffectView.contentView.bottomAnchor),
+
+            headerContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            headerRow.topAnchor.constraint(equalTo: headerContainer.topAnchor, constant: 8),
+            headerRow.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 14),
+            headerRow.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -14),
+            headerRow.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: -8),
+
+            headerTapButton.topAnchor.constraint(equalTo: headerContainer.topAnchor),
+            headerTapButton.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor),
+            headerTapButton.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor),
+            headerTapButton.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor),
 
             indicatorSlot.widthAnchor.constraint(equalToConstant: 16),
             indicatorSlot.heightAnchor.constraint(equalToConstant: 16),
@@ -149,9 +303,11 @@ final class ArcaTaskCapsuleOverlay: UIView {
             statusIcon.widthAnchor.constraint(equalToConstant: 15),
             statusIcon.heightAnchor.constraint(equalToConstant: 15),
 
-            rowStack.leadingAnchor.constraint(equalTo: surfaceEffectView.contentView.leadingAnchor, constant: 14),
-            rowStack.trailingAnchor.constraint(equalTo: surfaceEffectView.contentView.trailingAnchor, constant: -15),
-            rowStack.centerYAnchor.constraint(equalTo: surfaceEffectView.contentView.centerYAnchor),
+            chevronView.widthAnchor.constraint(equalToConstant: 10),
+            chevronView.heightAnchor.constraint(equalToConstant: 10),
+
+            separatorLine.heightAnchor.constraint(equalToConstant: 1.0 / max(traitCollection.displayScale, 2.0)),
+            progressBar.heightAnchor.constraint(equalToConstant: 3.5),
         ])
     }
 
@@ -162,16 +318,18 @@ final class ArcaTaskCapsuleOverlay: UIView {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), !reduceTransparency {
             let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = true
             glass.tintColor = ArcaTheme.capsuleGlassTint
             surfaceEffectView.effect = glass
             surfaceEffectView.backgroundColor = nil
-            surfaceEffectView.cornerConfiguration = .capsule()
+            surfaceEffectView.cornerConfiguration = isExpanded
+                ? .uniformCorners(radius: .fixed(22))
+                : .capsule()
             surfaceEffectView.layer.borderWidth = 0
             return
         }
         #endif
 
-        // Restrained Graphite Gray surface fallback on iOS 16–25 / Reduce Transparency
         surfaceEffectView.effect = nil
         surfaceEffectView.backgroundColor = ArcaTheme.surfaceBackground
         surfaceEffectView.layer.borderWidth = 1.0 / scale
@@ -179,15 +337,17 @@ final class ArcaTaskCapsuleOverlay: UIView {
         setNeedsLayout()
     }
 
+    // MARK: - Model Binding
+
     private func applyModel(_ model: ArcaStatusCapsuleModel) {
-        messageLabel.text = model.message
+        headerTextLabel.text = isExpanded ? model.title : model.message
+        progressDetailLabel.text = model.message
         accessibilityLabel = model.message
 
         if model.isLoading {
             statusIcon.isHidden = true
             spinner.color = ArcaTheme.accent
             spinner.startAnimating()
-            messageLabel.textColor = ArcaTheme.primaryText
         } else {
             spinner.stopAnimating()
             statusIcon.isHidden = false
@@ -196,20 +356,106 @@ final class ArcaTaskCapsuleOverlay: UIView {
             case .active:
                 statusIcon.image = UIImage(systemName: "circle.fill", withConfiguration: symCfg)
                 statusIcon.tintColor = ArcaTheme.accent
-                messageLabel.textColor = ArcaTheme.primaryText
             case .success:
                 statusIcon.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: symCfg)
                 statusIcon.tintColor = ArcaTheme.successStatus
-                messageLabel.textColor = ArcaTheme.primaryText
             case .error:
                 statusIcon.image = UIImage(systemName: "exclamationmark.circle.fill", withConfiguration: symCfg)
                 statusIcon.tintColor = ArcaTheme.errorStatus
-                messageLabel.textColor = ArcaTheme.primaryText
             }
+        }
+
+        if let progress = model.progress {
+            let clamped = min(max(progress, 0.0), 1.0)
+            progressBar.isHidden = false
+            progressBar.setProgress(Float(clamped), animated: !UIAccessibility.isReduceMotionEnabled)
+            progressPercentLabel.isHidden = false
+            progressPercentLabel.text = "\(Int(round(clamped * 100)))%"
+        } else {
+            progressBar.isHidden = true
+            progressPercentLabel.isHidden = true
+        }
+
+        stepsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (idx, step) in model.steps.suffix(4).enumerated() {
+            let isLast = (idx == min(model.steps.count, 4) - 1)
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.alignment = .top
+            row.spacing = 7
+
+            let dot = ArcaTheme.label("•", style: .caption1, weight: .bold, color: isLast ? ArcaTheme.accent : ArcaTheme.tertiaryText, lines: 1)
+            dot.setContentHuggingPriority(.required, for: .horizontal)
+
+            let text = ArcaTheme.label(step, style: .caption1, color: isLast ? ArcaTheme.primaryText : ArcaTheme.secondaryText, lines: 2)
+            row.addArrangedSubview(dot)
+            row.addArrangedSubview(text)
+            stepsStack.addArrangedSubview(row)
+        }
+        stepsStack.isHidden = model.steps.isEmpty
+
+        configureActionButtons(for: model)
+        updateElapsedText(for: model)
+    }
+
+    private func configureActionButtons(for model: ArcaStatusCapsuleModel) {
+        if model.isLoading {
+            secondaryActionButton.isHidden = !model.canCancel
+            applyActionButton(secondaryActionButton, title: "取消", fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
+            primaryActionButton.isHidden = false
+            applyActionButton(primaryActionButton, title: "收起", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+        } else if model.tone == .error {
+            secondaryActionButton.isHidden = false
+            applyActionButton(secondaryActionButton, title: "收起", fg: ArcaTheme.secondaryText, bg: ArcaTheme.subtleFill)
+            primaryActionButton.isHidden = !model.canRetry
+            applyActionButton(primaryActionButton, title: "重试", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+        } else {
+            secondaryActionButton.isHidden = true
+            primaryActionButton.isHidden = false
+            applyActionButton(primaryActionButton, title: "完成", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         }
     }
 
-    // MARK: - Smooth Show / Hide Transitions
+    private func applyActionButton(_ button: UIButton, title: String, fg: UIColor, bg: UIColor) {
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = title
+        cfg.baseForegroundColor = fg
+        cfg.baseBackgroundColor = bg
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .footnote, weight: .semibold)
+            return out
+        }
+        button.configuration = cfg
+    }
+
+    private func handlePrimaryAction() {
+        guard let model = currentModel else { return }
+        ArcaTheme.lightImpactHaptic()
+        if model.isLoading {
+            setExpanded(false, animated: true)
+        } else if model.tone == .error && model.canRetry {
+            onRetryTask?()
+        } else if model.autoDismissAfter != nil {
+            onAutoDismiss?(model.id)
+        } else {
+            setExpanded(false, animated: true)
+        }
+    }
+
+    private func handleSecondaryAction() {
+        guard let model = currentModel else { return }
+        ArcaTheme.lightImpactHaptic()
+        if model.isLoading && model.canCancel {
+            onCancelTask?()
+        } else {
+            setExpanded(false, animated: true)
+        }
+    }
+
+    // MARK: - Animations & Lifecycle
 
     private func setInitialHiddenState() {
         isHidden = true
@@ -221,25 +467,61 @@ final class ArcaTaskCapsuleOverlay: UIView {
     private func showCapsule(animated: Bool) {
         isVisible = true
         isHidden = false
-        let apply = {
+        animate(animated: animated) {
             self.alpha = 1
             self.surfaceEffectView.transform = .identity
         }
-        animate(animated: animated, changes: apply)
     }
 
     private func hideCapsule(animated: Bool) {
         guard isVisible else { return }
         isVisible = false
-        let apply = {
+        isExpanded = false
+        detailStack.isHidden = true
+        elapsedLabel.isHidden = true
+        expandedWidthConstraint.isActive = false
+        collapsedMaxWidthConstraint.isActive = true
+        updateChevron()
+        applySurface()
+
+        animate(animated: animated, changes: {
             self.alpha = 0
             self.surfaceEffectView.transform = CGAffineTransform(translationX: 0, y: -8).scaledBy(x: 0.92, y: 0.92)
-        }
-        animate(animated: animated, changes: apply) {
+        }) {
             if !self.isVisible {
                 self.isHidden = true
             }
         }
+    }
+
+    private func setExpanded(_ expanded: Bool, animated: Bool) {
+        guard expanded != isExpanded else { return }
+        isExpanded = expanded
+        updateChevron()
+
+        if expanded {
+            autoDismissWorkItem?.cancel()
+        } else if let model = currentModel, !model.isLoading {
+            scheduleAutoDismissIfCollapsed(for: model)
+        }
+
+        animate(animated: animated) {
+            if let model = self.currentModel {
+                self.headerTextLabel.text = expanded ? model.title : model.message
+            }
+            self.elapsedLabel.isHidden = !expanded
+            self.detailStack.isHidden = !expanded
+            self.expandedWidthConstraint.isActive = expanded
+            self.collapsedMaxWidthConstraint.isActive = !expanded
+            self.applySurface()
+            self.layoutIfNeeded()
+        }
+    }
+
+    private func updateChevron() {
+        let name = isExpanded ? "chevron.up" : "chevron.down"
+        let cfg = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        chevronView.image = UIImage(systemName: name, withConfiguration: cfg)
     }
 
     private func animate(animated: Bool, changes: @escaping () -> Void, completion: (() -> Void)? = nil) {
@@ -247,13 +529,53 @@ final class ArcaTaskCapsuleOverlay: UIView {
             changes()
             completion?()
         } else if #available(iOS 17.0, *) {
-            UIView.animate(springDuration: 0.30, bounce: 0.08, animations: changes) { _ in
+            UIView.animate(springDuration: 0.34, bounce: 0.14, animations: changes) { _ in
                 completion?()
             }
         } else {
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut], animations: changes) { _ in
+            UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0, animations: changes) { _ in
                 completion?()
             }
         }
+    }
+
+    private func startElapsedTimer() {
+        elapsedTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let model = self.currentModel else { return }
+                self.updateElapsedText(for: model)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        elapsedTimer = timer
+        if let model = currentModel {
+            updateElapsedText(for: model)
+        }
+    }
+
+    private func updateElapsedText(for model: ArcaStatusCapsuleModel) {
+        let end = model.endedAt ?? Date()
+        let secs = max(0, Int(end.timeIntervalSince(model.startedAt)))
+        elapsedLabel.text = String(format: "%02d:%02d", secs / 60, secs % 60)
+    }
+
+    private func scheduleAutoDismissIfCollapsed(for model: ArcaStatusCapsuleModel) {
+        autoDismissWorkItem?.cancel()
+        guard !isExpanded, let delay = model.autoDismissAfter else { return }
+        let targetID = model.id
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isExpanded else { return }
+            self.onAutoDismiss?(targetID)
+        }
+        autoDismissWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func stopTimers() {
+        elapsedTimer?.invalidate()
+        elapsedTimer = nil
+        autoDismissWorkItem?.cancel()
+        autoDismissWorkItem = nil
     }
 }

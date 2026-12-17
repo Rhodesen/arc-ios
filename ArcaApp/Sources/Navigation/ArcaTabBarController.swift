@@ -101,6 +101,12 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
 
     private func mountStatusCapsuleOverlay() {
         statusCapsuleOverlay.translatesAutoresizingMaskIntoConstraints = false
+        statusCapsuleOverlay.onCancelTask = { [weak self] in
+            self?.environment.store.cancelActiveTask()
+        }
+        statusCapsuleOverlay.onRetryTask = { [weak self] in
+            self?.environment.store.retryActiveTask()
+        }
         statusCapsuleOverlay.onAutoDismiss = { [weak self] id in
             self?.environment.store.clearTransientCapsule(matchingID: id)
         }

@@ -61,7 +61,7 @@ final class DevicePairingViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         let state = environment.store.deviceState
 
         if indexPath.section == 0 {

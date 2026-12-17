@@ -112,7 +112,7 @@ final class AccountLoginViewController: UITableViewController {
         let account = environment.store.account
         if account.isSignedIn {
             let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.surfaceBackground
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = .none
             cell.accessoryType = .none
 
@@ -139,7 +139,7 @@ final class AccountLoginViewController: UITableViewController {
         // Signed-out native login form
         if indexPath.section == 0 {
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-            cell.backgroundColor = ArcaTheme.surfaceBackground
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = .none
             let field = (indexPath.row == 0) ? emailField : passwordField
             field.removeFromSuperview()
@@ -156,7 +156,7 @@ final class AccountLoginViewController: UITableViewController {
 
         if indexPath.section == 1 {
             let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.surfaceBackground
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = .default
             var cfg = UIListContentConfiguration.cell()
             cfg.text = "登录 Apple 账户"
@@ -168,7 +168,7 @@ final class AccountLoginViewController: UITableViewController {
         }
 
         let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.surfaceBackground
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.selectionStyle = .none
         let notes: [(String, String)] = [
             ("连接目标", "仅直连 Apple 官方认证端点"),
