@@ -76,7 +76,7 @@ final class DevicePairingViewController: UITableViewController {
             cfg.text = rows[indexPath.row].0
             cfg.secondaryText = rows[indexPath.row].1
             if indexPath.row == 2 {
-                cfg.secondaryTextProperties.color = state.isConnected ? ArcaTheme.sageInk : ArcaTheme.secondaryText
+                cfg.secondaryTextProperties.color = state.isConnected ? ArcaTheme.successStatus : ArcaTheme.secondaryText
             }
             cell.contentConfiguration = cfg
             return cell
@@ -91,7 +91,7 @@ final class DevicePairingViewController: UITableViewController {
         var cfg = UIListContentConfiguration.cell()
         cfg.text = actions[indexPath.row].0
         cfg.image = UIImage(systemName: actions[indexPath.row].1)
-        cfg.imageProperties.tintColor = ArcaTheme.sageInk
+        cfg.imageProperties.tintColor = ArcaTheme.accent
         cell.contentConfiguration = cfg
         return cell
     }

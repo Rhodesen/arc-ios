@@ -4,15 +4,13 @@ import UIKit
 /// Validates navigation architecture, large title, safe area, and bottom dock interaction
 /// without fabricating fake containers, instances, or plugins.
 @MainActor
-final class MinimalTabPlaceholderViewController: UIViewController, ArcaScrollEdgeProviding {
+final class MinimalTabPlaceholderViewController: UIViewController {
 
     private let symbolName: String
     private let headingText: String
     private let detailText: String
 
     private let scrollView = UIScrollView()
-
-    var primaryScrollView: UIScrollView { scrollView }
 
     init(title: String, symbol: String, heading: String, detail: String) {
         self.symbolName = symbol
@@ -46,7 +44,7 @@ final class MinimalTabPlaceholderViewController: UIViewController, ArcaScrollEdg
         iconView.translatesAutoresizingMaskIntoConstraints = false
         let cfg = UIImage.SymbolConfiguration(pointSize: 26, weight: .medium)
         iconView.image = UIImage(systemName: symbolName, withConfiguration: cfg)
-        iconView.tintColor = ArcaTheme.sageInk
+        iconView.tintColor = ArcaTheme.accent
         iconView.contentMode = .scaleAspectFit
         iconWell.addSubview(iconView)
 

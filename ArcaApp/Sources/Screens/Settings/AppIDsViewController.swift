@@ -106,7 +106,7 @@ final class AppIDsViewController: UITableViewController {
                 "\(days) 天",
                 style: .footnote,
                 weight: .medium,
-                color: days <= 2 ? ArcaTheme.expiryWarning : ArcaTheme.secondaryText,
+                color: days <= 2 ? ArcaTheme.warningStatus : ArcaTheme.secondaryText,
                 lines: 1
             )
             badge.sizeToFit()

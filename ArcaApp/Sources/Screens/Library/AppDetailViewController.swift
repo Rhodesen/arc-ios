@@ -62,12 +62,12 @@ final class AppDetailViewController: UITableViewController {
         case .previewSymbol(let name, let tintHex, let backdropHex):
             iconView.image = ArcaTheme.renderPreviewAppIcon(
                 symbol: name,
-                tint: ArcaTheme.dynamic(light: tintHex, dark: tintHex),
-                backdrop: ArcaTheme.dynamic(light: backdropHex, dark: backdropHex),
+                tint: ArcaTheme.colorFromHex(tintHex),
+                backdrop: ArcaTheme.colorFromHex(backdropHex),
                 size: 64
             )
         case .systemFallback(let name):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: ArcaTheme.sageInk, backdrop: ArcaTheme.sageWash, size: 64)
+            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: .white, backdrop: ArcaTheme.accent, size: 64)
         }
 
         let nameLabel = ArcaTheme.label(app.name, style: .title2, weight: .bold)
@@ -125,8 +125,10 @@ final class AppDetailViewController: UITableViewController {
             case 0:
                 cfg.text = "剩余有效期"
                 cfg.secondaryText = app.expirySummaryText
-                if app.isExpiringSoon {
-                    cfg.secondaryTextProperties.color = ArcaTheme.expiryWarning
+                if app.remainingDays <= 0 {
+                    cfg.secondaryTextProperties.color = ArcaTheme.errorStatus
+                } else if app.isExpiringSoon {
+                    cfg.secondaryTextProperties.color = ArcaTheme.warningStatus
                 }
             case 1:
                 cfg.text = "签名团队"
@@ -153,8 +155,8 @@ final class AppDetailViewController: UITableViewController {
             if case .renewing = app.renewalState { isRenewing = true } else { isRenewing = false }
             cfg.text = isRenewing ? "正在执行续签..." : "立即续签此应用"
             cfg.image = UIImage(systemName: "arrow.clockwise")
-            cfg.textProperties.color = (environment.store.canRenew && !isRenewing) ? ArcaTheme.sageInk : ArcaTheme.tertiaryText
-            cfg.imageProperties.tintColor = (environment.store.canRenew && !isRenewing) ? ArcaTheme.sageInk : ArcaTheme.tertiaryText
+            cfg.textProperties.color = (environment.store.canRenew && !isRenewing) ? ArcaTheme.accent : ArcaTheme.tertiaryText
+            cfg.imageProperties.tintColor = (environment.store.canRenew && !isRenewing) ? ArcaTheme.accent : ArcaTheme.tertiaryText
             cell.contentConfiguration = cfg
             cell.selectionStyle = (environment.store.canRenew && !isRenewing) ? .default : .none
             return cell

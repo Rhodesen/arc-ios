@@ -1,34 +1,30 @@
 import UIKit
 
-/// Arca Design System — Pure UIKit, Apple HIG-aligned, restrained warm-paper & sage aesthetic.
-/// Content layers stay crisp and opaque; Liquid Glass is reserved strictly for navigation & control chrome.
+/// Arca Design System — Pure UIKit, Apple first-party system blue & semantic neutral palette.
+/// Zero custom brand greens, zero fake glass effects; all colors adapt automatically to Light & Dark Mode.
 @MainActor
 enum ArcaTheme {
 
-    // MARK: - Palette
+    // MARK: - Apple Semantic Palette
 
-    /// Primary canvas background (#F7F6F2 light / #1C1C1E dark).
-    static let canvasBackground = dynamic(light: 0xF7F6F2, dark: 0x1C1C1E)
+    /// Primary interactive accent (Apple native systemBlue).
+    static let accent = UIColor.systemBlue
 
-    /// Elevated grouped surface (#FFFFFF light / #2C2C2E dark).
-    static let surfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
+    /// Page canvas background (native inset-grouped canvas).
+    static let canvasBackground = UIColor.systemGroupedBackground
 
-    /// Subtle secondary fill for compact tracks, pills, and icon wells.
-    static let subtleFill = dynamic(light: 0xECEBE5, dark: 0x38383A)
+    /// Elevated grouped surface for list rows and grouped containers.
+    static let surfaceBackground = UIColor.secondarySystemGroupedBackground
 
-    /// Restrained sage brand accent (#829675 light / brighter accessible sage dark).
-    static let sageAccent = dynamic(light: 0x829675, dark: 0x95AB88)
+    /// Subtle semantic fill for progress tracks and compact neutral wells.
+    static let subtleFill = UIColor.tertiarySystemFill
 
-    /// Higher-contrast sage for small text, inline actions, and icons on light/dark surfaces.
-    static let sageInk = dynamic(light: 0x556B49, dark: 0xA8BE9B)
+    /// Semantic status colors (strictly reserved for true state meaning, never decorative brand).
+    static let successStatus = UIColor.systemGreen
+    static let warningStatus = UIColor.systemOrange
+    static let errorStatus = UIColor.systemRed
 
-    /// Subtle sage tint background for selected pills and compact primary actions.
-    static let sageWash = dynamic(light: 0xE7EDE3, dark: 0x2D3529)
-
-    /// Expiry warning amber (#B98752 light / accessible warm amber dark).
-    static let expiryWarning = dynamic(light: 0xB98752, dark: 0xD2A06A)
-
-    /// Semantic system text & separator hierarchy (never hardcoded black/white).
+    /// Semantic text & separator hierarchy.
     static let primaryText = UIColor.label
     static let secondaryText = UIColor.secondaryLabel
     static let tertiaryText = UIColor.tertiaryLabel
@@ -36,33 +32,9 @@ enum ArcaTheme {
 
     // MARK: - Metrics
 
-    enum Spacing {
-        static let xs: CGFloat = 4
-        static let sm: CGFloat = 8
-        static let md: CGFloat = 12
-        static let lg: CGFloat = 16
-        static let xl: CGFloat = 20
-        static let xxl: CGFloat = 24
-    }
-
     enum Radius {
         static let icon: CGFloat = 11
-        static let card: CGFloat = 16
-        static let dockPill: CGFloat = 28
-    }
-
-    // MARK: - Color Helper
-
-    static func dynamic(light: Int, dark: Int) -> UIColor {
-        UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: CGFloat((hex >> 16) & 0xFF) / 255.0,
-                green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-                blue: CGFloat(hex & 0xFF) / 255.0,
-                alpha: 1.0
-            )
-        }
+        static let card: CGFloat = 14
     }
 
     // MARK: - Dynamic Type Typography
@@ -84,57 +56,68 @@ enum ArcaTheme {
         _ text: String = "",
         style: UIFont.TextStyle = .body,
         weight: UIFont.Weight? = nil,
-        color: UIColor = primaryText,
+        color: UIColor? = nil,
         lines: Int = 0
     ) -> UILabel {
         let l = UILabel()
         l.text = text
         l.font = font(for: style, weight: weight)
-        l.textColor = color
+        l.textColor = color ?? primaryText
         l.numberOfLines = lines
         l.adjustsFontForContentSizeCategory = true
         return l
     }
 
-    // MARK: - Navigation & Bar Appearance
+    // MARK: - Navigation Bar Configuration
 
+    /// Configures large titles and system blue tint without overriding Apple's native Liquid Glass bar appearances.
     static func configureNavigationBar(_ navigationBar: UINavigationBar, prefersLargeTitles: Bool = true) {
         navigationBar.prefersLargeTitles = prefersLargeTitles
-        navigationBar.tintColor = sageInk
-
-        // Preserve default translucent/Liquid Glass bar behavior (never force opaque background)
-        let standard = UINavigationBarAppearance()
-        standard.configureWithDefaultBackground()
-
-        let scrollEdge = UINavigationBarAppearance()
-        scrollEdge.configureWithTransparentBackground()
-
-        navigationBar.standardAppearance = standard
-        navigationBar.scrollEdgeAppearance = scrollEdge
+        navigationBar.tintColor = accent
     }
 
-    // MARK: - Motion & Haptics
+    // MARK: - Native Account Avatar Bar Image
 
-    static func animate(_ changes: @escaping () -> Void, completion: (() -> Void)? = nil) {
-        if UIAccessibility.isReduceMotionEnabled {
-            changes()
-            completion?()
-        } else if #available(iOS 17.0, *) {
-            UIView.animate(springDuration: 0.30, bounce: 0.12, animations: changes) { _ in
-                completion?()
+    /// Produces a crisp, optically centered image for a native UIBarButtonItem.
+    /// The system owns the outer circular Liquid Glass container and touch feedback (no customView or fake glass).
+    static func makeAccountAvatarImage(account: AccountSnapshot) -> UIImage? {
+        if let initial = account.avatarInitial {
+            let lower = initial.lowercased()
+            if lower.count == 1, let ascii = lower.first, ascii >= "a", ascii <= "z" {
+                let sizeCfg = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+                let paletteCfg = UIImage.SymbolConfiguration(paletteColors: [.white, .systemGray])
+                if let sym = UIImage(systemName: "\(ascii).circle.fill", withConfiguration: sizeCfg.applying(paletteCfg)) {
+                    return sym.withRenderingMode(.alwaysOriginal)
+                }
             }
-        } else {
-            UIView.animate(
-                withDuration: 0.28,
-                delay: 0,
-                usingSpringWithDamping: 0.88,
-                initialSpringVelocity: 0,
-                animations: changes
-            ) { _ in
-                completion?()
-            }
+            return renderMonogramAvatar(initial: initial, size: 24)
         }
+
+        let sizeCfg = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+        let paletteCfg = UIImage.SymbolConfiguration(paletteColors: [.white, .systemGray2])
+        return UIImage(systemName: "person.crop.circle.fill", withConfiguration: sizeCfg.applying(paletteCfg))?
+            .withRenderingMode(.alwaysOriginal)
     }
+
+    private static func renderMonogramAvatar(initial: String, size: CGFloat) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        return renderer.image { _ in
+            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+            UIColor.systemGray.setFill()
+            UIBezierPath(ovalIn: rect).fill()
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: size * 0.54, weight: .semibold),
+                .foregroundColor: UIColor.white,
+            ]
+            let text = NSAttributedString(string: initial, attributes: attrs)
+            let textSize = text.size()
+            let origin = CGPoint(x: (size - textSize.width) / 2, y: (size - textSize.height) / 2)
+            text.draw(at: origin)
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    // MARK: - Haptics
 
     static func selectionHaptic() {
         UISelectionFeedbackGenerator().selectionChanged()
@@ -144,11 +127,20 @@ enum ArcaTheme {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    // MARK: - Crisp Rendered Placeholder App Icons (Preview Mode Only)
+    // MARK: - Preview Icon Renderer (Preview Mode Only)
+
+    static func colorFromHex(_ hex: Int) -> UIColor {
+        UIColor(
+            red: CGFloat((hex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(hex & 0xFF) / 255.0,
+            alpha: 1.0
+        )
+    }
 
     static func renderPreviewAppIcon(symbol: String, tint: UIColor, backdrop: UIColor, size: CGFloat = 46) -> UIImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-        return renderer.image { ctx in
+        return renderer.image { _ in
             let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
             let path = UIBezierPath(roundedRect: rect, cornerRadius: Radius.icon)
             backdrop.setFill()

@@ -3,8 +3,7 @@ import UIKit
 /// Compact installed-app list row:
 /// - Left: real/rendered app icon (46×46 continuous corners)
 /// - Middle: app name, expiry countdown / inline renewal status, slim 3 pt progress bar
-/// - Right: independent, compact "续签" capsule button (never half-row width, non-conflicting tap region)
-/// Strictly no three-dot menu and no full-card brand color fill.
+/// - Right: independent, compact native blue "续签" button with accessible 44×44 hit region
 @MainActor
 final class LibraryAppCell: UICollectionViewCell {
 
@@ -41,7 +40,7 @@ final class LibraryAppCell: UICollectionViewCell {
     override func updateConfiguration(using state: UICellConfigurationState) {
         var bg = UIBackgroundConfiguration.clear()
         if state.isHighlighted || state.isSelected {
-            bg.backgroundColor = ArcaTheme.subtleFill.withAlphaComponent(0.65)
+            bg.backgroundColor = UIColor.systemFill
         } else {
             bg.backgroundColor = ArcaTheme.surfaceBackground
         }
@@ -70,7 +69,7 @@ final class LibraryAppCell: UICollectionViewCell {
 
         let textStack = UIStackView(arrangedSubviews: [nameLabel, expiryLabel, progressTrack])
         textStack.axis = .vertical
-        textStack.spacing = 4
+        textStack.spacing = 3
         textStack.setCustomSpacing(6, after: expiryLabel)
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -83,7 +82,7 @@ final class LibraryAppCell: UICollectionViewCell {
         }, for: .touchUpInside)
 
         activityIndicator.hidesWhenStopped = true
-        activityIndicator.color = ArcaTheme.sageInk
+        activityIndicator.color = ArcaTheme.accent
         activityIndicator.translatesAutoresizingMaskIntoConstraints = false
 
         separatorView.backgroundColor = ArcaTheme.separator
@@ -138,7 +137,6 @@ final class LibraryAppCell: UICollectionViewCell {
         nameLabel.text = item.name
         separatorView.isHidden = isLast
 
-        // Rounded outer corners on first & last rows for crisp native inset-grouped container feel
         layer.cornerCurve = .continuous
         if isFirst && isLast {
             layer.cornerRadius = ArcaTheme.Radius.card
@@ -157,46 +155,54 @@ final class LibraryAppCell: UICollectionViewCell {
             clipsToBounds = false
         }
 
-        // Render crisp icon
         switch item.icon {
         case .previewSymbol(let name, let tintHex, let backdropHex):
-            let tint = ArcaTheme.dynamic(light: tintHex, dark: tintHex)
-            let bg = ArcaTheme.dynamic(light: backdropHex, dark: backdropHex)
-            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: tint, backdrop: bg)
+            iconView.image = ArcaTheme.renderPreviewAppIcon(
+                symbol: name,
+                tint: ArcaTheme.colorFromHex(tintHex),
+                backdrop: ArcaTheme.colorFromHex(backdropHex)
+            )
         case .systemFallback(let name):
-            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: ArcaTheme.sageInk, backdrop: ArcaTheme.sageWash)
+            iconView.image = ArcaTheme.renderPreviewAppIcon(symbol: name, tint: .white, backdrop: ArcaTheme.accent)
         }
 
-        // Configure expiry & inline renewal progress state
         let targetFraction: CGFloat
         let barColor: UIColor
 
         switch item.renewalState {
         case .idle:
             expiryLabel.text = item.expirySummaryText
-            expiryLabel.textColor = item.isExpiringSoon ? ArcaTheme.expiryWarning : ArcaTheme.secondaryText
+            if item.remainingDays <= 0 {
+                expiryLabel.textColor = ArcaTheme.errorStatus
+                barColor = ArcaTheme.errorStatus
+            } else if item.isExpiringSoon {
+                expiryLabel.textColor = ArcaTheme.warningStatus
+                barColor = ArcaTheme.warningStatus
+            } else {
+                expiryLabel.textColor = ArcaTheme.secondaryText
+                barColor = ArcaTheme.accent
+            }
             targetFraction = CGFloat(item.validityFraction)
-            barColor = item.isExpiringSoon ? ArcaTheme.expiryWarning : ArcaTheme.sageAccent
             activityIndicator.stopAnimating()
             renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: canRenew, emphasized: item.isExpiringSoon)
+            applyRenewButtonStyle(title: "续签", enabled: canRenew)
 
         case .renewing(let progress, let stage):
             expiryLabel.text = stage
-            expiryLabel.textColor = ArcaTheme.sageInk
+            expiryLabel.textColor = ArcaTheme.accent
             targetFraction = CGFloat(min(max(progress, 0.08), 1.0))
-            barColor = ArcaTheme.sageAccent
+            barColor = ArcaTheme.accent
             renewButton.isHidden = true
             activityIndicator.startAnimating()
 
         case .completed(let note):
             expiryLabel.text = note
-            expiryLabel.textColor = ArcaTheme.sageInk
+            expiryLabel.textColor = ArcaTheme.secondaryText
             targetFraction = CGFloat(item.validityFraction)
-            barColor = ArcaTheme.sageAccent
+            barColor = ArcaTheme.accent
             activityIndicator.stopAnimating()
             renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: canRenew, emphasized: false)
+            applyRenewButtonStyle(title: "续签", enabled: canRenew)
 
         case .unavailable(let reason):
             expiryLabel.text = reason
@@ -205,7 +211,7 @@ final class LibraryAppCell: UICollectionViewCell {
             barColor = ArcaTheme.subtleFill
             activityIndicator.stopAnimating()
             renewButton.isHidden = false
-            applyRenewButtonStyle(title: "续签", enabled: false, emphasized: false)
+            applyRenewButtonStyle(title: "续签", enabled: false)
         }
 
         progressFill.backgroundColor = barColor
@@ -215,13 +221,13 @@ final class LibraryAppCell: UICollectionViewCell {
         renewButton.accessibilityLabel = "续签 \(item.name)"
     }
 
-    private func applyRenewButtonStyle(title: String, enabled: Bool, emphasized: Bool) {
-        var cfg = UIButton.Configuration.filled()
+    private func applyRenewButtonStyle(title: String, enabled: Bool) {
+        var cfg = UIButton.Configuration.tinted()
         cfg.title = title
         cfg.cornerStyle = .capsule
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 13, bottom: 6, trailing: 13)
-        cfg.baseBackgroundColor = emphasized ? ArcaTheme.expiryWarning.withAlphaComponent(0.16) : ArcaTheme.sageWash
-        cfg.baseForegroundColor = emphasized ? ArcaTheme.expiryWarning : ArcaTheme.sageInk
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
+        cfg.baseBackgroundColor = ArcaTheme.accent
+        cfg.baseForegroundColor = ArcaTheme.accent
         cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
             out.font = ArcaTheme.font(for: .subheadline, weight: .semibold)

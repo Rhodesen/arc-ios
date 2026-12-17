@@ -35,7 +35,7 @@ final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.coordinator = coordinator
 
         let window = UIWindow(windowScene: windowScene)
-        window.tintColor = ArcaTheme.sageInk
+        window.tintColor = ArcaTheme.accent
         window.rootViewController = coordinator.makeRootViewController()
         window.makeKeyAndVisible()
         self.window = window

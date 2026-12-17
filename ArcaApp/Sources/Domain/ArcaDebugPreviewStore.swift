@@ -47,7 +47,7 @@ final class ArcaDebugPreviewStore: ArcaStoreProviding {
             remainingDays: 6,
             totalValidityDays: 7,
             teamName: "Personal Team",
-            icon: .previewSymbol(name: "square.stack.3d.up.fill", tintHex: 0xFFFFFF, backdropHex: 0x6F8463),
+            icon: .previewSymbol(name: "square.grid.2x2.fill", tintHex: 0xFFFFFF, backdropHex: 0x007AFF),
             renewalState: .idle
         ),
         InstalledAppItem(

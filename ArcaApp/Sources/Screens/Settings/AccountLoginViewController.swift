@@ -161,7 +161,7 @@ final class AccountLoginViewController: UITableViewController {
             var cfg = UIListContentConfiguration.cell()
             cfg.text = "登录 Apple 账户"
             cfg.textProperties.alignment = .center
-            cfg.textProperties.color = ArcaTheme.sageInk
+            cfg.textProperties.color = ArcaTheme.accent
             cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
             cell.contentConfiguration = cfg
             return cell
