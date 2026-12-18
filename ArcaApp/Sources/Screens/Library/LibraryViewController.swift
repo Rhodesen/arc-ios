@@ -379,6 +379,17 @@ extension LibraryViewController: UICollectionViewDelegate {
 
             var actions: [UIMenuElement] = [renewAction, detailAction, copyIDAction]
             if let engine = self?.environment.realEngine {
+                if engine.hasArchivedIPA(forBundleID: app.id) {
+                    let fullResignAction = UIAction(
+                        title: L("Force Full Re-sign"),
+                        image: UIImage(systemName: "arrow.triangle.2.circlepath.circle"),
+                        attributes: canRenew ? [] : [.disabled]
+                    ) { _ in
+                        ArcaTheme.mediumImpactHaptic()
+                        engine.forceFullResignApp(id: app.id)
+                    }
+                    actions.insert(fullResignAction, at: 1)
+                }
                 let uninstallAction = UIAction(
                     title: L("Uninstall App"),
                     image: UIImage(systemName: "trash"),

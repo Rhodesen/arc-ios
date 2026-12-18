@@ -188,7 +188,7 @@ xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O -wmo \
     "$CRYPTO_DIR/libcrypto.a" \
     -lc++ -lz -liconv -lresolv \
     -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
-    -framework Security -framework Network -framework UniformTypeIdentifiers -framework AppIntents \
+    -framework Security -framework CryptoKit -framework Network -framework UniformTypeIdentifiers -framework AppIntents \
     -framework UserNotifications -framework BackgroundTasks \
     -framework SystemConfiguration -framework CoreFoundation -framework CFNetwork \
     -Xlinker -dead_strip -Xlinker -no_adhoc_codesign \

@@ -1,4 +1,5 @@
 #if ARCA_REAL_ENGINE
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -13,9 +14,18 @@ struct ArcaDeviceListedApp {
     let iconPath: String?
 }
 
+struct ArcaDeviceProfileSummary: Sendable {
+    let uuid: String
+    let bundleID: String
+    let teamID: String
+    let expirationDate: Date
+    let certFingerprints: Set<Data>
+}
+
 struct ArcaDeviceListResult {
     let apps: [ArcaDeviceListedApp]
     let expiryByBundleID: [String: Date]
+    let profilesByBundleID: [String: [ArcaDeviceProfileSummary]]
 }
 
 final class ArcaP06ProgressBridge: @unchecked Sendable {
@@ -83,29 +93,24 @@ enum ArcaP06DeviceBridge {
         // Parse real `.mobileprovision` profiles via verified `profile(_:)` (p5_profile CMS validator)
         var expiryByBundleID: [String: Date] = [:]
         var teamIDByBundleID: [String: String] = [:]
+        var profilesByBundleID: [String: [ArcaDeviceProfileSummary]] = [:]
         if let profileB64s = obj["profiles"] as? [String] {
             for b64 in profileB64s {
                 guard let rawProf = Data(base64Encoded: b64),
-                      let plist = try? profile(rawProf),
-                      let exp = plist["ExpirationDate"] as? Date,
-                      let ents = plist["Entitlements"] as? Dict,
-                      let appIdentifier = ents["application-identifier"] as? String else {
+                      let meta = parseProfileMetadata(rawProf) else {
                     continue
                 }
-                // Split `<TEAMID>.<bundleID>` prefix to obtain both team ID and bundle ID
-                if let dotIdx = appIdentifier.firstIndex(of: ".") {
-                    let prefixTeam = String(appIdentifier[..<dotIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let bid = String(appIdentifier[appIdentifier.index(after: dotIdx)...])
-                    if bid != "*" {
-                        if let existing = expiryByBundleID[bid] {
-                            if exp >= existing {
-                                expiryByBundleID[bid] = exp
-                                if !prefixTeam.isEmpty { teamIDByBundleID[bid] = prefixTeam }
-                            }
-                        } else {
-                            expiryByBundleID[bid] = exp
-                            if !prefixTeam.isEmpty { teamIDByBundleID[bid] = prefixTeam }
+                let bid = meta.bundleID
+                if bid != "*" {
+                    profilesByBundleID[bid, default: []].append(meta)
+                    if let existing = expiryByBundleID[bid] {
+                        if meta.expirationDate >= existing {
+                            expiryByBundleID[bid] = meta.expirationDate
+                            if !meta.teamID.isEmpty { teamIDByBundleID[bid] = meta.teamID }
                         }
+                    } else {
+                        expiryByBundleID[bid] = meta.expirationDate
+                        if !meta.teamID.isEmpty { teamIDByBundleID[bid] = meta.teamID }
                     }
                 }
             }
@@ -126,7 +131,39 @@ enum ArcaP06DeviceBridge {
             )
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
-        return ArcaDeviceListResult(apps: apps, expiryByBundleID: expiryByBundleID)
+        return ArcaDeviceListResult(
+            apps: apps,
+            expiryByBundleID: expiryByBundleID,
+            profilesByBundleID: profilesByBundleID
+        )
+    }
+
+    /// Parses a raw `.mobileprovision` CMS container via verified `p5_profile` and computes
+    /// SHA-256 fingerprints of all embedded `DeveloperCertificates` for AMFI safety matching.
+    static func parseProfileMetadata(_ rawProf: Data) -> ArcaDeviceProfileSummary? {
+        guard let plist = try? profile(rawProf),
+              let exp = plist["ExpirationDate"] as? Date,
+              let ents = plist["Entitlements"] as? Dict,
+              let appIdentifier = ents["application-identifier"] as? String,
+              let dotIdx = appIdentifier.firstIndex(of: ".") else {
+            return nil
+        }
+        let teamID = String(appIdentifier[..<dotIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleID = String(appIdentifier[appIdentifier.index(after: dotIdx)...])
+        let uuid = (plist["UUID"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var hashes = Set<Data>()
+        if let certs = plist["DeveloperCertificates"] as? [Data] {
+            for cert in certs where !cert.isEmpty {
+                hashes.insert(Data(SHA256.hash(data: cert)))
+            }
+        }
+        return ArcaDeviceProfileSummary(
+            uuid: uuid,
+            bundleID: bundleID,
+            teamID: teamID,
+            expirationDate: exp,
+            certFingerprints: hashes
+        )
     }
 
     static func installIPA(
@@ -200,6 +237,35 @@ enum ArcaP06DeviceBridge {
                     port,
                     profRaw.bindMemory(to: UInt8.self).baseAddress,
                     profRaw.count
+                )
+            }
+        }
+    }
+
+    static func replaceProfiles(
+        record: Data,
+        ip: UInt32,
+        port: UInt16,
+        profilesToInstall: [Data],
+        uuidsToRemove: [String]
+    ) -> Int32 {
+        guard !profilesToInstall.isEmpty else { return 4 }
+        let payload: [String: Any] = [
+            "install": profilesToInstall.map { $0.base64EncodedString() },
+            "remove": uuidsToRemove,
+        ]
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: payload),
+              let jsonStr = String(data: jsonData, encoding: .utf8) else {
+            return 4
+        }
+        return record.withUnsafeBytes { recRaw in
+            jsonStr.withCString { jsonPtr in
+                arca_p6_replace_profiles(
+                    recRaw.bindMemory(to: UInt8.self).baseAddress,
+                    recRaw.count,
+                    ip,
+                    port,
+                    jsonPtr
                 )
             }
         }

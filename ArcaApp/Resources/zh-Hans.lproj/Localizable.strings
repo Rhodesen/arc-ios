@@ -150,6 +150,7 @@
 "Failures & Expiring Only" = "仅失败或临期提醒";
 "Fetching App IDs from Apple…" = "正在向 Apple 开发者门户查询 App IDs…";
 "Fetching developer certificates…" = "正在查询开发者证书…";
+"Force Full Re-sign" = "强制完整重签";
 "Force Online Preflight" = "强制在线刷新预检";
 "Force Refresh All" = "强制全部续签";
 "Free" = "免费";

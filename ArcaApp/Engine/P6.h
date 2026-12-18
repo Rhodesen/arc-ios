@@ -55,3 +55,13 @@ int32_t arca_p6_install_profile(
     const uint8_t *profile_bytes,
     size_t profile_len
 );
+
+// Atomically installs a batch of `.mobileprovision` profiles and removes superseded UUIDs
+// over ONE single RSD + MisagentClient tunnel. payload_json: {"install":[b64,...],"remove":[uuid,...]}
+int32_t arca_p6_replace_profiles(
+    const uint8_t *record_bytes,
+    size_t record_len,
+    uint32_t ip,
+    uint16_t port,
+    const char *payload_json
+);

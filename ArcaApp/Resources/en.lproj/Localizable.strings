@@ -150,6 +150,7 @@
 "Failures & Expiring Only" = "Failures & Expiring Only";
 "Fetching App IDs from Apple…" = "Fetching App IDs from Apple…";
 "Fetching developer certificates…" = "Fetching developer certificates…";
+"Force Full Re-sign" = "Force Full Re-sign";
 "Force Online Preflight" = "Force Online Preflight";
 "Force Refresh All" = "Force Refresh All";
 "Free" = "Free";

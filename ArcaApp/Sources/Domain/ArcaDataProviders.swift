@@ -228,6 +228,7 @@ protocol ArcaRealEngineControlling: AnyObject {
         completion: @escaping (Result<ArcaSignedResultViewModel, Error>) -> Void
     )
     func uninstallInstalledApp(bundleID: String)
+    func forceFullResignApp(id: String)
     func hasArchivedIPA(forBundleID bundleID: String) -> Bool
     func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome
     func refreshAppsForAutoRefresh(

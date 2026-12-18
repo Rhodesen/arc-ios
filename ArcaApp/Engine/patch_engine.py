@@ -480,6 +480,49 @@ pub unsafe extern "C" fn arca_p6_install_profile(
     let prof = unsafe { std::slice::from_raw_parts(profile_bytes, profile_len) };
     arca_rp::p06_install::install_profile_blocking(rec, ip, port, prof)
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arca_p6_replace_profiles(
+    record_bytes: *const u8,
+    record_len: usize,
+    ip: u32,
+    port: u16,
+    payload_json: *const std::ffi::c_char,
+) -> i32 {
+    use base64::Engine as _;
+    if record_bytes.is_null() || record_len == 0 || payload_json.is_null() {
+        return 4;
+    }
+    let rec = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
+    let Ok(json_str) = unsafe { std::ffi::CStr::from_ptr(payload_json) }.to_str() else {
+        return 4;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return 4;
+    };
+    let mut profiles: Vec<Vec<u8>> = Vec::new();
+    if let Some(arr) = val.get("install").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(b64) = item.as_str() else { return 4; };
+            let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) else { return 4; };
+            if raw.is_empty() { return 4; }
+            profiles.push(raw);
+        }
+    }
+    if profiles.is_empty() {
+        return 4;
+    }
+    let remove_uuids: Vec<String> = val
+        .get("remove")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    arca_rp::p06_install::replace_profiles_blocking(rec, ip, port, profiles, remove_uuids)
+}
 """
     )
 
