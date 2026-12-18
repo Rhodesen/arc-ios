@@ -15,7 +15,6 @@ final class AccountLoginViewController: UIViewController {
     private let onSignInCompleted: (() -> Void)?
     private var observerID: UUID?
     private var wasSignedInOnLoad: Bool
-    private var presentedFallbackOrigin: String?
 
     // Signed-out Sheet UI
     private let scrollView = UIScrollView()
@@ -392,7 +391,6 @@ final class AccountLoginViewController: UIViewController {
         emailField.isEnabled = !detail.isBusy
         passwordField.isEnabled = !detail.isBusy
         updatePrimaryButtonStyle()
-        presentSuggestedFallbackIfNeeded()
     }
 
     private func updatePrimaryButtonStyle() {
@@ -414,6 +412,12 @@ final class AccountLoginViewController: UIViewController {
             let hasPwd = !(passwordField.text ?? "").isEmpty
             canTap = hasEmail && hasPwd
             titleText = "登录"
+        }
+
+        if busy && !is2FA, let stage = engine?.authDetail.currentStageText, !stage.isEmpty {
+            subtitleLabel.text = stage
+        } else if !is2FA {
+            subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
         }
 
         var cfg = UIButton.Configuration.filled()
@@ -494,22 +498,10 @@ final class AccountLoginViewController: UIViewController {
 
         let dir = engine.anisetteDirectory
         let origin = dir.activeOrigin
-        presentedFallbackOrigin = nil
-
-        // Concise first-use consent naming the exact selected Anisette server (satisfies AGENTS.md)
-        let alert = UIAlertController(
-            title: "使用 \(dir.activeDisplayName) 登录？",
-            message: "将由 \(origin) 为此设备生成认证担保，密码与验证码仅直连 Apple，不会保存密码。",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "继续登录", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let pwd = self.passwordField.text ?? ""
-            self.passwordField.text = nil
-            engine.signIn(origin: origin, email: email, password: pwd)
-        })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        ArcaTheme.mediumImpactHaptic()
+        passwordField.text = nil
+        // Immediate 1-click sign-in with automatic vetted-node failover (zero confirmation popup)
+        engine.signIn(origin: origin, email: email, password: password)
     }
 
     @objc private func smsSwitchTapped() {
@@ -537,29 +529,6 @@ final class AccountLoginViewController: UIViewController {
     @objc private func resendCodeTapped() {
         ArcaTheme.lightImpactHaptic()
         _ = environment.realEngine?.resendTwoFactorCode()
-    }
-
-    private func presentSuggestedFallbackIfNeeded() {
-        guard let engine = environment.realEngine,
-              !engine.authDetail.isBusy,
-              !engine.authDetail.hasSavedSession,
-              let fallback = engine.suggestedFallbackServer,
-              presentedFallbackOrigin != fallback.origin,
-              presentedViewController == nil else { return }
-        presentedFallbackOrigin = fallback.origin
-        let alert = UIAlertController(
-            title: "当前 Anisette 节点暂不可用",
-            message: "已找到可用备用节点「\(fallback.name)」（\(fallback.origin)）。是否切换到该节点后重试？",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
-            engine.clearSuggestedFallbackServer()
-        })
-        alert.addAction(UIAlertAction(title: "切换节点", style: .default) { _ in
-            engine.selectAnisetteManual(origin: fallback.origin, clearingSessionIfNeeded: false)
-            engine.clearSuggestedFallbackServer()
-        })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }
 

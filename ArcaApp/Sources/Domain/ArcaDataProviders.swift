@@ -207,6 +207,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     func cleanupActiveSigningSession()
 
     // P06 Direct On-Device Installation, Installed Apps Inspection & Renewal
+    var isListingApps: Bool { get }
     func refreshInstalledApps(silent: Bool)
     func installSignedPlan(
         planID: UUID,

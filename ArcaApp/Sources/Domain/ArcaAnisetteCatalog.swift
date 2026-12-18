@@ -281,14 +281,15 @@ final class ArcaAnisetteRegistry {
         recomputeAutoPick()
     }
 
-    /// Suggests the next healthy candidate after a Stage-1 failure (for unauthenticated retry prompt).
+    /// Returns untried healthy vetted candidates sorted by real-login reliability for 1-click auto-failover.
+    func rankedFailoverCandidates(excluding excludedOrigins: Set<String>) -> [ArcaAnisetteServer] {
+        let normalizedExcluded = Set(excludedOrigins.map { Self.normalizeOrigin($0) ?? $0 })
+        return rankedCandidates(now: Date()).filter { !normalizedExcluded.contains($0.origin) }
+    }
+
+    /// Suggests the next healthy candidate after a Stage-1 or -22410 failure.
     func nextHealthyFallback(excluding excludedOrigin: String) -> ArcaAnisetteServer? {
-        let normExcluded = Self.normalizeOrigin(excludedOrigin) ?? excludedOrigin
-        let ranked = rankedCandidates(now: Date()).filter { $0.origin != normExcluded }
-        if let usable = ranked.first(where: { probeStates[$0.origin]?.isUsable == true }) {
-            return usable
-        }
-        return ranked.first
+        rankedFailoverCandidates(excluding: [excludedOrigin]).first
     }
 
     func needsFreshProbe(ttl: TimeInterval = 60) -> Bool {

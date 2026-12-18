@@ -13,11 +13,33 @@ struct ArcaManagedAppArchive: Codable, Equatable, Sendable {
     let archivedAt: Date
 }
 
+struct ArcaCachedInstalledAppRecord: Codable, Equatable, Sendable {
+    let bundleID: String
+    let name: String
+    let version: String
+    let expirationDate: Date?
+    let teamName: String
+    let iconPath: String?
+}
+
+struct ArcaCachedInstalledAppsSnapshot: Codable, Equatable, Sendable {
+    let syncedAt: Date
+    let apps: [ArcaCachedInstalledAppRecord]
+}
+
 enum ArcaManagedAppStore {
-    private static var rootDir: URL {
+    private static var arcaSupportDir: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        return base.appendingPathComponent("Arca/ManagedApps", isDirectory: true)
+        return base.appendingPathComponent("Arca", isDirectory: true)
+    }
+
+    private static var rootDir: URL {
+        arcaSupportDir.appendingPathComponent("ManagedApps", isDirectory: true)
+    }
+
+    private static var installedCacheURL: URL {
+        arcaSupportDir.appendingPathComponent("installed_apps_cache.json")
     }
 
     private static func folder(forBundleID bundleID: String) -> URL {
@@ -88,6 +110,51 @@ enum ArcaManagedAppStore {
 
     static func removeArchive(forBundleID bundleID: String) {
         try? FileManager.default.removeItem(at: folder(forBundleID: bundleID))
+    }
+
+    // MARK: - Cold-Start Real Installed Apps Cache (Never Fabricated)
+
+    static func saveCachedInstalledApps(_ items: [InstalledAppItem]) {
+        let records: [ArcaCachedInstalledAppRecord] = items.map { item in
+            let exp: Date? = {
+                if case .expirationDate(let d) = item.validitySource { return d }
+                return nil
+            }()
+            let iconPath: String? = {
+                if case .iconFile(let path) = item.icon { return path }
+                return nil
+            }()
+            return ArcaCachedInstalledAppRecord(
+                bundleID: item.id,
+                name: item.name,
+                version: item.version,
+                expirationDate: exp,
+                teamName: item.teamName,
+                iconPath: iconPath
+            )
+        }
+        let snapshot = ArcaCachedInstalledAppsSnapshot(syncedAt: Date(), apps: records)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: arcaSupportDir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableDir = arcaSupportDir
+        try? mutableDir.setResourceValues(values)
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? data.write(to: installedCacheURL, options: .atomic)
+        }
+    }
+
+    static func loadCachedInstalledApps() -> ArcaCachedInstalledAppsSnapshot? {
+        guard let data = try? Data(contentsOf: installedCacheURL),
+              let snap = try? JSONDecoder().decode(ArcaCachedInstalledAppsSnapshot.self, from: data) else {
+            return nil
+        }
+        return snap
+    }
+
+    static func clearCachedInstalledApps() {
+        try? FileManager.default.removeItem(at: installedCacheURL)
     }
 }
 #endif

@@ -75,6 +75,18 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var renewalBatchStartedAt: Date = Date()
     private var renewalBatchLogs: [ArcaTaskLogEntry] = []
     private var isListingInstalledApps = false
+    var isListingApps: Bool { isListingInstalledApps }
+
+    /// Ephemeral in-memory login failover context (cleared immediately on finish/cancel; NEVER persisted).
+    private struct PendingLoginFailover {
+        let email: String
+        var password: String
+        var triedOrigins: Set<String>
+        let maxAttempts: Int
+    }
+    private var pendingLogin: PendingLoginFailover?
+    private var reachedTwoFactorInCurrentAuth = false
+    private static let savedAccountProfileKey = "arca.account.profileCache.v1"
 
     private let authStages = [
         "检查设置",
@@ -148,6 +160,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         cleanupStaleTempWorkspaces()
         hydrateLocalSessionState()
         hydrateLocalPairingState()
+        hydrateCachedInstalledApps()
     }
 
     private func cleanupStaleTempWorkspaces() {
@@ -184,8 +197,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             if hasRecord && hasToken {
                 let fp = shortHash((origin ?? "") + "|" + adsid)
                 let cachedTeam = resourceCache.loadTeam(accountFingerprint: fp, vault: signingVault)
-                let tier = Self.mapTier(cachedTeam?.tier)
-                let teamDisplay = lastVerifiedTeamName ?? cachedTeam?.teamID
+                let savedProfile = Self.loadAccountProfile(fingerprint: fp)
+                let tier = savedProfile?.tier ?? Self.mapTier(cachedTeam?.tier)
+                let teamDisplay = lastVerifiedTeamName ?? savedProfile?.teamName ?? cachedTeam?.teamID
+                lastVerifiedTeamName = teamDisplay
+                lastVerifiedTier = tier
                 account = AccountSnapshot(
                     isSignedIn: true,
                     displayName: teamDisplay ?? "Apple 开发者账户",
@@ -193,7 +209,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     teamName: teamDisplay,
                     tier: tier
                 )
-                lastAuthNote = "本机会话已加载（冷启动未联网，可按需验证或直接签名预检）"
+                lastAuthNote = "本机会话已就绪（复用钥匙串令牌，冷启动免重登）"
             } else {
                 account = .signedOut
                 lastAuthNote = "本机会话字段不完整，请重新登录"
@@ -239,12 +255,99 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    private func hydrateCachedInstalledApps() {
+        guard hasRPPairingRecord,
+              let cached = ArcaManagedAppStore.loadCachedInstalledApps(),
+              !cached.apps.isEmpty else {
+            return
+        }
+        let items: [InstalledAppItem] = cached.apps.map { app in
+            let validity: SigningValiditySource = app.expirationDate.map { .expirationDate($0) } ?? .unknown
+            let icon: AppIconDescriptor = {
+                if let p = app.iconPath, FileManager.default.fileExists(atPath: p) {
+                    return .iconFile(path: p)
+                }
+                return .previewGlyph(name: "app.fill", tintHex: 0xFFFFFF, backdropHex: 0x2C343D)
+            }()
+            let hint = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
+                ? "Arca 托管 · 可续签"
+                : "外部安装 · 导入 IPA 后可续签"
+            return InstalledAppItem(
+                id: app.bundleID,
+                name: app.name,
+                bundleIdentifier: app.bundleID,
+                version: app.version,
+                validitySource: validity,
+                teamName: app.teamName,
+                signingAccountHint: hint,
+                icon: icon,
+                renewalState: .idle
+            )
+        }
+        installedApps = items
+        let activeLimit: Int? = (account.tier == .freePersonal) ? 3 : nil
+        activeSlots = ActiveSlotQuota(activeCount: items.count, limitCount: activeLimit)
+    }
+
+    private struct CachedAccountProfile: Codable {
+        let fingerprint: String
+        let teamName: String
+        let tierRaw: String
+        var tier: AccountTier { AccountTier(rawValue: tierRaw) ?? .unknown }
+    }
+
+    private static func saveAccountProfile(fingerprint: String, teamName: String, tier: AccountTier) {
+        let entry = CachedAccountProfile(fingerprint: fingerprint, teamName: teamName, tierRaw: tier.rawValue)
+        if let data = try? JSONEncoder().encode(entry) {
+            UserDefaults.standard.set(data, forKey: savedAccountProfileKey)
+        }
+    }
+
+    private static func loadAccountProfile(fingerprint: String) -> CachedAccountProfile? {
+        guard let data = UserDefaults.standard.data(forKey: savedAccountProfileKey),
+              let entry = try? JSONDecoder().decode(CachedAccountProfile.self, from: data),
+              entry.fingerprint == fingerprint else {
+            return nil
+        }
+        return entry
+    }
+
+    private static func clearAccountProfile() {
+        UserDefaults.standard.removeObject(forKey: savedAccountProfileKey)
+    }
+
+    private func probeBoundAnisetteSilently() {
+        guard let origin = authState.keychain.savedOrigin, !origin.isEmpty else {
+            probeAnisetteDirectory(includeOthers: false, force: false)
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let rawPtr = origin.withCString { arca_probe_anisette($0) }
+            var parsedObj: Dict = [:]
+            if let rawPtr {
+                defer { arca_free(rawPtr) }
+                let data = Data(bytes: rawPtr, count: strlen(rawPtr))
+                parsedObj = (try? JSONSerialization.jsonObject(with: data) as? Dict) ?? [:]
+            }
+            let probe = AnisetteProbeResult.parse(origin: origin, json: parsedObj)
+            let state: ArcaAnisetteProbeState = (probe.reachable && probe.platformOk)
+                ? .online(latencyMs: max(1, probe.latencyMs), platformOk: true)
+                : (probe.reachable ? .online(latencyMs: max(1, probe.latencyMs), platformOk: false) : .offline(reason: probe.error))
+            DispatchQueue.main.async {
+                self.anisetteRegistry.setProbeState(state, for: origin)
+                self.authState.applyAnisetteProbe(probe)
+                self.onChange?()
+            }
+        }
+    }
+
     // MARK: - ArcaStoreProviding
 
     func checkConnectionOnLaunch() {
         guard !hasCheckedLaunch else { return }
         hasCheckedLaunch = true
         hydrateLocalPairingState()
+        probeBoundAnisetteSilently()
 
         if hasRPPairingRecord {
             verifyLoopbackConnection(host: hostIP, port: rpPort, forceD13: true)
@@ -1059,16 +1162,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
     func signIn(origin: String, email: String, password: String) {
         guard !authBusy else { return }
-        let cleanOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanOrigin = ArcaAnisetteRegistry.normalizeOrigin(origin) ?? origin.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanOrigin.isEmpty, !cleanEmail.isEmpty, !password.isEmpty else {
-            lastAuthNote = "请填写服务地址、Apple ID 和密码"
+            lastAuthNote = "请填写 Apple ID 和密码"
             onChange?()
             return
         }
-        // Fresh login starts with saved = nil so stale adi_pb never poisons a new Apple ID;
-        // existing Keychain session remains untouched until the new login succeeds.
-        executeAuth(origin: cleanOrigin, email: cleanEmail, password: password, saved: nil, restore: false)
+        // Set up 1-click multi-node failover (in-memory only, wiped immediately on finish/cancel).
+        // Fresh login starts with saved = nil so stale adi_pb never poisons a new login.
+        pendingLogin = PendingLoginFailover(
+            email: cleanEmail,
+            password: password,
+            triedOrigins: [cleanOrigin],
+            maxAttempts: 5
+        )
+        executeAuth(origin: cleanOrigin, email: cleanEmail, password: password, saved: nil, restore: false, isFailoverRetry: false)
+    }
+
+    private func clearPendingLogin() {
+        pendingLogin?.password = ""
+        pendingLogin = nil
     }
 
     func verifySavedSession() {
@@ -1081,14 +1195,22 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 onChange?()
                 return
             }
-            executeAuth(origin: origin, email: "", password: "", saved: saved, restore: true)
+            clearPendingLogin()
+            executeAuth(origin: origin, email: "", password: "", saved: saved, restore: true, isFailoverRetry: false)
         } catch {
             lastAuthNote = "无法读取钥匙串，请在解锁后重试"
             onChange?()
         }
     }
 
-    private func executeAuth(origin: String, email: String, password: String, saved: [String: Any]?, restore: Bool) {
+    private func executeAuth(
+        origin: String,
+        email: String,
+        password: String,
+        saved: [String: Any]?,
+        restore: Bool,
+        isFailoverRetry: Bool
+    ) {
         let payload: [String: Any] = [
             "origin": origin,
             "email": restore ? "" : email,
@@ -1099,6 +1221,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             "skip_checks": true,
         ]
         guard let input = try? JSONSerialization.data(withJSONObject: payload) else {
+            clearPendingLogin()
             lastAuthNote = "登录参数构造失败"
             onChange?()
             return
@@ -1108,18 +1231,32 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         authBusy = true
         authStopping = false
         awaitingTwoFactor = false
-        currentAuthStageText = restore ? "正在验证已保存会话…" : "正在登录 Apple 账户…"
-        authState.appleAuth = .verifying(stage: currentAuthStageText ?? "")
-        lastAuthNote = currentAuthStageText
+        reachedTwoFactorInCurrentAuth = false
+        let displayName = anisetteRegistry.displayName(forOrigin: origin)
 
-        beginCapsule(
-            kind: .auth,
-            title: restore ? "验证 Apple 会话" : "Apple 账户登录",
-            message: restore ? "验证会话中…" : "登录中…",
-            stageSummary: "连接 Apple",
-            log: restore ? "使用已保存令牌向 Apple 发起会话验证" : "开始 SRP 认证流程（不向辅助服务发送密码）",
-            canCancel: true
-        )
+        if isFailoverRetry, let pending = pendingLogin {
+            let attempt = pending.triedOrigins.count
+            currentAuthStageText = "自动切换 \(displayName) (\(attempt)/\(pending.maxAttempts))…"
+            authState.appleAuth = .verifying(stage: currentAuthStageText ?? "")
+            lastAuthNote = currentAuthStageText
+            appendCapsuleProgress(
+                message: "切换节点重试 (\(attempt)/\(pending.maxAttempts))…",
+                stageSummary: displayName,
+                log: "上一个节点不可用，已自动切换到 \(displayName)（\(origin)）继续登录"
+            )
+        } else {
+            currentAuthStageText = restore ? "正在验证已保存会话…" : "正在连接 \(displayName) 登录…"
+            authState.appleAuth = .verifying(stage: currentAuthStageText ?? "")
+            lastAuthNote = currentAuthStageText
+            beginCapsule(
+                kind: .auth,
+                title: restore ? "验证 Apple 会话" : "Apple 账户登录",
+                message: restore ? "验证会话中…" : "登录中…",
+                stageSummary: displayName,
+                log: restore ? "使用已保存令牌向 Apple 发起会话验证" : "通过 \(displayName) 启动 SRP 认证（不向辅助服务发送密码）",
+                canCancel: true
+            )
+        }
 
         DispatchQueue.global(qos: .userInitiated).async {
             let reply = arcaRunAuthFFI(input)
@@ -1138,6 +1275,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let label = authStages[stage]
         currentAuthStageText = label
         authState.appleAuth = .verifying(stage: label)
+        if stage == 3 || stage == 4 || stage == 7 {
+            reachedTwoFactorInCurrentAuth = true
+        }
         if stage == 3 || stage == 7 {
             awaitingTwoFactor = true
             twoFactorInfo = Self.readTwoFactorChallengeInfo()
@@ -1203,6 +1343,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         guard authBusy else { return }
         authStopping = true
         awaitingTwoFactor = false
+        clearPendingLogin()
         arca_cancel()
         lastAuthNote = "正在取消认证…"
         appendCapsuleProgress(message: "正在取消…", stageSummary: "取消中", log: "用户取消认证操作")
@@ -1216,6 +1357,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             try ArcaCredentialStore.remove()
             arca_portal_invalidate()
             resourceCache.invalidate(vault: signingVault)
+            Self.clearAccountProfile()
             authState.applySessionCleared()
             account = .signedOut
             appIDQuota = .unavailable
@@ -1237,14 +1379,40 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    private func attemptLoginAutoFailover(failedOrigin: String) -> Bool {
+        guard var pending = pendingLogin,
+              !reachedTwoFactorInCurrentAuth,
+              pending.triedOrigins.count < pending.maxAttempts else {
+            return false
+        }
+        anisetteRegistry.recordStageOneFailure(origin: failedOrigin)
+        guard let next = anisetteRegistry.rankedFailoverCandidates(excluding: pending.triedOrigins).first else {
+            return false
+        }
+        pending.triedOrigins.insert(next.origin)
+        pendingLogin = pending
+        executeAuth(
+            origin: next.origin,
+            email: pending.email,
+            password: pending.password,
+            saved: nil,
+            restore: false,
+            isFailoverRetry: true
+        )
+        return true
+    }
+
     private func finishAuth(_ data: Data?, origin: String, restored: Bool) {
         let stopped = authStopping
-        authBusy = false
+        let reached2FA = reachedTwoFactorInCurrentAuth
         authStopping = false
         awaitingTwoFactor = false
-        currentAuthStageText = nil
+        twoFactorInfo = nil
 
         if stopped {
+            authBusy = false
+            currentAuthStageText = nil
+            clearPendingLogin()
             hydrateLocalSessionState()
             lastAuthNote = "已取消"
             finishCapsuleError(
@@ -1261,6 +1429,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
         guard let data,
               let result = (try? JSONSerialization.jsonObject(with: data)) as? Dict else {
+            if !restored && !reached2FA && attemptLoginAutoFailover(failedOrigin: origin) {
+                return
+            }
+            authBusy = false
+            currentAuthStageText = nil
+            clearPendingLogin()
             lastAuthNote = "认证引擎未返回有效结果"
             finishCapsuleError(
                 kind: .auth,
@@ -1275,6 +1449,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         if result["cancelled"] != nil {
+            authBusy = false
+            currentAuthStageText = nil
+            clearPendingLogin()
             hydrateLocalSessionState()
             lastAuthNote = "已取消"
             finishCapsuleError(
@@ -1290,6 +1467,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         if result["timeout"] != nil {
+            if !restored && !reached2FA && attemptLoginAutoFailover(failedOrigin: origin) {
+                return
+            }
+            authBusy = false
+            currentAuthStageText = nil
+            clearPendingLogin()
             authState.applyAuthTimeout(origin: origin, restored: restored)
             lastAuthNote = "网络请求超时，请稍后重试（原会话未删除）"
             finishCapsuleError(
@@ -1305,11 +1488,37 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         let diag = AuthDiagnostic.parse(result["diag"] as? Dict)
-        twoFactorInfo = nil
         if let failedStage = result["failed"] as? Int, authStages.indices.contains(failedStage) {
             let code = result["code"] as? Int ?? 0
+            let appleEc = diag?.appleEc
             let stageName = authStages[failedStage]
-            let isIdentityRejected22410 = (code == -22410 || diag?.appleEc == -22410)
+            let isIdentityRejected22410 = (code == -22410 || appleEc == -22410)
+            let isExplicitCredentialOrAccountError: Bool = {
+                if failedStage == 3 || failedStage == 4 || failedStage == 7 { return true }
+                guard let ec = appleEc else { return false }
+                // -22410 is virtual Mac identity rejection (node/header issue), NOT wrong password
+                return ec != -22410 && ec != 0
+            }()
+            let isNodeOrIdentityFailure: Bool =
+                !isExplicitCredentialOrAccountError && (
+                    failedStage == 1
+                    || isIdentityRejected22410
+                    || code == 503
+                    || diag?.appleHsc == 503
+                    || diag?.httpCode == 503
+                    || diag?.reason == "apple_transport"
+                    || (failedStage == 2 && appleEc == nil)
+                )
+
+            if !restored && !reached2FA && isNodeOrIdentityFailure && attemptLoginAutoFailover(failedOrigin: origin) {
+                return
+            }
+
+            let triedCount = pendingLogin?.triedOrigins.count ?? 1
+            authBusy = false
+            currentAuthStageText = nil
+            clearPendingLogin()
+
             authState.applyAuthFailure(
                 stageIndex: failedStage,
                 stageName: stageName,
@@ -1320,19 +1529,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             )
             if failedStage == 1 || isIdentityRejected22410 {
                 anisetteRegistry.recordStageOneFailure(origin: origin)
-                if !restored && !authState.keychain.hasSavedSession {
-                    suggestedFallbackServer = anisetteRegistry.nextHealthyFallback(excluding: origin)
-                }
             }
-            if isIdentityRejected22410 {
-                lastAuthNote = "Apple 拒绝了当前节点的虚拟 Mac 身份（-22410），已自动冷却该节点，请切换其他 Mac 节点重试"
+
+            if let ec = appleEc, ec == -20101 || ec == -22406 {
+                lastAuthNote = "Apple ID 或密码不正确，请检查后重试"
+            } else if let ec = appleEc, ec == -20209 {
+                lastAuthNote = "该 Apple 账户已被锁定，请先前往苹果官网解锁"
+            } else if let ec = appleEc, ec == 5405 || ec == -5405 {
+                lastAuthNote = "该账户已达到 Apple 关联设备数量上限 (5405)"
+            } else if restored && (code == 401 || code == -80046) {
+                lastAuthNote = "Apple 会话令牌已过期，请退出后重新登录"
+            } else if isNodeOrIdentityFailure && triedCount > 1 {
+                lastAuthNote = "已自动尝试 \(triedCount) 个 Anisette 节点均未连通，请检查当前网络或代理后重试"
+            } else if isIdentityRejected22410 {
+                lastAuthNote = "Apple 拒绝了当前节点的虚拟 Mac 身份（-22410），请稍后重试"
             } else {
                 lastAuthNote = authState.appleAuth.label
             }
             finishCapsuleError(
                 kind: .auth,
                 title: "认证未通过",
-                message: isIdentityRejected22410 ? "节点身份被拒 (-22410)" : stageName + "失败",
+                message: isNodeOrIdentityFailure && triedCount > 1 ? "已试 \(triedCount) 个节点未连通" : (isIdentityRejected22410 ? "节点身份被拒 (-22410)" : stageName + "失败"),
                 stageSummary: code == 0 ? stageName : "代码 \(code)",
                 log: lastAuthNote ?? authState.appleAuth.label,
                 canRetry: restored,
@@ -1340,6 +1557,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             )
             return
         }
+
+        authBusy = false
+        currentAuthStageText = nil
+        clearPendingLogin()
 
         guard let saved = result["saved"] as? [String: Any],
               let teams = result["teams"] as? [[String: Any]],
@@ -1380,6 +1601,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         lastVerifiedTeamName = teamName
         lastVerifiedTier = tier
         let adsid = saved["adsid"] as? String ?? ""
+        let fp = shortHash(origin + "|" + adsid)
+        Self.saveAccountProfile(fingerprint: fp, teamName: teamName, tier: tier)
         account = AccountSnapshot(
             isSignedIn: true,
             displayName: teamName,
@@ -1402,7 +1625,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             title: restored ? "会话已验证" : "登录成功",
             message: restored ? "会话验证通过" : "已登录 \(teamName)",
             stageSummary: teamName,
-            log: "\(teamSummary)（\(savedOK ? "已写入钥匙串" : "钥匙串写入失败")）"
+            log: "\(teamSummary)（节点：\(anisetteRegistry.displayName(forOrigin: origin))，\(savedOK ? "已写入钥匙串" : "钥匙串写入失败")）"
         )
     }
 
@@ -2473,7 +2696,31 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
     func refreshInstalledApps(silent: Bool) {
         guard !isListingInstalledApps else { return }
-        guard let recordData = ArcaPairingVault.loadRecord().data else { return }
+        guard let recordData = ArcaPairingVault.loadRecord().data else {
+            if !silent {
+                let now = Date()
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: UUID().uuidString,
+                    title: "尚未配对本机",
+                    message: "请先导入配对文件",
+                    stageSummary: "未配对",
+                    tone: .active,
+                    isLoading: false,
+                    progress: nil,
+                    startedAt: now,
+                    endedAt: now,
+                    logs: [
+                        ArcaTaskLogEntry(timestamp: now, message: "读取已安装应用需要本机 RPPairing 配对记录"),
+                        ArcaTaskLogEntry(timestamp: now, message: "请前往「设置 → 设备配对」导入配对文件或执行本机自配对"),
+                    ],
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 2.2
+                )
+                onChange?()
+            }
+            return
+        }
         isListingInstalledApps = true
 
         if !silent {
@@ -2533,6 +2780,13 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     self.isListingInstalledApps = false
                     self.installedApps = items
                     self.activeSlots = slots
+                    ArcaManagedAppStore.saveCachedInstalledApps(items)
+                    if !self.deviceState.isConnected {
+                        self.deviceState = .connected(
+                            deviceName: "本机 iPhone",
+                            transportNote: "回环 \(endpoint.host):\(endpoint.port)"
+                        )
+                    }
                     if !silent {
                         self.finishCapsuleSuccess(
                             title: "资料库已同步",

@@ -168,6 +168,13 @@ final class LibraryViewController: UIViewController {
         if environment.realEngine != nil {
             let refresh = UIRefreshControl()
             refresh.tintColor = ArcaTheme.accent
+            refresh.attributedTitle = NSAttributedString(
+                string: "下拉刷新已安装应用",
+                attributes: [
+                    .foregroundColor: ArcaTheme.secondaryText,
+                    .font: ArcaTheme.font(for: .caption1),
+                ]
+            )
             refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
             cv.refreshControl = refresh
         }
@@ -176,9 +183,16 @@ final class LibraryViewController: UIViewController {
 
     @objc private func pullToRefreshTriggered() {
         ArcaTheme.lightImpactHaptic()
-        environment.realEngine?.refreshInstalledApps(silent: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.collectionView.refreshControl?.endRefreshing()
+        guard let engine = environment.realEngine else {
+            collectionView.refreshControl?.endRefreshing()
+            return
+        }
+        engine.refreshInstalledApps(silent: false)
+        // If not paired (refresh returns immediately without starting async listing), stop spinner promptly.
+        if !engine.isListingApps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.collectionView.refreshControl?.endRefreshing()
+            }
         }
     }
 
@@ -202,7 +216,7 @@ final class LibraryViewController: UIViewController {
             cell.configure(
                 title: "暂无已安装的应用",
                 subtitle: isRealEngine
-                    ? "点击右上角「+」导入 IPA 并执行本地签名与导出；前往「设置」登录 Apple 账户与配置设备配对。"
+                    ? "下拉刷新同步本机已装侧载应用；点击右上角「+」导入 IPA 直接签名并安装。"
                     : (isLive
                         ? "点击右上角「+」导入 IPA，或前往「设置」管理账户与设备配对。"
                         : "当前列表为空。")
@@ -233,6 +247,10 @@ final class LibraryViewController: UIViewController {
 
     private func refreshAll(animating: Bool) {
         syncBarButtonsWithCapsule(animated: animating)
+        if let rc = collectionView.refreshControl, rc.isRefreshing,
+           environment.realEngine?.isListingApps != true {
+            rc.endRefreshing()
+        }
 
         let existing = dataSource.snapshot()
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
