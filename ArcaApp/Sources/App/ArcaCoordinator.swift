@@ -89,7 +89,6 @@ final class ArcaCoordinator {
     func showAccountLogin(from navigationController: UINavigationController?) {
         if environment.store.account.isSignedIn {
             let vc = AccountLoginViewController(environment: environment)
-            vc.hidesBottomBarWhenPushed = true
             navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
         } else {
             presentSignInSheet(onSignedIn: nil)
@@ -111,25 +110,21 @@ final class ArcaCoordinator {
 
     func showDevicePairing(from navigationController: UINavigationController?) {
         let vc = DevicePairingViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func showAnisetteSettings(from navigationController: UINavigationController?) {
         let vc = AnisetteSettingsViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func showAppIDs(from navigationController: UINavigationController?) {
         let vc = AppIDsViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func showAppDetail(appID: String, from navigationController: UINavigationController?) {
         let vc = AppDetailViewController(appID: appID, environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 

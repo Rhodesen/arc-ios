@@ -1674,13 +1674,14 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             return
         }
         isSyncingAccountProfile = true
+        let preferredTeamID = lastVerifiedTeamID
         let existingEmail = lastVerifiedEmail ?? account.email
         let portal = makeResilientPortal(saved: saved)
         DispatchQueue.global(qos: .utility).async {
             do {
                 let teamsRes = try portal.call("teams", "", [:], false)
                 let rawTeams = teamsRes["teams"] as? [Dict] ?? []
-                guard let first = rawTeams.first,
+                guard let first = Self.selectPreferredTeam(from: rawTeams, preferredID: preferredTeamID, idKey: "teamId"),
                       let teamID = first["teamId"] as? String,
                       !teamID.isEmpty else {
                     DispatchQueue.main.async { self.isSyncingAccountProfile = false }
@@ -1752,14 +1753,113 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         guard !authBusy else { return }
         do {
             guard let saved = try ArcaCredentialStore.load(),
-                  let origin = saved["origin"] as? String,
-                  !origin.isEmpty else {
+                  let adsid = saved["adsid"] as? String,
+                  !adsid.isEmpty else {
                 lastAuthNote = "本机钥匙串无已保存会话，请先登录"
                 onChange?()
                 return
             }
             clearPendingLogin()
-            executeAuth(origin: origin, email: "", password: "", saved: saved, restore: true, isFailoverRetry: false)
+            // Route saved-session verification through resilient Portal so an offline originally-bound
+            // Anisette V3 server seamlessly fails over to a healthy vetted node without re-login or 2FA.
+            authBusy = true
+            authStopping = false
+            currentAuthStageText = "正在验证已保存会话…"
+            authState.appleAuth = .verifying(stage: "正在验证已保存会话…")
+            lastAuthNote = currentAuthStageText
+            let displayName = anisetteRegistry.displayName(forOrigin: anisetteDirectory.activeOrigin)
+            beginCapsule(
+                kind: .auth,
+                title: "验证 Apple 会话",
+                message: "验证会话中…",
+                stageSummary: displayName,
+                log: "通过高可用 Anisette 节点池验证已保存的 Apple 会话令牌",
+                canCancel: true
+            )
+            let preferredTeamID = lastVerifiedTeamID
+            let existingEmail = lastVerifiedEmail ?? account.email
+            let portal = makeResilientPortal(saved: saved)
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let teamsRes = try portal.call("teams", "", [:], false)
+                    let rawTeams = teamsRes["teams"] as? [Dict] ?? []
+                    guard let chosen = Self.selectPreferredTeam(from: rawTeams, preferredID: preferredTeamID, idKey: "teamId"),
+                          let teamID = chosen["teamId"] as? String, !teamID.isEmpty else {
+                        throw Issue("Apple 未返回可用的开发者团队")
+                    }
+                    let teamName = (chosen["name"] as? String) ?? teamID
+                    let detectedTier = Self.mapTier(TeamTier.detect(from: chosen))
+                    let teamSummary = rawTeams.map {
+                        let tName = ($0["name"] as? String) ?? "未命名团队"
+                        let tKind = TeamTier.detect(from: $0) == .free ? "免费" : (TeamTier.detect(from: $0) == .paid ? "付费" : "未知")
+                        return "\(tName) · \(tKind)"
+                    }.joined(separator: " / ")
+                    DispatchQueue.main.async {
+                        self.authBusy = false
+                        self.currentAuthStageText = nil
+                        self.lastVerifiedTeamName = teamName
+                        self.lastVerifiedTeamID = teamID
+                        self.lastVerifiedTier = detectedTier
+                        Self.saveAccountProfile(
+                            adsid: adsid,
+                            teamName: teamName,
+                            teamID: teamID,
+                            email: existingEmail,
+                            tier: detectedTier
+                        )
+                        self.account = AccountSnapshot(
+                            isSignedIn: true,
+                            displayName: teamName,
+                            maskedIdentifier: Self.maskADSID(adsid),
+                            teamName: teamName,
+                            teamID: teamID,
+                            email: existingEmail,
+                            tier: detectedTier
+                        )
+                        let activeOrigin = self.authState.keychain.savedOrigin ?? self.anisetteDirectory.activeOrigin
+                        self.authState.applyAuthSuccess(
+                            origin: activeOrigin,
+                            teamsSummary: teamSummary,
+                            checks: [0, 0, 0],
+                            diag: nil,
+                            savedToKeychain: true
+                        )
+                        self.recordPortalVerified(summary: L("Online · Ready"))
+                        self.lastAuthNote = "已保存会话在线验证通过"
+                        self.finishCapsuleSuccess(
+                            title: "会话已验证",
+                            message: "会话验证通过",
+                            stageSummary: teamName,
+                            log: "\(teamSummary)（已自动复用健康 Anisette 节点）"
+                        )
+                        if self.hasRPPairingRecord {
+                            self.refreshInstalledApps(silent: true)
+                        }
+                    }
+                } catch {
+                    let msg = ArcaEngineErrorFormatter.message(for: error)
+                    let isExpired = (error as? PortalError)?.isAuthExpired == true
+                    DispatchQueue.main.async {
+                        self.authBusy = false
+                        self.currentAuthStageText = nil
+                        if isExpired {
+                            self.authState.developerPortal = .authRequired(code: (error as? PortalError)?.code ?? 401)
+                            self.lastAuthNote = "Apple 会话令牌已过期，请退出后重新登录"
+                        } else {
+                            self.lastAuthNote = msg
+                        }
+                        self.finishCapsuleError(
+                            kind: .auth,
+                            title: "会话验证未通过",
+                            message: isExpired ? "会话已过期" : "验证失败",
+                            stageSummary: isExpired ? "需重新登录" : "连接异常",
+                            log: self.lastAuthNote ?? msg,
+                            canRetry: !isExpired,
+                            autoDismissAfter: 4.0
+                        )
+                    }
+                }
+            }
         } catch {
             lastAuthNote = "无法读取钥匙串，请在解锁后重试"
             onChange?()
@@ -2493,13 +2593,18 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         })
         activeDeviceBridge = bridge
 
+        let sem = p06WorkSemaphore
         DispatchQueue.global(qos: .userInitiated).async {
+            sem.wait()
             let outcome = bridge.fetchUDID(record: recordData, ip: endpoint.ip, port: endpoint.port)
+            sem.signal()
             DispatchQueue.main.async {
                 self.activeDeviceBridge = nil
                 if outcome.code == 0, let udid = outcome.udid {
                     self.pairingBusy = false
-                    self.rpPort = String(endpoint.port)
+                    // NEVER overwrite user's manual `rpPort` with an ephemeral Bonjour port!
+                    // Keep `rpPort` blank when auto-discovered so VPN reconnects / port rotations
+                    // always re-discover cleanly via Bonjour instead of pinning a stale dead port.
                     Self.loopbackCacheLock.lock()
                     Self.cachedLoopbackPorts[self.hostIP] = (port: Int(endpoint.port), updatedAt: Date())
                     Self.loopbackCacheLock.unlock()

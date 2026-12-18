@@ -636,8 +636,18 @@ final class ArcaAutoRefreshManager {
         if isRunning {
             return .failed(detail: L("Another refresh is already in progress."))
         }
-        if !forceAll && !settings.isEnabled && trigger != .manualTest {
+        // Shortcuts ("Refresh All Apps") should ALWAYS execute when triggered, matching SideStore,
+        // even if the in-app periodic Auto-Refresh master switch is off.
+        if !forceAll && !settings.isEnabled && trigger != .manualTest && trigger != .shortcut {
             return .disabled
+        }
+
+        var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "ArcaAutoRefresh") {
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+                bgTaskID = .invalid
+            }
         }
 
         isRunning = true
@@ -646,6 +656,10 @@ final class ArcaAutoRefreshManager {
             isRunning = false
             scheduleBackgroundRefreshIfNeeded()
             notifyChange()
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+                bgTaskID = .invalid
+            }
         }
 
         let env = ArcaEnvironment.shared

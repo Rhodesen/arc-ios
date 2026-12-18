@@ -71,10 +71,22 @@ final class AppIDsViewController: UITableViewController {
 
     private func syncRefreshState() {
         guard let engine = environment.realEngine else { return }
-        if !engine.isRefreshingResources {
+        if !engine.isRefreshingResources, !tableView.isDragging, !tableView.isTracking {
             refreshControl?.endRefreshing()
         }
         navigationItem.rightBarButtonItem?.isEnabled = !engine.isRefreshingResources
+    }
+
+    override func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate, environment.realEngine?.isRefreshingResources == false {
+            refreshControl?.endRefreshing()
+        }
+    }
+
+    override func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if environment.realEngine?.isRefreshingResources == false {
+            refreshControl?.endRefreshing()
+        }
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {

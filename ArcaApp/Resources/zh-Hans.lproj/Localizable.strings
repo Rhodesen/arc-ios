@@ -595,3 +595,4 @@
 "Installed by iOS before cancel took effect" = "取消生效前 iOS 已完成安装";
 "Installed by iOS before cancel took effect. Renewal archive updated." = "取消生效前 iOS 已完成安装，已同步更新续签存档。";
 "Some apps could not be refreshed automatically. Open Arca to review." = "部分应用未能自动续签，请打开 Arca 查看详情。";
+"Expires today" = "今天到期";

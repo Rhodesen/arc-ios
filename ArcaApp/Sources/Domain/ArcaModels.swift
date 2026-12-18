@@ -258,7 +258,11 @@ struct AppIDRecord: Identifiable, Hashable, Sendable {
         guard let expirationDate else { return nil }
         let seconds = expirationDate.timeIntervalSince(referenceDate)
         if seconds <= 0 { return 0 }
-        return max(1, Int(ceil(seconds / 86_400.0)))
+        let cal = Calendar.current
+        let startNow = cal.startOfDay(for: referenceDate)
+        let startExp = cal.startOfDay(for: expirationDate)
+        let calDays = cal.dateComponents([.day], from: startNow, to: startExp).day ?? Int(floor(seconds / 86_400.0))
+        return max(0, calDays)
     }
 }
 
@@ -286,7 +290,11 @@ struct CertificateSummary: Sendable, Equatable {
         guard let expirationDate else { return nil }
         let seconds = expirationDate.timeIntervalSince(referenceDate)
         if seconds <= 0 { return 0 }
-        return max(1, Int(ceil(seconds / 86_400.0)))
+        let cal = Calendar.current
+        let startNow = cal.startOfDay(for: referenceDate)
+        let startExp = cal.startOfDay(for: expirationDate)
+        let calDays = cal.dateComponents([.day], from: startNow, to: startExp).day ?? Int(floor(seconds / 86_400.0))
+        return max(0, calDays)
     }
 }
 
@@ -321,7 +329,7 @@ enum SigningValidityStatus: Equatable, Sendable {
     var detailText: String {
         switch self {
         case .valid(let days), .expiringSoon(let days):
-            return L("%lld days left", days)
+            return days <= 0 ? L("Expires today") : L("%lld days left", days)
         case .expired:
             return L("Expired")
         case .unknown:
@@ -369,7 +377,12 @@ struct InstalledAppItem: Identifiable, Equatable, Sendable {
             if remainingSeconds <= 0 {
                 return .expired
             }
-            let days = max(1, Int(ceil(remainingSeconds / 86_400.0)))
+            // Match SideStore's calendar-day remaining calculation instead of inflating 6.1 days via ceil().
+            let cal = Calendar.current
+            let startNow = cal.startOfDay(for: referenceDate)
+            let startExp = cal.startOfDay(for: date)
+            let calDays = cal.dateComponents([.day], from: startNow, to: startExp).day ?? Int(floor(remainingSeconds / 86_400.0))
+            let days = max(0, calDays)
             if days <= 2 {
                 return .expiringSoon(days: days)
             }

@@ -72,6 +72,12 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         applySurface()
         setInitialHiddenState()
 
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.applySurface()
+            }
+        }
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleReduceTransparencyChanged),
@@ -156,6 +162,8 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, *) { return }
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         applySurface()
     }
 
@@ -190,7 +198,6 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .clear
 
         surfaceEffectView.translatesAutoresizingMaskIntoConstraints = false
-        surfaceEffectView.clipsToBounds = true
         surfaceEffectView.layer.cornerCurve = .continuous
         addSubview(surfaceEffectView)
 
@@ -489,18 +496,30 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
             glass.tintColor = ArcaTheme.capsuleGlassTint
             surfaceEffectView.effect = glass
             surfaceEffectView.backgroundColor = nil
-            surfaceEffectView.cornerConfiguration = isExpanded
-                ? .uniformCorners(radius: .fixed(22))
-                : .capsule()
+            surfaceEffectView.clipsToBounds = false
             surfaceEffectView.layer.borderWidth = 0
+            updateCornerShape()
             return
         }
         #endif
 
         surfaceEffectView.effect = nil
+        surfaceEffectView.clipsToBounds = true
         surfaceEffectView.backgroundColor = ArcaTheme.surfaceBackground
         surfaceEffectView.layer.borderWidth = 1.0 / scale
         surfaceEffectView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
+        setNeedsLayout()
+    }
+
+    private func updateCornerShape() {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !UIAccessibility.isReduceTransparencyEnabled {
+            surfaceEffectView.cornerConfiguration = isExpanded
+                ? .uniformCorners(radius: .fixed(22))
+                : .capsule()
+            return
+        }
+        #endif
         setNeedsLayout()
     }
 
@@ -752,7 +771,7 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
             }
             self.expandedWidthConstraint.isActive = expanded
             self.collapsedMaxWidthConstraint.isActive = !expanded
-            self.applySurface()
+            self.updateCornerShape()
             self.layoutIfNeeded()
         }
     }

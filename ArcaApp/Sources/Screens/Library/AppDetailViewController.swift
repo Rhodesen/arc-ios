@@ -41,7 +41,7 @@ final class AppDetailViewController: UITableViewController {
         refreshHeader()
         observerID = environment.addObserver { [weak self] in
             self?.refreshHeader()
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
     }
 

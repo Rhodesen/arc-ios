@@ -33,6 +33,8 @@ final class LibraryViewController: UICollectionViewController {
     private var hasAppliedInitialSnapshot = false
 
     private var activePullRefreshToken: UUID?
+    private var pullRefreshStartedAt: Date?
+    private var pendingEndRefreshWork: DispatchWorkItem?
     private var pendingEndRefreshAfterDrag = false
     private var isPresentingSelfResignAlert = false
 
@@ -132,12 +134,16 @@ final class LibraryViewController: UICollectionViewController {
     }
 
     @objc private func pullToRefreshTriggered(_ sender: UIRefreshControl) {
+        ArcaTheme.lightImpactHaptic()
         guard let engine = environment.realEngine else {
             finishPullRefresh(sender)
             return
         }
+        pendingEndRefreshWork?.cancel()
+        pendingEndRefreshWork = nil
         let token = UUID()
         activePullRefreshToken = token
+        pullRefreshStartedAt = Date()
         pendingEndRefreshAfterDrag = false
 
         engine.refreshInstalledApps(silent: false) { [weak self, weak sender] in
@@ -153,8 +159,27 @@ final class LibraryViewController: UICollectionViewController {
             pendingEndRefreshAfterDrag = true
             return
         }
-        pendingEndRefreshAfterDrag = false
-        sender.endRefreshing()
+        let elapsed = pullRefreshStartedAt.map { Date().timeIntervalSince($0) } ?? 1.0
+        let remaining = max(0, 0.45 - elapsed)
+        pendingEndRefreshWork?.cancel()
+        if remaining > 0.02 {
+            let work = DispatchWorkItem { [weak self, weak sender] in
+                guard let self, let sender, sender.isRefreshing else { return }
+                if self.collectionView.isDragging || self.collectionView.isTracking {
+                    self.pendingEndRefreshAfterDrag = true
+                    return
+                }
+                self.pendingEndRefreshAfterDrag = false
+                self.pullRefreshStartedAt = nil
+                sender.endRefreshing()
+            }
+            pendingEndRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
+        } else {
+            pendingEndRefreshAfterDrag = false
+            pullRefreshStartedAt = nil
+            sender.endRefreshing()
+        }
     }
 
     override func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -173,9 +198,10 @@ final class LibraryViewController: UICollectionViewController {
         guard pendingEndRefreshAfterDrag,
               !collectionView.isDragging,
               !collectionView.isTracking else { return }
-        pendingEndRefreshAfterDrag = false
         if let rc = collectionView.refreshControl, rc.isRefreshing {
-            rc.endRefreshing()
+            finishPullRefresh(rc)
+        } else {
+            pendingEndRefreshAfterDrag = false
         }
     }
 
@@ -595,6 +621,11 @@ private final class LibraryEmptyStateCell: UICollectionViewCell {
             stack.bottomAnchor.constraint(equalTo: cardView.bottomAnchor),
         ])
         applySurface()
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.applySurface()
+            }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -603,6 +634,7 @@ private final class LibraryEmptyStateCell: UICollectionViewCell {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, *) { return }
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         applySurface()
     }

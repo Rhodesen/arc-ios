@@ -411,7 +411,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             return
         default: return
         }
-        destination.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(destination, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
@@ -489,7 +488,7 @@ private final class AutoRefreshAppScopeViewController: UITableViewController {
         navigationItem.rightBarButtonItem?.tintColor = ArcaTheme.accent
 
         observerID = manager.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
     }
 

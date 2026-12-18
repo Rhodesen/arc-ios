@@ -63,7 +63,9 @@ final class AnisetteSettingsViewController: UITableViewController {
 
         observerID = environment.addObserver { [weak self] in
             guard let self else { return }
-            if self.environment.realEngine?.anisetteDirectory.isProbingAll == false {
+            if self.environment.realEngine?.anisetteDirectory.isProbingAll == false,
+               !self.tableView.isDragging,
+               !self.tableView.isTracking {
                 self.refreshControl?.endRefreshing()
             }
             self.reloadTableSafelyAfterTransition()
@@ -263,7 +265,6 @@ final class AnisetteSettingsViewController: UITableViewController {
         case .more:
             if indexPath.row == 0 {
                 let othersVC = AnisetteOtherServersViewController(environment: environment)
-                othersVC.hidesBottomBarWhenPushed = true
                 navigationController?.pushViewController(othersVC, animated: !UIAccessibility.isReduceMotionEnabled)
             } else {
                 presentAddCustomServerAlert(dir: dir, engine: engine)
@@ -362,7 +363,9 @@ private final class AnisetteOtherServersViewController: UITableViewController {
 
         observerID = environment.addObserver { [weak self] in
             guard let self else { return }
-            if self.environment.realEngine?.anisetteDirectory.isProbingAll == false {
+            if self.environment.realEngine?.anisetteDirectory.isProbingAll == false,
+               !self.tableView.isDragging,
+               !self.tableView.isTracking {
                 self.refreshControl?.endRefreshing()
             }
             self.reloadTableSafelyAfterTransition()

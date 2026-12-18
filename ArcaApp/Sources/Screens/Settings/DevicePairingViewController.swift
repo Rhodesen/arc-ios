@@ -361,7 +361,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 tableView.reloadRows(at: [indexPath], with: .none)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
                     self?.copiedUDIDFeedback = false
-                    self?.tableView.reloadData()
+                    self?.reloadTableSafelyAfterTransition()
                 }
             }
 
@@ -396,7 +396,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         guard detail.hasRPPairingRecord, !detail.isBusy else { return }
         ArcaTheme.lightImpactHaptic()
         testState = .starting
-        tableView.reloadData()
+        reloadTableSafelyAfterTransition()
         engine.verifyLoopbackConnection(host: detail.hostIP, port: detail.rpPort, forceD13: true)
         // Missing or unreadable records can return synchronously without entering busy.
         if testState == .starting {
@@ -404,7 +404,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 handleStoreUpdate()
             } else {
                 finishTest(engine.pairingDetail, passed: false)
-                tableView.reloadData()
+                reloadTableSafelyAfterTransition()
             }
         }
     }
@@ -455,7 +455,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             let port = alert.textFields?[1].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             self?.testState = .needsTest
             engine.updatePairingEndpoint(host: host.isEmpty ? "10.7.0.1" : host, port: port)
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
@@ -620,6 +620,11 @@ private final class DevicePairingStatusCell: UITableViewCell {
             statusDot.centerXAnchor.constraint(equalTo: statusDotRing.centerXAnchor),
             statusDot.centerYAnchor.constraint(equalTo: statusDotRing.centerYAnchor),
         ])
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.updateHairline()
+            }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -628,6 +633,7 @@ private final class DevicePairingStatusCell: UITableViewCell {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, *) { return }
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         updateHairline()
     }

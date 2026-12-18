@@ -32,6 +32,12 @@ final class LibraryAppCell: UICollectionViewCell {
         super.init(frame: frame)
         setupViews()
         applyCardSurface()
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.applyCardSurface()
+                self.updateIconHairline()
+            }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -52,6 +58,7 @@ final class LibraryAppCell: UICollectionViewCell {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, *) { return }
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         applyCardSurface()
         updateIconHairline()
@@ -209,7 +216,7 @@ final class LibraryAppCell: UICollectionViewCell {
                 let healthyThreshold = isPaidAccount ? 30 : 5
                 buttonTone = days >= healthyThreshold ? .healthy : .normal
             case .expiringSoon(let days):
-                expiryLabel.text = L("Expires in %lld days", days)
+                expiryLabel.text = days <= 0 ? L("Expires today") : L("Expires in %lld days", days)
                 expiryLabel.textColor = ArcaTheme.warningStatus
                 buttonTone = .expiringSoon
             case .expired:
@@ -293,6 +300,11 @@ private final class GraphiteProgressRenewButton: UIControl {
     private func setup() {
         isAccessibilityElement = true
         accessibilityTraits = .button
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.applyColors()
+            }
+        }
 
         capsuleView.isUserInteractionEnabled = false
         capsuleView.clipsToBounds = true
@@ -405,6 +417,7 @@ private final class GraphiteProgressRenewButton: UIControl {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, *) { return }
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         applyColors()
     }

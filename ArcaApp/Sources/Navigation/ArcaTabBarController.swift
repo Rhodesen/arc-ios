@@ -153,60 +153,26 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
     }
 
     private func syncCapsuleVisibility() {
-        let allowed = isShowingLibraryRoot
+        let hasModel = (environment.store.statusCapsule != nil)
+        let allowed = isShowingLibraryRoot && hasModel
         statusCapsuleOverlay.isHidden = !allowed
         statusCapsuleOverlay.isUserInteractionEnabled = allowed
     }
 
     func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
         ArcaTheme.lightImpactHaptic()
-        if #available(iOS 18.0, *), let nav = viewController as? UINavigationController {
-            let shouldHide = nav.viewControllers.count > 1
-            if isTabBarHidden != shouldHide {
-                setTabBarHidden(shouldHide, animated: false)
-            }
-        }
         syncCapsuleVisibility()
     }
 
     func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
         let isRoot = (navigationController.viewControllers.first === viewController)
-        let allowed = (selectedIndex == 0) && isRoot && (presentedViewController == nil)
+        let hasModel = (environment.store.statusCapsule != nil)
+        let allowed = (selectedIndex == 0) && isRoot && (presentedViewController == nil) && hasModel
         statusCapsuleOverlay.isHidden = !allowed
         statusCapsuleOverlay.isUserInteractionEnabled = allowed
-
-        // On iOS 18+/26+, floating Liquid Glass tab bar bleeds through pushed views during interactive swipe-back
-        // when controlled by legacy `hidesBottomBarWhenPushed`. Drive it cleanly via `setTabBarHidden` instead.
-        if #available(iOS 18.0, *) {
-            if !isRoot && viewController.hidesBottomBarWhenPushed {
-                viewController.hidesBottomBarWhenPushed = false
-            }
-            if !isRoot {
-                if !isTabBarHidden {
-                    setTabBarHidden(true, animated: animated && !UIAccessibility.isReduceMotionEnabled)
-                }
-            } else if let tc = navigationController.transitionCoordinator, tc.isInteractive {
-                // Keep the floating Liquid Glass tab bar hidden while the user drags across the detail screen.
-                // Reveal it smoothly ONLY once the pop gesture commits back to the root screen.
-                tc.notifyWhenInteractionChanges { [weak self, weak navigationController] ctx in
-                    guard let self, let nav = navigationController else { return }
-                    if !ctx.isCancelled && nav.viewControllers.count <= 1 {
-                        self.setTabBarHidden(false, animated: !UIAccessibility.isReduceMotionEnabled)
-                    }
-                }
-            } else if isTabBarHidden {
-                setTabBarHidden(false, animated: animated && !UIAccessibility.isReduceMotionEnabled)
-            }
-        }
     }
 
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-        if #available(iOS 18.0, *) {
-            let shouldHide = navigationController.viewControllers.count > 1
-            if isTabBarHidden != shouldHide {
-                setTabBarHidden(shouldHide, animated: animated && !UIAccessibility.isReduceMotionEnabled)
-            }
-        }
         syncCapsuleVisibility()
     }
 }

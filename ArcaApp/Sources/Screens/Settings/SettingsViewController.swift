@@ -288,36 +288,30 @@ final class SettingsViewController: UITableViewController {
 
     private func pushAppearanceScreen() {
         let vc = SettingsAppearanceViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushAutoRefreshScreen() {
         let vc = AutoRefreshSettingsViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushNotificationsScreen() {
         let vc = NotificationsSettingsViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushCertificatesScreen() {
         let vc = SettingsCertificatesViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushUtility(_ vc: UIViewController) {
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func pushInfoScreen(title: String, rows: [(String, String)], footer: String) {
         let vc = SettingsDetailInfoViewController(title: title, rows: rows, footer: footer)
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
@@ -1136,10 +1130,12 @@ private final class SettingsCertificatesViewController: UITableViewController {
 
         observerID = environment.addObserver { [weak self] in
             guard let self else { return }
-            if self.environment.realEngine?.isRefreshingResources == false {
+            if self.environment.realEngine?.isRefreshingResources == false,
+               !self.tableView.isDragging,
+               !self.tableView.isTracking {
                 self.refreshControl?.endRefreshing()
             }
-            self.tableView.reloadData()
+            self.reloadTableSafelyAfterTransition()
         }
 
         if let engine = environment.realEngine,

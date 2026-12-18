@@ -709,7 +709,6 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
             }
             if indexPath.row == 3 {
                 let vc = AnisetteSettingsViewController(environment: environment)
-                vc.hidesBottomBarWhenPushed = true
                 navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
             }
             return
