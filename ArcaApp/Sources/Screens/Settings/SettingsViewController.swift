@@ -490,21 +490,21 @@ private final class SettingsAccountCardCell: UITableViewCell {
         NSLayoutConstraint.activate([
             avatarContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             avatarContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            avatarContainer.widthAnchor.constraint(equalToConstant: 52),
-            avatarContainer.heightAnchor.constraint(equalToConstant: 52),
+            avatarContainer.widthAnchor.constraint(equalToConstant: 48),
+            avatarContainer.heightAnchor.constraint(equalToConstant: 48),
 
             avatarImageView.centerXAnchor.constraint(equalTo: avatarContainer.centerXAnchor),
             avatarImageView.centerYAnchor.constraint(equalTo: avatarContainer.centerYAnchor),
-            avatarImageView.widthAnchor.constraint(equalToConstant: 28),
-            avatarImageView.heightAnchor.constraint(equalToConstant: 28),
+            avatarImageView.widthAnchor.constraint(equalToConstant: 24),
+            avatarImageView.heightAnchor.constraint(equalToConstant: 24),
 
             avatarInitialLabel.centerXAnchor.constraint(equalTo: avatarContainer.centerXAnchor),
             avatarInitialLabel.centerYAnchor.constraint(equalTo: avatarContainer.centerYAnchor),
 
             textStack.leadingAnchor.constraint(equalTo: avatarContainer.trailingAnchor, constant: 14),
             textStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
-            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
-            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -14),
         ])
     }
 
@@ -513,22 +513,26 @@ private final class SettingsAccountCardCell: UITableViewCell {
     }
 
     func configure(account: AccountSnapshot, isPreviewMode: Bool, realAuthStatusNote: String? = nil) {
-        if account.isSignedIn, let initial = account.avatarInitial {
+        avatarContainer.layer.cornerRadius = 24
+        titleLabel.numberOfLines = 1
+        subtitleLabel.numberOfLines = 1
+        statusLabel.isHidden = true
+
+        if account.isSignedIn {
             avatarContainer.backgroundColor = ArcaTheme.accentTintFill
             avatarImageView.isHidden = true
             avatarInitialLabel.isHidden = false
             avatarInitialLabel.textColor = ArcaTheme.accent
-            avatarInitialLabel.text = initial
+            avatarInitialLabel.text = account.avatarMonogram ?? account.avatarInitial ?? "A"
 
-            titleLabel.text = account.displayName ?? "Apple 账户"
-            let team = account.teamName ?? "个人团队"
-            subtitleLabel.text = "\(team) · \(account.tier.rawValue)"
-            if let realAuthStatusNote {
-                statusLabel.text = realAuthStatusNote
+            titleLabel.text = account.teamName ?? account.displayName ?? "Apple 账户"
+            if let email = account.email, !email.isEmpty {
+                subtitleLabel.text = email
+            } else if let tid = account.teamID, !tid.isEmpty {
+                subtitleLabel.text = "\(account.tier.shortLabel) · \(tid)"
             } else {
-                statusLabel.text = isPreviewMode ? "界面预览账户 · 尚未接入真实认证" : "已登录"
+                subtitleLabel.text = account.tier.shortLabel
             }
-            statusLabel.isHidden = false
         } else {
             avatarContainer.backgroundColor = ArcaTheme.subtleFill
             avatarInitialLabel.isHidden = true
@@ -537,9 +541,7 @@ private final class SettingsAccountCardCell: UITableViewCell {
             avatarImageView.image = UIImage(systemName: "person.fill")
 
             titleLabel.text = "登录 Apple 账户"
-            subtitleLabel.text = "用于开发者证书、App IDs 管理与本地签名"
-            statusLabel.text = "未登录"
-            statusLabel.isHidden = false
+            subtitleLabel.text = "用于应用签名与续签"
         }
     }
 }

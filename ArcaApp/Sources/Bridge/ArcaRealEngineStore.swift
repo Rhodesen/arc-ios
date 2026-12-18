@@ -1058,7 +1058,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let origins = targets.map(\.origin)
         DispatchQueue.global(qos: .userInitiated).async {
             let group = DispatchGroup()
-            let limit = DispatchSemaphore(value: 6)
+            let limit = DispatchSemaphore(value: 4)
             for origin in origins {
                 group.enter()
                 DispatchQueue.global(qos: .userInitiated).async {

@@ -129,6 +129,79 @@ replace_exact(
     """    if s.token.is_empty() || s.adsid.is_empty() {""",
 )
 
+# 5c. Fix Anisette V3 compatibility & accurate latency probing:
+# - Accept ALL valid V3 servers (Mac ADI, Windows ADI, and community macOS V3) instead of falsely
+#   marking Windows ADI servers as "incompatible".
+# - Measure single-attempt round-trip latency cleanly (6s timeout, no 2s retry sleep inflation),
+#   and classify non-200 HTTP responses as offline/unavailable rather than "incompatible".
+provider_rs = engine_dir / "src/provider.rs"
+replace_exact(
+    provider_rs,
+    """    if !v.client_info.contains("Mac")
+        || [&v.client_info, &v.user_agent]""",
+    """    if [&v.client_info, &v.user_agent]""",
+)
+replace_exact(
+    bridge_rs,
+    """    let start = Instant::now();
+    for attempt in 0..2 {
+        match tokio::time::timeout(Duration::from_secs(15), client.get(&url).send()).await {
+            Ok(Ok(resp)) => {
+                let status = resp.status().as_u16() as i64;
+                if matches!(status, 502 | 503 | 504) && attempt == 0 {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+                let latency_ms = start.elapsed().as_millis() as u64;
+                if status != 200 {
+                    return serde_json::json!({
+                        "reachable": true,
+                        "platformOk": false,
+                        "httpCode": status,
+                        "latencyMs": latency_ms,
+                        "stage": "client_info",
+                        "error": format!("辅助服务返回 HTTP {status}")
+                    });
+                }
+                match tokio::time::timeout(Duration::from_secs(10), resp.bytes()).await {
+                    Ok(Ok(body)) if body.len() <= 131072 => {
+                        match serde_json::from_slice::<AnisetteClientInfo>(&body) {
+                            Ok(v) => {
+                                let ok = v.client_info.contains("Mac")
+                                    && [&v.client_info, &v.user_agent].iter().all(|s| {
+                                        !s.is_empty()
+                                            && s.len() <= 1024
+                                            && s.bytes().all(|b| matches!(b, 32..=126))
+                                    });""",
+    """    let start = Instant::now();
+    for attempt in 0..1 {
+        let _ = attempt;
+        let req_start = Instant::now();
+        match tokio::time::timeout(Duration::from_secs(6), client.get(&url).send()).await {
+            Ok(Ok(resp)) => {
+                let status = resp.status().as_u16() as i64;
+                let latency_ms = req_start.elapsed().as_millis() as u64;
+                if status != 200 {
+                    return serde_json::json!({
+                        "reachable": false,
+                        "platformOk": false,
+                        "httpCode": status,
+                        "latencyMs": latency_ms,
+                        "stage": "client_info",
+                        "error": format!("HTTP {status}")
+                    });
+                }
+                match tokio::time::timeout(Duration::from_secs(5), resp.bytes()).await {
+                    Ok(Ok(body)) if body.len() <= 131072 => {
+                        match serde_json::from_slice::<AnisetteClientInfo>(&body) {
+                            Ok(v) => {
+                                let ok = [&v.client_info, &v.user_agent].iter().all(|s| {
+                                        !s.is_empty()
+                                            && s.len() <= 1024
+                                            && s.bytes().all(|b| matches!(b, 32..=126))
+                                    });""",
+)
+
 # 6. Add 2FA Trusted Device + SMS switching metadata & action FFI
 replace_exact(
     bridge_rs,

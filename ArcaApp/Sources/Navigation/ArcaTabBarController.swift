@@ -15,7 +15,7 @@ struct ArcaTabDestination {
 /// - Unselected tabs: Mist Silver Gray (#A5ADB6)
 /// - Native Liquid Glass container on iOS 26+, clean Graphite Gray fallback on iOS 16–25.
 @MainActor
-final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate {
+final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate, UINavigationControllerDelegate {
 
     private let destinations: [ArcaTabDestination]
     private let environment: ArcaEnvironment
@@ -23,6 +23,14 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
     private let statusCapsuleOverlay = ArcaTaskCapsuleOverlay()
     private var observerID: UUID?
     private var didTriggerStartupCheck = false
+
+    private var isShowingLibraryRoot: Bool {
+        guard selectedIndex == 0,
+              let libraryNav = destinations.first?.navigationController else {
+            return false
+        }
+        return libraryNav.viewControllers.count <= 1 && presentedViewController == nil
+    }
 
     init(
         destinations: [ArcaTabDestination],
@@ -69,6 +77,9 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
             item.tag = index
             item.accessibilityIdentifier = "arca.tab.\(dest.id)"
             dest.navigationController.tabBarItem = item
+            if index == 0 {
+                dest.navigationController.delegate = self
+            }
             return dest.navigationController
         }
 
@@ -77,6 +88,7 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        syncCapsuleVisibility()
         guard !didTriggerStartupCheck else { return }
         didTriggerStartupCheck = true
         environment.store.checkConnectionOnLaunch()
@@ -132,13 +144,33 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
         ])
 
         statusCapsuleOverlay.render(model: environment.store.statusCapsule)
+        syncCapsuleVisibility()
         observerID = environment.addObserver { [weak self] in
             guard let self else { return }
             self.statusCapsuleOverlay.render(model: self.environment.store.statusCapsule)
+            self.syncCapsuleVisibility()
         }
+    }
+
+    private func syncCapsuleVisibility() {
+        let allowed = isShowingLibraryRoot
+        statusCapsuleOverlay.isHidden = !allowed
+        statusCapsuleOverlay.isUserInteractionEnabled = allowed
     }
 
     func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
         ArcaTheme.lightImpactHaptic()
+        syncCapsuleVisibility()
+    }
+
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        let isRoot = (navigationController.viewControllers.first === viewController)
+        let allowed = (selectedIndex == 0) && isRoot && (presentedViewController == nil)
+        statusCapsuleOverlay.isHidden = !allowed
+        statusCapsuleOverlay.isUserInteractionEnabled = allowed
+    }
+
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        syncCapsuleVisibility()
     }
 }

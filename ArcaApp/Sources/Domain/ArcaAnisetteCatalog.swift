@@ -96,7 +96,6 @@ final class ArcaAnisetteRegistry {
         ArcaAnisetteServer(name: "jkcoxson (Mac)", origin: "https://mac-ani.jkcoxson.com", tier: .macADI, isRecommended: true, isCustom: false),
         ArcaAnisetteServer(name: "StikStore (Mac)", origin: "https://ani.stikstore.app", tier: .macADI, isRecommended: true, isCustom: false),
         ArcaAnisetteServer(name: "SideStore (New)", origin: "https://new.ani.sidestore.io", tier: .macADI, isRecommended: true, isCustom: false),
-        ArcaAnisetteServer(name: "SideStore", origin: "https://ani.sidestore.io", tier: .macADI, isRecommended: true, isCustom: false),
         ArcaAnisetteServer(name: "SideStore (.app)", origin: "https://ani.sidestore.app", tier: .macADI, isRecommended: true, isCustom: false),
         ArcaAnisetteServer(name: "SideStore (.zip)", origin: "https://ani.sidestore.zip", tier: .macADI, isRecommended: true, isCustom: false),
         ArcaAnisetteServer(name: "SideStore (.xyz)", origin: "https://ani.846969.xyz", tier: .macADI, isRecommended: true, isCustom: false),
@@ -106,6 +105,7 @@ final class ArcaAnisetteRegistry {
     ]
 
     static let builtInOthers: [ArcaAnisetteServer] = [
+        ArcaAnisetteServer(name: "SideStore (Legacy)", origin: "https://ani.sidestore.io", tier: .macADI, isRecommended: false, isCustom: false),
         ArcaAnisetteServer(name: "iDH Server", origin: "https://ani.idevicehacked.com", tier: .community, isRecommended: false, isCustom: false),
         ArcaAnisetteServer(name: "pythonplayer123", origin: "https://ani3server.fly.dev", tier: .community, isRecommended: false, isCustom: false),
         ArcaAnisetteServer(name: "ethxn", origin: "https://omni.ethxn.xyz", tier: .community, isRecommended: false, isCustom: false),

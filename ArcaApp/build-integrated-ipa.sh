@@ -201,11 +201,13 @@ PY
         > "$OUT_DIR/logs/appintents.log" 2>&1; then
         SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
         TOOLCHAIN_DIR="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
+        XCODE_VER="$(xcodebuild -version | awk 'NR==1{print $2}')"
         if "$APPINTENTS_TOOL" \
             --output "$APP" \
             --toolchain-dir "$TOOLCHAIN_DIR" \
             --module-name Arca \
             --sdk-root "$SDK_ROOT" \
+            --xcode-version "${XCODE_VER:-26.0}" \
             --platform-family iOS \
             --deployment-target 16.0 \
             --target-triple arm64-apple-ios16.0 \
@@ -213,7 +215,6 @@ PY
             --source-file-list "$SRC_LIST" \
             --swift-const-vals-list "$CONST_LIST" \
             --compile-time-extraction \
-            --enable-performance-templates \
             >> "$OUT_DIR/logs/appintents.log" 2>&1; then
             echo "AppIntents Metadata.appintents extracted PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
         else
