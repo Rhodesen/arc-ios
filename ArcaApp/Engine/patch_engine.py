@@ -117,6 +117,18 @@ replace_exact(
     '        .map(|t| serde_json::json!({"id":t.team_id,"name":t.name,"type":membership(t),"status":t.status}))',
 )
 
+# 5b. Allow portal.rs to auto-provision a fresh adi_pb when migrating an existing token+adsid
+# to a healthy Anisette V3 server (eliminates dead-server lockout without re-login / password / 2FA).
+replace_exact(
+    bridge_rs,
+    """    if s.token.is_empty()
+        || s.adsid.is_empty()
+        || s.record.identifier.is_none()
+        || s.record.adi_pb.as_ref().is_none_or(Vec::is_empty)
+    {""",
+    """    if s.token.is_empty() || s.adsid.is_empty() {""",
+)
+
 # 6. Add 2FA Trusted Device + SMS switching metadata & action FFI
 replace_exact(
     bridge_rs,

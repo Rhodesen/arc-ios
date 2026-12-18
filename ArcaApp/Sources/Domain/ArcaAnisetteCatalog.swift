@@ -172,24 +172,42 @@ final class ArcaAnisetteRegistry {
     }
 
     /// Resolves the active Anisette origin.
-    /// When a Keychain session is saved, ALWAYS stays locked to `savedSessionOrigin` (never switches behind user's back!).
+    /// In manual mode, honors the user's chosen server (portal auto-migrates adi_pb without re-login).
+    /// In auto mode, prefers `savedSessionOrigin` while healthy, otherwise seamlessly switches to `autoPickedOrigin`.
     func resolvedOrigin(savedSessionOrigin: String?) -> String {
-        if let saved = savedSessionOrigin, !saved.isEmpty {
-            return saved
-        }
         if selectionMode == .manual, let manual = manualOrigin, !manual.isEmpty {
             return manual
         }
+        if let saved = savedSessionOrigin, !saved.isEmpty {
+            let isOffline: Bool = {
+                if case .offline = probeStates[saved] { return true }
+                return false
+            }()
+            let isCooled = healthRecords[saved]?.isCooledDown() ?? false
+            if !isOffline && !isCooled {
+                return saved
+            }
+        }
         return autoPickedOrigin
+    }
+
+    func shouldPreferImmediateMigration(for savedOrigin: String) -> Bool {
+        let norm = Self.normalizeOrigin(savedOrigin) ?? savedOrigin
+        if selectionMode == .manual, let manual = manualOrigin, !manual.isEmpty, manual != norm {
+            return true
+        }
+        if case .offline = probeStates[norm] { return true }
+        if healthRecords[norm]?.isCooledDown() == true { return true }
+        return false
     }
 
     func snapshot(savedSessionOrigin: String?, isProbingAll: Bool) -> ArcaAnisetteDirectorySnapshot {
         let active = resolvedOrigin(savedSessionOrigin: savedSessionOrigin)
         return ArcaAnisetteDirectorySnapshot(
-            selectionMode: (savedSessionOrigin != nil) ? .manual : selectionMode,
+            selectionMode: selectionMode,
             activeOrigin: active,
             activeDisplayName: displayName(forOrigin: active),
-            isLockedToSavedSession: (savedSessionOrigin != nil),
+            isLockedToSavedSession: false,
             isProbingAll: isProbingAll,
             recommended: Self.builtInRecommended,
             others: Self.builtInOthers,

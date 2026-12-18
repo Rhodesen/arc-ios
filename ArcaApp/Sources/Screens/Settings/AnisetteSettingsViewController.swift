@@ -251,15 +251,8 @@ final class AnisetteSettingsViewController: UITableViewController {
 
         switch sec {
         case .autoMode:
-            if dir.isLockedToSavedSession {
-                confirmSwitchServer(
-                    targetName: "自动优选节点",
-                    action: { engine.selectAnisetteAuto(clearingSessionIfNeeded: true) }
-                )
-            } else {
-                ArcaTheme.selectionHaptic()
-                engine.selectAnisetteAuto(clearingSessionIfNeeded: false)
-            }
+            ArcaTheme.selectionHaptic()
+            engine.selectAnisetteAuto(clearingSessionIfNeeded: false)
 
         case .recommended:
             let server = dir.recommended[indexPath.row]
@@ -285,29 +278,8 @@ final class AnisetteSettingsViewController: UITableViewController {
         dir: ArcaAnisetteDirectorySnapshot,
         engine: ArcaRealEngineControlling
     ) {
-        if dir.isLockedToSavedSession && dir.activeOrigin != server.origin {
-            confirmSwitchServer(
-                targetName: "\(server.name)（\(server.origin)）",
-                action: { engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: true) }
-            )
-        } else {
-            ArcaTheme.selectionHaptic()
-            engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: false)
-        }
-    }
-
-    private func confirmSwitchServer(targetName: String, action: @escaping () -> Void) {
-        let alert = UIAlertController(
-            title: "更换 Anisette 服务器？",
-            message: "切换到「\(targetName)」会将此设备视为新设备。继续操作将清除当前本机钥匙串会话（绝不撤销已有证书），切换后请重新使用验证码登录。",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "确认切换", style: .destructive) { _ in
-            ArcaTheme.mediumImpactHaptic()
-            action()
-        })
-        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        ArcaTheme.selectionHaptic()
+        engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: false)
     }
 
     private func presentAddCustomServerAlert(
@@ -335,23 +307,16 @@ final class AnisetteSettingsViewController: UITableViewController {
             guard let self else { return }
             let name = alert.textFields?[0].text
             let rawURL = alert.textFields?[1].text ?? ""
-            let addAndSelect = { (clearSession: Bool) in
-                let result = engine.addCustomAnisetteServer(
-                    name: name,
-                    rawURL: rawURL,
-                    selectImmediately: true,
-                    clearingSessionIfNeeded: clearSession
-                )
-                if case .failure(let error) = result {
-                    let errAlert = UIAlertController(title: "地址无效", message: error.localizedDescription, preferredStyle: .alert)
-                    errAlert.addAction(UIAlertAction(title: "好", style: .default))
-                    self.present(errAlert, animated: !UIAccessibility.isReduceMotionEnabled)
-                }
-            }
-            if dir.isLockedToSavedSession {
-                self.confirmSwitchServer(targetName: rawURL) { addAndSelect(true) }
-            } else {
-                addAndSelect(false)
+            let result = engine.addCustomAnisetteServer(
+                name: name,
+                rawURL: rawURL,
+                selectImmediately: true,
+                clearingSessionIfNeeded: false
+            )
+            if case .failure(let error) = result {
+                let errAlert = UIAlertController(title: "地址无效", message: error.localizedDescription, preferredStyle: .alert)
+                errAlert.addAction(UIAlertAction(title: "好", style: .default))
+                self.present(errAlert, animated: !UIAccessibility.isReduceMotionEnabled)
             }
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -449,23 +414,9 @@ private final class AnisetteOtherServersViewController: UITableViewController {
         let dir = engine.anisetteDirectory
         let server = dir.others[indexPath.row]
 
-        if dir.isLockedToSavedSession && dir.activeOrigin != server.origin {
-            let alert = UIAlertController(
-                title: "更换 Anisette 服务器？",
-                message: "切换到「\(server.name)」将清除当前本机钥匙串会话（绝不撤销已有证书），之后需使用验证码重新登录。",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "确认切换", style: .destructive) { [weak self] _ in
-                engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: true)
-                self?.navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
-            })
-            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        } else {
-            ArcaTheme.selectionHaptic()
-            engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: false)
-            navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
-        }
+        ArcaTheme.selectionHaptic()
+        engine.selectAnisetteManual(origin: server.origin, clearingSessionIfNeeded: false)
+        navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }
 

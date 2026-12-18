@@ -139,7 +139,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var activeResolvedDevice: ResolvedDevice?
     private var activeSigningPlan: SigningPlan?
     private var activeProvider: CachedMaterialProvider?
-    private var activePortal: Portal?
+    private var activePortal: ArcaResilientPortal?
     private var activeSignedBundle: SignedAppBundle?
     private var activePreflightMs: Int = 0
     private var signingBusy = false
@@ -200,7 +200,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             if hasRecord && hasToken {
                 let fp = shortHash((origin ?? "") + "|" + adsid)
                 let cachedTeam = resourceCache.loadTeam(accountFingerprint: fp, vault: signingVault)
-                let savedProfile = Self.loadAccountProfile(fingerprint: fp)
+                let savedProfile = Self.loadAccountProfile(adsid: adsid)
                 let tier = savedProfile?.tier ?? Self.mapTier(cachedTeam?.tier)
                 let resolvedTeamID = lastVerifiedTeamID ?? savedProfile?.teamID ?? cachedTeam?.teamID
                 let teamDisplay = lastVerifiedTeamName ?? savedProfile?.teamName ?? cachedTeam?.teamID
@@ -308,15 +308,16 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     }
 
     private static func saveAccountProfile(
-        fingerprint: String,
+        adsid: String,
         teamName: String,
         teamID: String?,
         email: String?,
         tier: AccountTier
     ) {
-        let existing = loadAccountProfile(fingerprint: fingerprint)
+        let fp = shortHash(adsid)
+        let existing = loadAccountProfile(adsid: adsid)
         let entry = CachedAccountProfile(
-            fingerprint: fingerprint,
+            fingerprint: fp,
             teamName: teamName,
             teamID: (teamID?.isEmpty == false) ? teamID : existing?.teamID,
             email: (email?.isEmpty == false) ? email : existing?.email,
@@ -327,13 +328,48 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
-    private static func loadAccountProfile(fingerprint: String) -> CachedAccountProfile? {
+    private static func loadAccountProfile(adsid: String) -> CachedAccountProfile? {
         guard let data = UserDefaults.standard.data(forKey: savedAccountProfileKey),
               let entry = try? JSONDecoder().decode(CachedAccountProfile.self, from: data),
-              entry.fingerprint == fingerprint else {
+              entry.fingerprint == shortHash(adsid) else {
             return nil
         }
         return entry
+    }
+
+    /// Creates a resilient Developer Portal client that automatically fails over across healthy
+    /// vetted Anisette V3 servers when `saved.origin` is offline/timing out (zero re-login or 2FA).
+    private func makeResilientPortal(saved: Dict) -> ArcaResilientPortal {
+        let savedOrigin = (saved["origin"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let preferred = anisetteRegistry.resolvedOrigin(savedSessionOrigin: savedOrigin)
+        let immediate = anisetteRegistry.shouldPreferImmediateMigration(for: savedOrigin)
+        var candidates: [String] = []
+        if !preferred.isEmpty {
+            candidates.append(preferred)
+        }
+        for s in anisetteRegistry.rankedFailoverCandidates(excluding: Set(candidates)) {
+            candidates.append(s.origin)
+        }
+        return ArcaResilientPortal(
+            saved: saved,
+            candidateOrigins: candidates,
+            preferImmediateMigration: immediate,
+            onOriginFailed: { [weak self] failedOrigin in
+                DispatchQueue.main.async {
+                    self?.anisetteRegistry.recordStageOneFailure(origin: failedOrigin)
+                    self?.onChange?()
+                }
+            },
+            onSessionMigrated: { [weak self] updated, newOrigin in
+                _ = try? ArcaCredentialStore.save(updated)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.anisetteRegistry.recordLoginSuccess(origin: newOrigin)
+                    self.authState.applyLocalKeychainInspect(origin: newOrigin, hasRecord: true, hasToken: true)
+                    self.onChange?()
+                }
+            }
+        )
     }
 
     private static func clearAccountProfile() {
@@ -360,6 +396,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             DispatchQueue.main.async {
                 self.anisetteRegistry.setProbeState(state, for: origin)
                 self.authState.applyAnisetteProbe(probe)
+                if !(probe.reachable && probe.platformOk) {
+                    self.anisetteRegistry.recordStageOneFailure(origin: origin)
+                    self.probeAnisetteDirectory(includeOthers: false, force: false)
+                }
                 self.onChange?()
             }
         }
@@ -526,6 +566,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let cache = resourceCache
         let guardLock = submissionGuard
         let sem = p06WorkSemaphore
+        let portal = makeResilientPortal(saved: saved)
 
         let bridge = ArcaP06ProgressBridge { [weak self] phase, pct in
             guard let self else { return }
@@ -577,9 +618,6 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 let resolvedDevice = try self.resolveDeviceSynchronously(host: host, port: port, forceD13: false)
                 let endpoint = try self.resolveEndpointSynchronously(host: host, port: port)
 
-                let portal = Portal(saved: saved) { updated in
-                    _ = try? ArcaCredentialStore.save(updated)
-                }
                 let upstream = AppleAccountProvider(
                     api: portal,
                     vault: vault,
@@ -1062,19 +1100,21 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     func selectAnisetteAuto(clearingSessionIfNeeded: Bool) {
         if clearingSessionIfNeeded && authState.keychain.hasSavedSession {
             _ = signOut()
+        } else if authState.keychain.hasSavedSession {
+            arca_portal_invalidate()
         }
         anisetteRegistry.setAutoMode()
         suggestedFallbackServer = nil
         onChange?()
-        if !authState.keychain.hasSavedSession {
-            probeAnisetteDirectory(includeOthers: false, force: false)
-        }
+        probeAnisetteDirectory(includeOthers: false, force: false)
     }
 
     func selectAnisetteManual(origin: String, clearingSessionIfNeeded: Bool) {
         let norm = ArcaAnisetteRegistry.normalizeOrigin(origin) ?? origin
         if clearingSessionIfNeeded && authState.keychain.hasSavedSession && authState.keychain.savedOrigin != norm {
             _ = signOut()
+        } else if authState.keychain.hasSavedSession && authState.keychain.savedOrigin != norm {
+            arca_portal_invalidate()
         }
         anisetteRegistry.selectManual(origin: norm)
         suggestedFallbackServer = nil
@@ -1222,11 +1262,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
         isSyncingAccountProfile = true
         let existingEmail = lastVerifiedEmail ?? account.email
+        let portal = makeResilientPortal(saved: saved)
         DispatchQueue.global(qos: .utility).async {
             do {
-                let portal = Portal(saved: saved) { updated in
-                    _ = try? ArcaCredentialStore.save(updated)
-                }
                 let teamsRes = try portal.call("teams", "", [:], false)
                 let rawTeams = teamsRes["teams"] as? [Dict] ?? []
                 guard let first = rawTeams.first,
@@ -1246,14 +1284,13 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 } else {
                     detectedTier = .unknown
                 }
-                let fp = shortHash(origin + "|" + adsid)
                 DispatchQueue.main.async {
                     self.isSyncingAccountProfile = false
                     self.lastVerifiedTeamName = teamName
                     self.lastVerifiedTeamID = teamID
                     self.lastVerifiedTier = detectedTier
                     Self.saveAccountProfile(
-                        fingerprint: fp,
+                        adsid: adsid,
                         teamName: teamName,
                         teamID: teamID,
                         email: existingEmail,
@@ -1706,8 +1743,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         lastVerifiedEmail = loginEmail
         lastVerifiedTier = tier
         let adsid = saved["adsid"] as? String ?? ""
-        let fp = shortHash(origin + "|" + adsid)
-        Self.saveAccountProfile(fingerprint: fp, teamName: teamName, teamID: teamID, email: loginEmail, tier: tier)
+        Self.saveAccountProfile(adsid: adsid, teamName: teamName, teamID: teamID, email: loginEmail, tier: tier)
         account = AccountSnapshot(
             isSignedIn: true,
             displayName: teamName,
@@ -2113,10 +2149,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
         let vault = signingVault
         let cache = resourceCache
+        let portal = makeResilientPortal(saved: saved)
         DispatchQueue.global(qos: .userInitiated).async {
-            let portal = Portal(saved: saved) { updated in
-                _ = try? ArcaCredentialStore.save(updated)
-            }
             do {
                 let teamsRes = try portal.call("teams", "", [:], false)
                 guard let teams = teamsRes["teams"] as? [Dict], let first = teams.first,
@@ -2172,13 +2206,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     self.lastResourceError = nil
                     self.certificates = parsedCerts
                     self.appIDQuota = quota
-                    let fp = shortHash((saved["origin"] as? String ?? "") + "|" + adsid)
                     let resolvedEmail = self.lastVerifiedEmail ?? self.account.email
                     self.lastVerifiedTeamName = teamName
                     self.lastVerifiedTeamID = teamID
                     self.lastVerifiedTier = Self.mapTier(detectedTier)
                     Self.saveAccountProfile(
-                        fingerprint: fp,
+                        adsid: adsid,
                         teamName: teamName,
                         teamID: teamID,
                         email: resolvedEmail,
@@ -2269,6 +2302,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let guardLock = submissionGuard
         let host = hostIP
         let port = rpPort
+        let portal = makeResilientPortal(saved: saved)
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -2311,9 +2345,6 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 }
 
                 let tPre = Date()
-                let portal = Portal(saved: saved) { updated in
-                    _ = try? ArcaCredentialStore.save(updated)
-                }
                 let upstream = AppleAccountProvider(
                     api: portal,
                     vault: vault,

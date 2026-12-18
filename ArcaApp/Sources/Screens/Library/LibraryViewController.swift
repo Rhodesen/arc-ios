@@ -168,13 +168,6 @@ final class LibraryViewController: UIViewController {
         if environment.realEngine != nil {
             let refresh = UIRefreshControl()
             refresh.tintColor = ArcaTheme.accent
-            refresh.attributedTitle = NSAttributedString(
-                string: "下拉刷新已安装应用",
-                attributes: [
-                    .foregroundColor: ArcaTheme.secondaryText,
-                    .font: ArcaTheme.font(for: .caption1),
-                ]
-            )
             refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
             cv.refreshControl = refresh
         }
