@@ -9,7 +9,7 @@ import UIKit
 ///   restrained green checkmark on completion — all within a stable capsule footprint.
 /// - Card tap does nothing; long-press opens native context menu.
 @MainActor
-final class LibraryAppCell: UITableViewCell {
+final class LibraryAppCell: UICollectionViewCell {
 
     static let reuseID = "ArcaLibraryAppCell"
 
@@ -28,8 +28,8 @@ final class LibraryAppCell: UITableViewCell {
     private var onCancelRenewTap: (() -> Void)?
     private var isCurrentlyRenewing = false
 
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
         setupViews()
         applyCardSurface()
     }
@@ -58,7 +58,6 @@ final class LibraryAppCell: UITableViewCell {
     }
 
     private func setupViews() {
-        selectionStyle = .none
         backgroundColor = .clear
         backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear

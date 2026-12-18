@@ -250,6 +250,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     func resignSelfAppNow()
     func dismissSelfResignWarning()
     func refreshInstalledApps(silent: Bool)
+    func refreshInstalledApps(silent: Bool, completion: (@MainActor () -> Void)?)
     func installSignedPlan(
         planID: UUID,
         allowDegradations: Bool,

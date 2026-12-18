@@ -76,6 +76,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var renewalBatchLogs: [ArcaTaskLogEntry] = []
     private var isListingInstalledApps = false
     var isListingApps: Bool { isListingInstalledApps }
+    private var pendingListAppsCompletions: [@MainActor () -> Void] = []
+    private var activeListAppsIsUserInitiated = false
     private var lastListAppsSucceeded = false
     private var lastTotalSideloadedCount = 0
     private(set) var selfResignWarningReason: String? = nil
@@ -3505,9 +3507,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     }
 
     func refreshInstalledApps(silent: Bool) {
+        refreshInstalledApps(silent: silent, completion: nil)
+    }
+
+    private func flushListAppsCompletions() {
+        let callbacks = pendingListAppsCompletions
+        pendingListAppsCompletions.removeAll()
+        for cb in callbacks { cb() }
+    }
+
+    func refreshInstalledApps(silent: Bool, completion: (@MainActor () -> Void)?) {
+        if let completion {
+            pendingListAppsCompletions.append(completion)
+        }
+        if !silent {
+            activeListAppsIsUserInitiated = true
+        }
         guard !isListingInstalledApps else { return }
         guard let recordData = ArcaPairingVault.loadRecord().data else {
-            if !silent {
+            let showWarning = activeListAppsIsUserInitiated || !silent
+            activeListAppsIsUserInitiated = false
+            if showWarning {
                 let now = Date()
                 statusCapsule = ArcaStatusCapsuleModel(
                     id: UUID().uuidString,
@@ -3529,6 +3549,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 )
                 onChange?()
             }
+            flushListAppsCompletions()
             return
         }
         isListingInstalledApps = true
@@ -3614,6 +3635,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
                 DispatchQueue.main.async {
                     self.isListingInstalledApps = false
+                    self.activeListAppsIsUserInitiated = false
                     self.lastListAppsSucceeded = true
                     self.lastTotalSideloadedCount = listed.totalSideloadedCount
                     if listed.profilesOK {
@@ -3650,13 +3672,16 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     }
                     self.evaluateSelfSigningState()
                     self.onChange?()
+                    self.flushListAppsCompletions()
                 }
             } catch {
                 let msg = ArcaEngineErrorFormatter.message(for: error)
                 DispatchQueue.main.async {
                     self.isListingInstalledApps = false
+                    let showError = self.activeListAppsIsUserInitiated || !silent
+                    self.activeListAppsIsUserInitiated = false
                     self.lastListAppsSucceeded = false
-                    if !silent {
+                    if showError {
                         self.finishCapsuleError(
                             kind: .connectionCheck,
                             title: "读取已装应用失败",
@@ -3669,6 +3694,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     } else {
                         self.onChange?()
                     }
+                    self.flushListAppsCompletions()
                 }
             }
         }

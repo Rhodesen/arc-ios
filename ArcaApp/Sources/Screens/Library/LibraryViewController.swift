@@ -1,10 +1,13 @@
 import UIKit
 
-/// Arca Resource Library (`资源库`) — Pure Native UITableViewController.
-/// Uses the exact same native `UITableViewController.refreshControl` pipeline as `AppIDsViewController`
-/// so pull-to-refresh threshold, rubber-banding, and large-title coordination behave identically to Apple first-party apps.
+/// Arca Resource Library (`资源库`) — Pure Native UICollectionViewController + Compositional Layout.
+/// Aligned 1:1 with Apple's modern UIKit list architecture and SideStore's `MyAppsViewController`:
+/// - Official standard Large Title (`prefersLargeTitles = true` + `largeTitleDisplayMode = .always`).
+/// - Standard Section Header (`elementKindSectionHeader`) instead of `UITableView.tableHeaderView`.
+/// - `collectionView.refreshControl` driven by `.primaryActionTriggered` with per-pull completion
+///   and drag-safe `endRefreshing()` (never calls `endRefreshing()` while dragging or in `viewWillDisappear`).
 @MainActor
-final class LibraryViewController: UITableViewController {
+final class LibraryViewController: UICollectionViewController {
 
     private enum Section: Int, Hashable {
         case apps
@@ -19,8 +22,7 @@ final class LibraryViewController: UITableViewController {
     private weak var coordinator: ArcaCoordinator?
     private var observerID: UUID?
 
-    private var dataSource: UITableViewDiffableDataSource<Section, Item>!
-    private let countHeaderView = LibrarySectionCountHeaderView()
+    private var dataSource: UICollectionViewDiffableDataSource<Section, Item>!
 
     private var refreshBarItem: UIBarButtonItem!
     private var addBarItem: UIBarButtonItem!
@@ -29,14 +31,15 @@ final class LibraryViewController: UITableViewController {
     private var lastRenderedCanRenew: Bool = false
     private var lastRenderedSignedIn: Bool = false
     private var hasAppliedInitialSnapshot = false
-    private var pullRefreshStartedAt: Date?
-    private var pendingEndRefreshWork: DispatchWorkItem?
+
+    private var activePullRefreshToken: UUID?
+    private var pendingEndRefreshAfterDrag = false
     private var isPresentingSelfResignAlert = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
         self.coordinator = coordinator
-        super.init(style: .plain)
+        super.init(collectionViewLayout: Self.makeLayout())
     }
 
     required init?(coder: NSCoder) {
@@ -52,13 +55,37 @@ final class LibraryViewController: UITableViewController {
         }
     }
 
+    private static func makeLayout() -> UICollectionViewCompositionalLayout {
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1.0),
+            heightDimension: .estimated(90)
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
+        let section = NSCollectionLayoutSection(group: group)
+        section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 0)
+
+        let headerSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1.0),
+            heightDimension: .estimated(34)
+        )
+        let header = NSCollectionLayoutBoundarySupplementaryItem(
+            layoutSize: headerSize,
+            elementKind: UICollectionView.elementKindSectionHeader,
+            alignment: .top
+        )
+        section.boundarySupplementaryItems = [header]
+
+        return UICollectionViewCompositionalLayout(section: section)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ArcaTheme.canvasBackground
         navigationItem.title = L("Library")
         navigationItem.largeTitleDisplayMode = .always
 
-        configureTableView()
+        configureCollectionView()
         configureBarButtons()
         configureDataSource()
         refreshAll(animating: false)
@@ -68,94 +95,86 @@ final class LibraryViewController: UITableViewController {
         }
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        sizeTableHeaderIfNeeded()
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        pendingEndRefreshWork?.cancel()
-        pendingEndRefreshWork = nil
-        if refreshControl?.isRefreshing == true {
-            refreshControl?.endRefreshing()
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Safety recovery only: if an earlier pull finished while off-screen and the spinner lingered,
+        // settle it cleanly now that the view is visible and idle.
+        if activePullRefreshToken == nil,
+           let rc = collectionView.refreshControl,
+           rc.isRefreshing,
+           !collectionView.isDragging,
+           !collectionView.isTracking {
+            pendingEndRefreshAfterDrag = false
+            rc.endRefreshing()
         }
     }
 
-    // MARK: - Table View & Native Pull-to-Refresh (Identical Pipeline to AppIDsViewController)
+    // MARK: - Collection View & SideStore-Aligned Native Pull-to-Refresh
 
-    private func configureTableView() {
-        tableView.backgroundColor = ArcaTheme.canvasBackground
-        tableView.separatorStyle = .none
-        tableView.alwaysBounceVertical = true
-        tableView.showsVerticalScrollIndicator = true
-        tableView.estimatedRowHeight = 90
-        tableView.rowHeight = UITableView.automaticDimension
-        tableView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
-        tableView.sectionHeaderTopPadding = 0
-        tableView.register(LibraryAppCell.self, forCellReuseIdentifier: LibraryAppCell.reuseID)
-        tableView.register(LibraryEmptyStateCell.self, forCellReuseIdentifier: LibraryEmptyStateCell.reuseID)
-
-        countHeaderView.configure(count: environment.store.installedApps.count)
-        tableView.tableHeaderView = countHeaderView
-        sizeTableHeaderIfNeeded()
+    private func configureCollectionView() {
+        collectionView.backgroundColor = ArcaTheme.canvasBackground
+        collectionView.alwaysBounceVertical = true
+        collectionView.showsVerticalScrollIndicator = true
+        collectionView.register(LibraryAppCell.self, forCellWithReuseIdentifier: LibraryAppCell.reuseID)
+        collectionView.register(LibraryEmptyStateCell.self, forCellWithReuseIdentifier: LibraryEmptyStateCell.reuseID)
+        collectionView.register(
+            LibrarySectionCountHeaderView.self,
+            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+            withReuseIdentifier: LibrarySectionCountHeaderView.reuseID
+        )
 
         if environment.realEngine != nil {
             let refresh = UIRefreshControl()
             refresh.tintColor = ArcaTheme.accent
-            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
-            refreshControl = refresh
+            refresh.addTarget(self, action: #selector(pullToRefreshTriggered(_:)), for: .primaryActionTriggered)
+            collectionView.refreshControl = refresh
         }
     }
 
-    private func sizeTableHeaderIfNeeded() {
-        let width = tableView.bounds.width
-        guard width > 0 else { return }
-        let targetHeight: CGFloat = 34
-        if countHeaderView.frame.width != width || countHeaderView.frame.height != targetHeight {
-            countHeaderView.frame = CGRect(x: 0, y: 0, width: width, height: targetHeight)
-            tableView.tableHeaderView = countHeaderView
-        }
-    }
-
-    @objc private func pullToRefreshTriggered() {
+    @objc private func pullToRefreshTriggered(_ sender: UIRefreshControl) {
         guard let engine = environment.realEngine else {
-            refreshControl?.endRefreshing()
+            finishPullRefresh(sender)
             return
         }
-        pendingEndRefreshWork?.cancel()
-        pendingEndRefreshWork = nil
-        pullRefreshStartedAt = Date()
-        ArcaTheme.lightImpactHaptic()
+        let token = UUID()
+        activePullRefreshToken = token
+        pendingEndRefreshAfterDrag = false
 
-        if !engine.isListingApps {
-            engine.refreshInstalledApps(silent: false)
-        }
-        if !engine.isListingApps {
-            endRefreshControlSmoothly()
+        engine.refreshInstalledApps(silent: false) { [weak self, weak sender] in
+            guard let self, let sender, self.activePullRefreshToken == token else { return }
+            self.activePullRefreshToken = nil
+            self.finishPullRefresh(sender)
         }
     }
 
-    private func endRefreshControlSmoothly() {
-        guard let rc = refreshControl, rc.isRefreshing else { return }
-        guard environment.realEngine?.isListingApps != true else { return }
+    private func finishPullRefresh(_ sender: UIRefreshControl) {
+        guard sender.isRefreshing else { return }
+        if collectionView.isDragging || collectionView.isTracking {
+            pendingEndRefreshAfterDrag = true
+            return
+        }
+        pendingEndRefreshAfterDrag = false
+        sender.endRefreshing()
+    }
 
-        let elapsed = pullRefreshStartedAt.map { Date().timeIntervalSince($0) } ?? 1.0
-        let remaining = max(0, 0.32 - elapsed)
-        pendingEndRefreshWork?.cancel()
-        if remaining > 0.02 {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self,
-                      self.environment.realEngine?.isListingApps != true,
-                      let rc = self.refreshControl,
-                      rc.isRefreshing else { return }
-                self.pullRefreshStartedAt = nil
-                rc.endRefreshing()
-            }
-            pendingEndRefreshWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
-        } else {
-            pullRefreshStartedAt = nil
+    override func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if pendingEndRefreshAfterDrag, !decelerate {
+            settleDeferredPullRefresh()
+        }
+    }
+
+    override func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if pendingEndRefreshAfterDrag {
+            settleDeferredPullRefresh()
+        }
+    }
+
+    private func settleDeferredPullRefresh() {
+        guard pendingEndRefreshAfterDrag,
+              !collectionView.isDragging,
+              !collectionView.isTracking else { return }
+        pendingEndRefreshAfterDrag = false
+        if let rc = collectionView.refreshControl, rc.isRefreshing {
             rc.endRefreshing()
         }
     }
@@ -230,11 +249,11 @@ final class LibraryViewController: UITableViewController {
     // MARK: - Diffable Data Source
 
     private func configureDataSource() {
-        dataSource = UITableViewDiffableDataSource<Section, Item>(tableView: tableView) { [weak self] tableView, indexPath, item in
-            guard let self else { return UITableViewCell() }
+        dataSource = UICollectionViewDiffableDataSource<Section, Item>(collectionView: collectionView) { [weak self] collectionView, indexPath, item in
+            guard let self else { return UICollectionViewCell() }
             switch item {
             case .app(let appID):
-                let cell = tableView.dequeueReusableCell(withIdentifier: LibraryAppCell.reuseID, for: indexPath) as! LibraryAppCell
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: LibraryAppCell.reuseID, for: indexPath) as! LibraryAppCell
                 if let app = self.environment.store.installedApps.first(where: { $0.id == appID }) {
                     cell.configure(
                         with: app,
@@ -251,7 +270,7 @@ final class LibraryViewController: UITableViewController {
                 return cell
 
             case .emptyState:
-                let cell = tableView.dequeueReusableCell(withIdentifier: LibraryEmptyStateCell.reuseID, for: indexPath) as! LibraryEmptyStateCell
+                let cell = collectionView.dequeueReusableCell(withReuseIdentifier: LibraryEmptyStateCell.reuseID, for: indexPath) as! LibraryEmptyStateCell
                 let isLive = (self.environment.store.mode == .live)
                 let isRealEngine = (self.environment.realEngine != nil)
                 let isSignedIn = self.environment.store.account.isSignedIn
@@ -268,14 +287,30 @@ final class LibraryViewController: UITableViewController {
                 return cell
             }
         }
-        dataSource.defaultRowAnimation = .fade
+
+        dataSource.supplementaryViewProvider = { [weak self] collectionView, kind, indexPath in
+            guard kind == UICollectionView.elementKindSectionHeader else { return nil }
+            let header = collectionView.dequeueReusableSupplementaryView(
+                ofKind: kind,
+                withReuseIdentifier: LibrarySectionCountHeaderView.reuseID,
+                for: indexPath
+            ) as! LibrarySectionCountHeaderView
+            header.configure(count: self?.environment.store.installedApps.count ?? 0)
+            return header
+        }
+    }
+
+    private func updateVisibleSectionHeader(count: Int) {
+        if let header = collectionView.supplementaryView(
+            forElementKind: UICollectionView.elementKindSectionHeader,
+            at: IndexPath(item: 0, section: 0)
+        ) as? LibrarySectionCountHeaderView {
+            header.configure(count: count)
+        }
     }
 
     private func refreshAll(animating: Bool) {
         syncBarButtonsWithCapsule(animated: animating)
-        if environment.realEngine?.isListingApps != true {
-            endRefreshControlSmoothly()
-        }
         presentSelfResignAlertIfNeeded()
 
         let apps = environment.store.installedApps
@@ -292,20 +327,20 @@ final class LibraryViewController: UITableViewController {
         lastRenderedCanRenew = canRenew
         lastRenderedSignedIn = isSignedIn
 
-        countHeaderView.configure(count: apps.count)
+        updateVisibleSectionHeader(count: apps.count)
 
         let existing = dataSource.snapshot()
         let nextItems: [Item] = apps.isEmpty ? [.emptyState] : apps.map { Item.app($0.id) }
         let isPaid = (environment.store.account.tier == .paidDeveloper)
 
-        // Fast-path in-place update when row identities & ordering are unchanged:
-        // avoids `reconfigureItems` layout passes that interrupt 120Hz progress pill animations!
+        // Fast-path in-place update when item identities & ordering are unchanged:
+        // avoids layout passes that interrupt 120Hz progress pill animations.
         if existing.sectionIdentifiers == [.apps] && existing.itemIdentifiers == nextItems && !apps.isEmpty {
             let appsByID = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
-            for indexPath in tableView.indexPathsForVisibleRows ?? [] {
+            for indexPath in collectionView.indexPathsForVisibleItems {
                 guard case .app(let id) = dataSource.itemIdentifier(for: indexPath),
                       let app = appsByID[id],
-                      let cell = tableView.cellForRow(at: indexPath) as? LibraryAppCell else {
+                      let cell = collectionView.cellForItem(at: indexPath) as? LibraryAppCell else {
                     continue
                 }
                 cell.configure(
@@ -364,20 +399,21 @@ final class LibraryViewController: UITableViewController {
 
     // MARK: - Strict Interaction Rules (No tap navigation; Long-press context menu only)
 
-    override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
+    override func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool {
         false
     }
 
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        // Strict rule: tapping the app card itself performs no action.
+    override func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        false
     }
 
-    override func tableView(
-        _ tableView: UITableView,
-        contextMenuConfigurationForRowAt indexPath: IndexPath,
+    override func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
+        guard let indexPath = indexPaths.first,
+              let item = dataSource.itemIdentifier(for: indexPath),
               case .app(let appID) = item,
               let app = environment.store.installedApps.first(where: { $0.id == appID }) else {
             return nil
@@ -411,17 +447,6 @@ final class LibraryViewController: UITableViewController {
 
             var actions: [UIMenuElement] = [renewAction, detailAction, copyIDAction]
             if let engine = self?.environment.realEngine {
-                if engine.hasArchivedIPA(forBundleID: app.id) {
-                    let fullResignAction = UIAction(
-                        title: L("Force Full Re-sign"),
-                        image: UIImage(systemName: "arrow.triangle.2.circlepath.circle"),
-                        attributes: canRenew ? [] : [.disabled]
-                    ) { _ in
-                        ArcaTheme.mediumImpactHaptic()
-                        engine.forceFullResignApp(id: app.id)
-                    }
-                    actions.insert(fullResignAction, at: 1)
-                }
                 let uninstallAction = UIAction(
                     title: L("Uninstall App"),
                     image: UIImage(systemName: "trash"),
@@ -446,23 +471,24 @@ final class LibraryViewController: UITableViewController {
         }
     }
 
-    override func tableView(
-        _ tableView: UITableView,
-        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    override func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+        highlightPreviewForItemAt indexPath: IndexPath
     ) -> UITargetedPreview? {
-        targetedCardPreview(for: configuration)
+        targetedCardPreview(at: indexPath)
     }
 
-    override func tableView(
-        _ tableView: UITableView,
-        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    override func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+        dismissalPreviewForItemAt indexPath: IndexPath
     ) -> UITargetedPreview? {
-        targetedCardPreview(for: configuration)
+        targetedCardPreview(at: indexPath)
     }
 
-    private func targetedCardPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        guard let nsPath = configuration.identifier as? NSIndexPath,
-              let cell = tableView.cellForRow(at: nsPath as IndexPath) as? LibraryAppCell else {
+    private func targetedCardPreview(at indexPath: IndexPath) -> UITargetedPreview? {
+        guard let cell = collectionView.cellForItem(at: indexPath) as? LibraryAppCell else {
             return nil
         }
         let params = UIPreviewParameters()
@@ -472,10 +498,12 @@ final class LibraryViewController: UITableViewController {
     }
 }
 
-// MARK: - Compact Restrained Section Header ("已安装的应用 [3]")
+// MARK: - Native Section Header ("已安装的应用 [3]")
 
 @MainActor
-private final class LibrarySectionCountHeaderView: UIView {
+private final class LibrarySectionCountHeaderView: UICollectionReusableView {
+    static let reuseID = "ArcaLibrarySectionCountHeader"
+
     private let subtitleLabel = ArcaTheme.label(L("Installed Apps"), style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
     private let badgeView = UIView()
     private let badgeLabel = ArcaTheme.label("0", style: .caption1, weight: .semibold, color: ArcaTheme.secondaryText, lines: 1)
@@ -528,16 +556,15 @@ private final class LibrarySectionCountHeaderView: UIView {
 // MARK: - Clean Native Empty State Cell (Honest Live Mode)
 
 @MainActor
-private final class LibraryEmptyStateCell: UITableViewCell {
+private final class LibraryEmptyStateCell: UICollectionViewCell {
     static let reuseID = "ArcaLibraryEmptyStateCell"
 
     private let cardView = UIView()
     private let titleLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText)
     private let subtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText)
 
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        selectionStyle = .none
+    override init(frame: CGRect) {
+        super.init(frame: frame)
         backgroundColor = .clear
         backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear
