@@ -172,7 +172,6 @@ done
 xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O -wmo \
     -module-name Arca \
     -Xfrontend -const-gather-protocols-file -Xfrontend "$PROTO_JSON" \
-    -Xfrontend -emit-const-values \
     -Xfrontend -emit-const-values-path -Xfrontend "$CONST_VALS" \
     -file-prefix-map "$HOME=/build" -file-prefix-map "$WORK_DIR=/scratch" -file-prefix-map "$REPO_DIR=/src" \
     -import-objc-header "$ENGINE_DIR/Combined.h" \
