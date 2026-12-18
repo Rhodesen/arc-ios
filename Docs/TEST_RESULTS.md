@@ -5,7 +5,11 @@
   - `bash -n Tests/Phase0A/run_macos_rust_tests.sh`：**PASS**（Gate 2/2 已升级为对补丁后 P06 生产引擎运行完整 `cargo test --offline --lib` + 不受信任 localhost TLS 拒绝校验）。
   - `python3 -m py_compile ArcaApp/Engine/patch_engine.py`：**PASS**。
   - 冻结核心复核：`git diff --stat` 确认 `Research/` 与 `Modules/` 零改动。
-- macOS CI 编译 / Rust & Swift 测试 / IPA 打包 / 真机验收：**尚未执行（UNVERIFIED）**，等待用户确认推送与触发工作流。
+- Apple Silicon Mac mini 实机工具链验证（Xcode 27.3 `27C47` / `iPhoneOS 27.3` SDK / `rustc 1.100.1`）：
+  - `bash Tests/Phase0A/run_phase0a_gate.sh --require-swift`：**Python 22/22 PASS（0.596s）**、**Swift 5 参考契约 `ALL PASSED`**、**D13 `TransportKit` XCTest 18/18 PASS（11.14s 编译）**。
+  - `bash Tests/Phase0A/run_macos_rust_tests.sh`：**冻结核心 `arca_rp` 7/7 + 根 crate 27/27 + TLS 拒绝 PASS**；**补丁 P06 生产引擎 `arca_rp` 9/9 + 根 crate 27/27 + TLS 拒绝 PASS（53s）**。
+  - `bash ArcaApp/build-integrated-ipa.sh`（2m15s）：Integrated & Standalone Swift 严格 `arm64-apple-ios16.0` 类型检查双 PASS、OpenSSL 3.5.10 + zsign + Rust `aarch64-apple-ios` + `AppIntents` 元数据 + `Assets.car` + ZIP 校验全通；产出未签名 IPA `5,594,281` 字节（5.3 MB），SHA-256：`4bd5a8bdc6afd22532eec9c211e56899b873523394a05539df6e8d4bab96655d`（已存至编译机 `~/Builder/output/Arca-latest.ipa`）。
+- GitHub 远程推送与真机 iPhone 验收：**尚未执行（UNVERIFIED）**，等待用户装机验证后再推送。
 
 ## PHASE0A-01 · 2026-12-18（Phase 0A+ 离线测试与 CI 实测记录）
 

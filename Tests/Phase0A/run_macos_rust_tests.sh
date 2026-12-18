@@ -26,7 +26,7 @@ run_root_lib_tests_with_tls() {
     (
         cd "$engine_dir"
         python3 - "$label" "$lock_flag" <<'PY'
-import os, socket, ssl, subprocess, sys, tempfile, threading
+import os, shutil, socket, ssl, subprocess, sys, tempfile, threading
 from pathlib import Path
 
 label = sys.argv[1]
@@ -40,14 +40,22 @@ subprocess.run(cmd + ["--no-run"], check=True)
 with tempfile.TemporaryDirectory() as scratch:
     root = Path(scratch)
     openssl_bin = "openssl"
-    brew = subprocess.run(["brew", "--prefix", "openssl@3"], capture_output=True, text=True)
-    if brew.returncode == 0:
-        cand = Path(brew.stdout.strip()) / "bin" / "openssl"
-        if cand.is_file():
-            openssl_bin = str(cand)
+    brew_bin = shutil.which("brew") or ("/opt/homebrew/bin/brew" if Path("/opt/homebrew/bin/brew").is_file() else None)
+    if brew_bin:
+        brew = subprocess.run([brew_bin, "--prefix", "openssl@3"], capture_output=True, text=True)
+        if brew.returncode == 0:
+            cand = Path(brew.stdout.strip()) / "bin" / "openssl"
+            if cand.is_file():
+                openssl_bin = str(cand)
+    cfg = root / "san.cnf"
+    cfg.write_text(
+        "[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n"
+        "[dn]\nCN=localhost\n"
+        "[v3]\nsubjectAltName=IP:127.0.0.1\n"
+    )
     subprocess.run(
         [openssl_bin, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+         "-config", str(cfg), "-extensions", "v3",
          "-keyout", "temp.key", "-out", "temp.crt"],
         cwd=root, check=True, stderr=subprocess.DEVNULL,
     )

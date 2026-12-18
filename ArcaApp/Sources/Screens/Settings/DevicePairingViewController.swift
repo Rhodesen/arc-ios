@@ -55,6 +55,9 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     }
 
     deinit {
+        if let dir = pendingExportDir {
+            try? FileManager.default.removeItem(at: dir)
+        }
         if let observerID {
             let env = environment
             Task { @MainActor in
@@ -485,12 +488,6 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             let alert = UIAlertController(title: L("Export Failed"), message: error.localizedDescription, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: L("OK"), style: .default))
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        }
-    }
-
-    deinit {
-        if let dir = pendingExportDir {
-            try? FileManager.default.removeItem(at: dir)
         }
     }
 
