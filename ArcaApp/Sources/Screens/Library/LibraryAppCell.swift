@@ -4,7 +4,9 @@ import UIKit
 /// - Per Apple HIG Liquid Glass rules: Liquid Glass lives on floating navigation/control layers
 ///   (tab bar, nav bar, status capsule), while scrolling content cards use a crisp opaque Graphite
 ///   surface (#20252B) with fine architectural hairline to eliminate per-frame refraction jank.
-/// - Unified Glacier Blue (#8BBCEB) pill Renew button (memoized config, zero nested glass overhead).
+/// - SideStore-inspired enhanced Renew button (Option 2): tactile press feedback, smooth horizontal
+///   Glacier Blue liquid fill progress bar + monospaced `%`, tap-to-cancel while renewing, and brief
+///   restrained green checkmark on completion — all within a stable capsule footprint.
 /// - Card tap does nothing; long-press opens native context menu.
 @MainActor
 final class LibraryAppCell: UICollectionViewCell {
@@ -16,9 +18,11 @@ final class LibraryAppCell: UICollectionViewCell {
     private let iconView = UIImageView()
     private let nameLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
     private let expiryLabel = ArcaTheme.label(style: .subheadline, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
-    private let renewButton = GraphiteGlassRenewButton()
+    private let renewButton = GraphiteProgressRenewButton()
 
     private var onRenewTap: (() -> Void)?
+    private var onCancelRenewTap: (() -> Void)?
+    private var isCurrentlyRenewing = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -33,7 +37,9 @@ final class LibraryAppCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         onRenewTap = nil
-        renewButton.setLoading(false)
+        onCancelRenewTap = nil
+        isCurrentlyRenewing = false
+        renewButton.prepareForReuse()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -72,10 +78,7 @@ final class LibraryAppCell: UICollectionViewCell {
         renewButton.translatesAutoresizingMaskIntoConstraints = false
         renewButton.setContentHuggingPriority(.required, for: .horizontal)
         renewButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        renewButton.addAction(UIAction { [weak self] _ in
-            ArcaTheme.mediumImpactHaptic()
-            self?.onRenewTap?()
-        }, for: .touchUpInside)
+        renewButton.addTarget(self, action: #selector(renewButtonTapped), for: .touchUpInside)
 
         cardSurfaceView.addSubview(iconContainer)
         cardSurfaceView.addSubview(textStack)
@@ -107,6 +110,16 @@ final class LibraryAppCell: UICollectionViewCell {
         ])
     }
 
+    @objc private func renewButtonTapped() {
+        if isCurrentlyRenewing {
+            ArcaTheme.lightImpactHaptic()
+            onCancelRenewTap?()
+        } else {
+            ArcaTheme.mediumImpactHaptic()
+            onRenewTap?()
+        }
+    }
+
     private func updateIconHairline() {
         let scale = max(traitCollection.displayScale, 2.0)
         iconContainer.layer.borderWidth = 1.0 / scale
@@ -122,30 +135,40 @@ final class LibraryAppCell: UICollectionViewCell {
 
     // MARK: - Configure
 
-    func configure(with item: InstalledAppItem, canRenew: Bool, onRenew: @escaping () -> Void) {
+    func configure(
+        with item: InstalledAppItem,
+        canRenew: Bool,
+        onRenew: @escaping () -> Void,
+        onCancelRenew: @escaping () -> Void
+    ) {
         self.onRenewTap = onRenew
+        self.onCancelRenewTap = onCancelRenew
         nameLabel.text = item.name
         iconView.image = ArcaTheme.resolveAppIcon(item.icon, size: 48)
 
         let status = item.validityStatus()
 
         switch item.renewalState {
-        case .renewing(_, let stage):
+        case .renewing(let progress, let stage):
+            isCurrentlyRenewing = true
             expiryLabel.text = stage.isEmpty ? L("Refreshing…") : stage
             expiryLabel.textColor = ArcaTheme.accent
-            renewButton.configure(title: L("Refresh"), enabled: false, loading: true)
+            renewButton.setState(.renewing(progress: progress), animated: true)
 
         case .succeeded(let note):
+            isCurrentlyRenewing = false
             expiryLabel.text = note
             expiryLabel.textColor = ArcaTheme.successStatus
-            renewButton.configure(title: L("Refresh"), enabled: canRenew, loading: false)
+            renewButton.setState(.succeeded, animated: true)
 
         case .failed(let reason):
+            isCurrentlyRenewing = false
             expiryLabel.text = reason
             expiryLabel.textColor = ArcaTheme.errorStatus
-            renewButton.configure(title: L("Retry"), enabled: canRenew, loading: false)
+            renewButton.setState(.idle(title: L("Retry"), enabled: canRenew), animated: true)
 
         case .idle, .unavailable:
+            isCurrentlyRenewing = false
             switch status {
             case .valid(let days):
                 expiryLabel.text = L("Expires in %lld days", days)
@@ -160,24 +183,34 @@ final class LibraryAppCell: UICollectionViewCell {
                 expiryLabel.text = L("Expiry unknown")
                 expiryLabel.textColor = ArcaTheme.secondaryText
             }
-            renewButton.configure(title: L("Refresh"), enabled: canRenew, loading: false)
+            renewButton.setState(.idle(title: L("Refresh"), enabled: canRenew), animated: false)
         }
 
         accessibilityIdentifier = "arca.library.card.\(item.id)"
-        renewButton.accessibilityLabel = L("Refresh %@", item.name)
+        renewButton.accessibilityLabel = isCurrentlyRenewing ? L("Cancel %@", item.name) : L("Refresh %@", item.name)
         renewButton.accessibilityIdentifier = "arca.library.renew.\(item.id)"
     }
 }
 
-// MARK: - Unified Glass Renew Button (Glacier Blue Accent, Graphite Glass Surface)
+// MARK: - SideStore-Enhanced Horizontal Liquid Fill Progress Pill (Tactile & 120Hz)
 
 @MainActor
-private final class GraphiteGlassRenewButton: UIButton {
+private final class GraphiteProgressRenewButton: UIControl {
 
+    enum DisplayState: Equatable {
+        case idle(title: String, enabled: Bool)
+        case renewing(progress: Double?)
+        case succeeded
+    }
+
+    private let capsuleView = UIView()
+    private let progressFillView = UIView()
+    private let titleLabel = UILabel()
+    private let checkmarkView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private var labelTitle: String = L("Refresh")
-    private var isLoadingState = false
-    private var lastAppliedKey: String = ""
+
+    private var currentState: DisplayState = .idle(title: L("Refresh"), enabled: false)
+    private var currentProgress: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -189,19 +222,67 @@ private final class GraphiteGlassRenewButton: UIButton {
     }
 
     private func setup() {
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+
+        capsuleView.isUserInteractionEnabled = false
+        capsuleView.clipsToBounds = true
+        capsuleView.layer.cornerCurve = .continuous
+        capsuleView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(capsuleView)
+
+        progressFillView.isUserInteractionEnabled = false
+        progressFillView.alpha = 0
+        capsuleView.addSubview(progressFillView)
+
+        titleLabel.isUserInteractionEnabled = false
+        titleLabel.textAlignment = .center
+        titleLabel.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        capsuleView.addSubview(titleLabel)
+
+        let checkCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
+        checkmarkView.image = UIImage(systemName: "checkmark", withConfiguration: checkCfg)
+        checkmarkView.contentMode = .scaleAspectFit
+        checkmarkView.isUserInteractionEnabled = false
+        checkmarkView.alpha = 0
+        checkmarkView.translatesAutoresizingMaskIntoConstraints = false
+        capsuleView.addSubview(checkmarkView)
+
         spinner.hidesWhenStopped = true
-        spinner.color = ArcaTheme.accent
         spinner.isUserInteractionEnabled = false
-        spinner.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        spinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
         spinner.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(spinner)
+        capsuleView.addSubview(spinner)
 
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 68),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
-            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: 72),
+            heightAnchor.constraint(equalToConstant: 32),
+
+            capsuleView.topAnchor.constraint(equalTo: topAnchor),
+            capsuleView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            capsuleView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            capsuleView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            titleLabel.centerYAnchor.constraint(equalTo: capsuleView.centerYAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: capsuleView.leadingAnchor, constant: 14),
+            titleLabel.trailingAnchor.constraint(equalTo: capsuleView.trailingAnchor, constant: -14),
+
+            checkmarkView.centerXAnchor.constraint(equalTo: capsuleView.centerXAnchor),
+            checkmarkView.centerYAnchor.constraint(equalTo: capsuleView.centerYAnchor),
+
+            spinner.centerXAnchor.constraint(equalTo: capsuleView.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: capsuleView.centerYAnchor),
         ])
+
+        applyColors()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        capsuleView.layer.cornerRadius = bounds.height / 2
+        updateProgressFillFrame(animated: false)
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -210,49 +291,171 @@ private final class GraphiteGlassRenewButton: UIButton {
         return bounds.insetBy(dx: -dx, dy: -dy).contains(point)
     }
 
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            let scale: CGFloat = isHighlighted ? 0.93 : 1.0
+            let targetAlpha: CGFloat = isHighlighted ? 0.84 : (isEnabled ? 1.0 : 0.48)
+            if UIAccessibility.isReduceMotionEnabled {
+                capsuleView.alpha = targetAlpha
+            } else {
+                UIView.animate(
+                    withDuration: isHighlighted ? 0.12 : 0.24,
+                    delay: 0,
+                    usingSpringWithDamping: 0.72,
+                    initialSpringVelocity: 0.4,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.capsuleView.transform = CGAffineTransform(scaleX: scale, y: scale)
+                    self.capsuleView.alpha = targetAlpha
+                }
+            }
+        }
+    }
+
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        lastAppliedKey = ""
-        refreshSurface()
+        applyColors()
     }
 
-    func setLoading(_ loading: Bool) {
-        isLoadingState = loading
-        if loading {
-            spinner.startAnimating()
-        } else {
+    func prepareForReuse() {
+        currentProgress = 0
+        capsuleView.transform = .identity
+        spinner.stopAnimating()
+        progressFillView.alpha = 0
+        checkmarkView.alpha = 0
+    }
+
+    func setState(_ state: DisplayState, animated: Bool) {
+        let previous = currentState
+        currentState = state
+        let shouldAnimate = animated && !UIAccessibility.isReduceMotionEnabled
+
+        switch state {
+        case .idle(let title, let enabled):
+            isEnabled = enabled
+            currentProgress = 0
             spinner.stopAnimating()
+            titleLabel.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
+            titleLabel.text = title
+            let apply = {
+                self.titleLabel.alpha = 1
+                self.checkmarkView.alpha = 0
+                self.progressFillView.alpha = 0
+                self.capsuleView.alpha = enabled ? 1.0 : 0.48
+                self.applyColors()
+            }
+            if shouldAnimate && previous != state {
+                UIView.animate(withDuration: 0.22, animations: apply)
+            } else {
+                apply()
+            }
+
+        case .renewing(let progress):
+            isEnabled = true
+            let clamped = CGFloat(min(max(progress ?? 0, 0), 1))
+            currentProgress = clamped
+            let showPercent = (progress != nil && clamped >= 0.02)
+
+            if showPercent {
+                spinner.stopAnimating()
+                let pct = Int((clamped * 100).rounded())
+                titleLabel.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .bold)
+                titleLabel.text = "\(pct)%"
+            } else {
+                titleLabel.text = " "
+                spinner.startAnimating()
+            }
+
+            let apply = {
+                self.titleLabel.alpha = showPercent ? 1 : 0
+                self.checkmarkView.alpha = 0
+                self.progressFillView.alpha = showPercent ? 1 : 0
+                self.capsuleView.alpha = 1.0
+                self.applyColors()
+            }
+            if shouldAnimate {
+                UIView.animate(withDuration: 0.20, animations: apply)
+            } else {
+                apply()
+            }
+            updateProgressFillFrame(animated: shouldAnimate)
+
+        case .succeeded:
+            isEnabled = false
+            currentProgress = 1.0
+            spinner.stopAnimating()
+            titleLabel.text = " "
+            let apply = {
+                self.titleLabel.alpha = 0
+                self.checkmarkView.alpha = 1
+                self.progressFillView.alpha = 1
+                self.capsuleView.alpha = 1.0
+                self.applyColors()
+            }
+            if shouldAnimate {
+                UIView.animate(withDuration: 0.22, animations: apply)
+                updateProgressFillFrame(animated: true)
+                checkmarkView.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+                UIView.animate(
+                    withDuration: 0.34,
+                    delay: 0.04,
+                    usingSpringWithDamping: 0.62,
+                    initialSpringVelocity: 0.8,
+                    options: []
+                ) {
+                    self.checkmarkView.transform = .identity
+                }
+            } else {
+                apply()
+                updateProgressFillFrame(animated: false)
+            }
         }
     }
 
-    func configure(title: String, enabled: Bool, loading: Bool) {
-        let key = "\(title)|\(enabled)|\(loading)"
-        guard key != lastAppliedKey else { return }
-        lastAppliedKey = key
-        labelTitle = title
-        isEnabled = enabled
-        setLoading(loading)
-        refreshSurface()
+    private func updateProgressFillFrame(animated: Bool) {
+        let w = capsuleView.bounds.width
+        let h = capsuleView.bounds.height
+        guard w > 0, h > 0 else { return }
+        let targetWidth = max(0, min(w, w * currentProgress))
+        let targetFrame = CGRect(x: 0, y: 0, width: targetWidth, height: h)
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+            ) {
+                self.progressFillView.frame = targetFrame
+            }
+        } else {
+            progressFillView.frame = targetFrame
+        }
     }
 
-    func refreshSurface() {
-        spinner.color = ArcaTheme.accent
+    private func applyColors() {
         let scale = max(traitCollection.displayScale, 2.0)
+        capsuleView.layer.borderWidth = 1.0 / scale
+        spinner.color = ArcaTheme.accent
 
-        var cfg = UIButton.Configuration.filled()
-        cfg.title = isLoadingState ? " " : labelTitle
-        cfg.baseForegroundColor = ArcaTheme.accent
-        cfg.baseBackgroundColor = ArcaTheme.accentTintFill
-        cfg.cornerStyle = .capsule
-        cfg.background.strokeColor = ArcaTheme.hairlineBorder
-        cfg.background.strokeWidth = 1.0 / scale
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 15, bottom: 6, trailing: 15)
-        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
-            return out
+        switch currentState {
+        case .idle:
+            capsuleView.backgroundColor = ArcaTheme.accentTintFill
+            capsuleView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
+            titleLabel.textColor = ArcaTheme.accent
+            progressFillView.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.30)
+
+        case .renewing:
+            capsuleView.backgroundColor = ArcaTheme.subtleFill
+            capsuleView.layer.borderColor = ArcaTheme.accent.withAlphaComponent(0.35).cgColor
+            progressFillView.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.32)
+            titleLabel.textColor = ArcaTheme.primaryText
+
+        case .succeeded:
+            capsuleView.backgroundColor = ArcaTheme.successStatus.withAlphaComponent(0.18)
+            capsuleView.layer.borderColor = ArcaTheme.successStatus.withAlphaComponent(0.45).cgColor
+            progressFillView.backgroundColor = ArcaTheme.successStatus.withAlphaComponent(0.24)
+            checkmarkView.tintColor = ArcaTheme.successStatus
         }
-        configuration = cfg
     }
 }

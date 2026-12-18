@@ -84,7 +84,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             let base = ArcaAutoRefreshFrequency.allCases.count
             return manager.settings.frequency == .custom ? base + 1 : base
         case .conditions:
-            return 5
+            return 4
         case .guide:
             return 4
         }
@@ -328,7 +328,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             cell.accessoryView = toggle
             return cell
 
-        case 3: // Auto-Retry When Ready
+        default: // Auto-Retry When Ready
             cell.selectionStyle = .none
             var cfg = UIListContentConfiguration.cell()
             cfg.text = L("Auto-Retry When Ready")
@@ -339,22 +339,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             toggle.isOn = s.autoRetryOnFailure
             toggle.addTarget(self, action: #selector(autoRetryChanged(_:)), for: .valueChanged)
             cell.accessoryView = toggle
-            return cell
-
-        default: // Notification Policy
-            cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-            var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = L("Notifications")
-            cfg.textProperties.color = ArcaTheme.primaryText
-            if manager.notificationAuthStatus == .denied && s.notificationPolicy != .off {
-                cfg.secondaryText = L("System Disabled")
-                cfg.secondaryTextProperties.color = ArcaTheme.warningStatus
-            } else {
-                cfg.secondaryText = s.notificationPolicy.localizedTitle
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-            }
-            cell.contentConfiguration = cfg
             return cell
         }
     }
@@ -428,10 +412,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         case .conditions:
             if indexPath.row == 0 {
                 let vc = AutoRefreshAppScopeViewController(environment: environment)
-                vc.hidesBottomBarWhenPushed = true
-                navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
-            } else if indexPath.row == 4 {
-                let vc = AutoRefreshNotificationPolicyViewController()
                 vc.hidesBottomBarWhenPushed = true
                 navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
             }
@@ -566,100 +546,6 @@ private final class AutoRefreshAppScopeViewController: UITableViewController {
         guard apps.indices.contains(indexPath.row) else { return }
         ArcaTheme.selectionHaptic()
         manager.toggleAppIncluded(bundleID: apps[indexPath.row].id)
-    }
-}
-
-// MARK: - Notification Policy Picker (On-Demand Permission)
-
-@MainActor
-private final class AutoRefreshNotificationPolicyViewController: UITableViewController {
-    private let manager = ArcaAutoRefreshManager.shared
-    private var observerID: UUID?
-
-    init() {
-        super.init(style: .insetGrouped)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic UIKit only")
-    }
-
-    deinit {
-        if let id = observerID {
-            let mgr = manager
-            Task { @MainActor in mgr.removeObserver(id) }
-        }
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = L("Notifications")
-        navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = ArcaTheme.canvasBackground
-        tableView.backgroundColor = ArcaTheme.canvasBackground
-        tableView.separatorColor = ArcaTheme.separator
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "NotifRow")
-
-        manager.refreshNotificationAuthorizationStatus()
-        observerID = manager.addObserver { [weak self] in
-            self?.tableView.reloadData()
-        }
-    }
-
-    override func numberOfSections(in tableView: UITableView) -> Int {
-        manager.notificationAuthStatus == .denied ? 2 : 1
-    }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? ArcaAutoRefreshNotificationPolicy.allCases.count : 1
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if section == 0 {
-            return L("\"Failures & Expiring Only\" stays completely silent during normal renewals and alerts you immediately if an error occurs or an app has ≤ 2 days left.")
-        }
-        return L("Notifications for Arca are currently disabled in iOS Settings.")
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "NotifRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.tintColor = ArcaTheme.accent
-
-        if indexPath.section == 1 {
-            cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = L("Open iOS Notification Settings")
-            cfg.textProperties.color = ArcaTheme.accent
-            cell.contentConfiguration = cfg
-            return cell
-        }
-
-        let policy = ArcaAutoRefreshNotificationPolicy.allCases[indexPath.row]
-        cell.selectionStyle = .default
-        cell.accessoryType = (manager.settings.notificationPolicy == policy) ? .checkmark : .none
-        var cfg = UIListContentConfiguration.cell()
-        cfg.text = policy.localizedTitle
-        cfg.textProperties.color = ArcaTheme.primaryText
-        cell.contentConfiguration = cfg
-        return cell
-    }
-
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.section == 1 {
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(url)
-            }
-            return
-        }
-        let policy = ArcaAutoRefreshNotificationPolicy.allCases[indexPath.row]
-        ArcaTheme.selectionHaptic()
-        manager.updateSettings { $0.notificationPolicy = policy }
-        if policy != .off {
-            manager.requestNotificationPermissionIfNeeded()
-        }
     }
 }
 

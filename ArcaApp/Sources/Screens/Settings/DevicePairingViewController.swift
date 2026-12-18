@@ -1,42 +1,49 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Minimal, Apple-first-party Device Pairing screen (D13 Real Engine).
-/// - Centered Hero badge (`已配对` / `Paired` · `此 iPhone` / `This iPhone`).
-/// - Single uncluttered Graphite card: Re-pair / Import Pairing File, Test Connection, and an immediate
-///   inline result row right underneath (spinner -> green `Connected to iPhone` + iOS version, or red error).
-/// - Secondary power-user actions (Export `Arca.plist`, Self-Pair, Advanced Endpoint, Delete) live cleanly
-///   in the native top-right `•••` menu so the screen stays calm and focused.
+/// Arca-original minimalist Device Pairing screen (D13 Real Engine).
+/// 3 restrained inset-grouped cards, zero giant hero color blocks, zero inline text fields:
+/// - Card 0: Compact Device Status Overview (`此 iPhone` + refined 44pt icon with live status dot +
+///           in-place tactile `Test` pill button + inline failure detail + tap-to-copy UDID).
+/// - Card 1: Semantically accurate Pairing Actions:
+///           • `Pair This iPhone` / `Re-pair` -> real D13 Self-Pairing (triggers system Trust prompt)
+///           • `Import Pairing File` -> file picker (`.plist` / `.mobiledevicepairing`)
+///           • `Export Pairing File` -> exports `Arca.plist`
+/// - Card 2: Loopback Endpoint (`10.7.0.1 · Auto Port`, tap alert to edit) + Delete Pairing Record.
 @MainActor
 final class DevicePairingViewController: UITableViewController, UIDocumentPickerDelegate {
 
-    private enum InlineTestState: Equatable {
-        case none
-        case testing
-        case connected(iosVersion: String)
-        case failed(reason: String)
+    private enum Section: Int, CaseIterable {
+        case deviceStatus
+        case pairingActions
+        case connectionAndRecord
     }
 
-    private enum PrimaryRow {
-        case repairOrImport
-        case testConnection
-        case testResult
+    private enum StatusRow {
+        case overview
+        case inlineError(String)
+        case udid(String)
+    }
+
+    private enum ActionRow {
+        case selfPair
+        case importFile
+        case exportFile
+    }
+
+    private enum ManagementRow {
+        case endpoint
+        case deleteRecord
     }
 
     private let environment: ArcaEnvironment
     private var observerID: UUID?
     private var pendingExportDir: URL?
 
-    private var inlineTestState: InlineTestState = .none
     private var awaitingManualTestResult = false
-    private var moreBarItem: UIBarButtonItem?
-
-    // Hero header views
-    private let heroContainer = UIView()
-    private let heroIconWell = UIView()
-    private let heroIconView = UIImageView()
-    private let heroTitleLabel = ArcaTheme.label(style: .title2, weight: .bold, color: ArcaTheme.primaryText, lines: 1)
-    private let heroSubtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 1)
+    private var inlineErrorMessage: String? = nil
+    private var testSuccessFlash = false
+    private var copiedUDIDFeedback = false
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -64,313 +71,233 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
-        tableView.sectionHeaderTopPadding = 8
+        tableView.sectionHeaderTopPadding = 10
+        tableView.register(DevicePairingStatusCell.self, forCellReuseIdentifier: DevicePairingStatusCell.reuseID)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PairRow")
-
-        setupHeroHeader()
-        syncInitialConnectionRow()
-        refreshHeroHeader()
-        refreshMoreMenu()
 
         observerID = environment.addObserver { [weak self] in
             self?.handleStoreUpdate()
         }
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if let header = tableView.tableHeaderView, abs(header.bounds.width - tableView.bounds.width) > 0.5 {
-            header.frame.size.width = tableView.bounds.width
-            tableView.tableHeaderView = header
-        }
-    }
-
-    // MARK: - Top-Right Overflow Menu (Power-User Actions)
-
-    private func refreshMoreMenu() {
-        guard let engine = environment.realEngine else {
-            navigationItem.rightBarButtonItem = nil
-            return
-        }
-        let detail = engine.pairingDetail
-        let isBusy = detail.isBusy
-
-        var primaryItems: [UIMenuElement] = []
-
-        if detail.hasRPPairingRecord {
-            primaryItems.append(
-                UIAction(
-                    title: L("Export Pairing File"),
-                    image: UIImage(systemName: "square.and.arrow.up"),
-                    attributes: isBusy ? [.disabled] : []
-                ) { [weak self] _ in
-                    guard let self, let eng = self.environment.realEngine else { return }
-                    self.presentPairingExport(engine: eng)
-                }
-            )
-        }
-
-        primaryItems.append(
-            UIAction(
-                title: L("Self-Pair on Device"),
-                image: UIImage(systemName: "iphone.radiowaves.left.and.right"),
-                attributes: isBusy ? [.disabled] : []
-            ) { [weak self] _ in
-                self?.presentSelfPairConfirmation()
-            }
-        )
-
-        primaryItems.append(
-            UIAction(
-                title: L("Advanced Endpoint"),
-                subtitle: "\(detail.hostIP) · \(detail.rpPort.isEmpty ? L("Auto Port") : detail.rpPort)",
-                image: UIImage(systemName: "network"),
-                attributes: isBusy ? [.disabled] : []
-            ) { [weak self] _ in
-                self?.presentAdvancedEndpointAlert()
-            }
-        )
-
-        var menuSections: [UIMenuElement] = [
-            UIMenu(options: .displayInline, children: primaryItems)
-        ]
-
-        if detail.hasAnyRecord {
-            let deleteAction = UIAction(
-                title: L("Delete Pairing Record"),
-                image: UIImage(systemName: "trash"),
-                attributes: isBusy ? [.destructive, .disabled] : [.destructive]
-            ) { [weak self] _ in
-                self?.presentDeleteConfirmation()
-            }
-            menuSections.append(UIMenu(options: .displayInline, children: [deleteAction]))
-        }
-
-        let menu = UIMenu(children: menuSections)
-        if let item = moreBarItem {
-            item.menu = menu
-        } else {
-            let item = UIBarButtonItem(
-                title: nil,
-                image: UIImage(systemName: "ellipsis"),
-                primaryAction: nil,
-                menu: menu
-            )
-            item.tintColor = ArcaTheme.accent
-            item.accessibilityLabel = L("More Options")
-            moreBarItem = item
-            navigationItem.rightBarButtonItem = item
-        }
-    }
-
-    // MARK: - Hero Header
-
-    private func setupHeroHeader() {
-        heroContainer.frame = CGRect(x: 0, y: 0, width: max(view.bounds.width, 320), height: 196)
-        heroContainer.backgroundColor = .clear
-
-        heroIconWell.translatesAutoresizingMaskIntoConstraints = false
-        heroIconWell.layer.cornerCurve = .continuous
-        heroIconWell.layer.cornerRadius = 22
-        heroIconWell.clipsToBounds = true
-
-        heroIconView.translatesAutoresizingMaskIntoConstraints = false
-        heroIconView.contentMode = .scaleAspectFit
-        heroIconWell.addSubview(heroIconView)
-
-        heroTitleLabel.textAlignment = .center
-        heroSubtitleLabel.textAlignment = .center
-
-        let stack = UIStackView(arrangedSubviews: [heroIconWell, heroTitleLabel, heroSubtitleLabel])
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 6
-        stack.setCustomSpacing(16, after: heroIconWell)
-        heroContainer.addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            heroIconWell.widthAnchor.constraint(equalToConstant: 70),
-            heroIconWell.heightAnchor.constraint(equalToConstant: 70),
-            heroIconView.centerXAnchor.constraint(equalTo: heroIconWell.centerXAnchor),
-            heroIconView.centerYAnchor.constraint(equalTo: heroIconWell.centerYAnchor),
-            heroIconView.widthAnchor.constraint(equalToConstant: 32),
-            heroIconView.heightAnchor.constraint(equalToConstant: 32),
-
-            stack.centerXAnchor.constraint(equalTo: heroContainer.centerXAnchor),
-            stack.topAnchor.constraint(equalTo: heroContainer.topAnchor, constant: 34),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: heroContainer.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: heroContainer.trailingAnchor, constant: -24),
-        ])
-
-        tableView.tableHeaderView = heroContainer
-    }
-
-    private func refreshHeroHeader() {
-        let hasPairing = environment.realEngine?.pairingDetail.hasRPPairingRecord
-            ?? environment.store.deviceState.hasSavedPairing
-        let symCfg = UIImage.SymbolConfiguration(pointSize: 30, weight: .bold)
-
-        if hasPairing {
-            heroIconWell.backgroundColor = ArcaTheme.accent
-            heroIconView.image = UIImage(systemName: "checkmark", withConfiguration: symCfg)
-            heroIconView.tintColor = .white
-            heroTitleLabel.text = L("Paired")
-            heroSubtitleLabel.text = L("This iPhone")
-        } else {
-            heroIconWell.backgroundColor = ArcaTheme.subtleFill
-            heroIconView.image = UIImage(systemName: "iphone.gen3", withConfiguration: symCfg)
-            heroIconView.tintColor = ArcaTheme.secondaryText
-            heroTitleLabel.text = L("Not Paired")
-            heroSubtitleLabel.text = L("Import a pairing file to connect")
-        }
-    }
-
-    private func syncInitialConnectionRow() {
-        if environment.store.deviceState.isConnected {
-            inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
-        }
-    }
+    // MARK: - Reactive State Sync
 
     private func handleStoreUpdate() {
-        refreshHeroHeader()
-        refreshMoreMenu()
-
         if let engine = environment.realEngine {
             let detail = engine.pairingDetail
-            if detail.isBusy {
-                if awaitingManualTestResult {
-                    inlineTestState = .testing
-                }
-            } else if awaitingManualTestResult {
+            if !detail.isBusy && awaitingManualTestResult {
                 awaitingManualTestResult = false
                 if environment.store.deviceState.isConnected {
+                    inlineErrorMessage = nil
+                    testSuccessFlash = true
                     ArcaTheme.successNotificationHaptic()
-                    inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        self?.testSuccessFlash = false
+                        self?.tableView.reloadData()
+                    }
                 } else {
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                     let reason = detail.lastStatusText?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    inlineTestState = .failed(
-                        reason: (reason?.isEmpty == false) ? reason! : L("Ensure LocalDevVPN or Surge loopback is active.")
-                    )
+                    inlineErrorMessage = (reason?.isEmpty == false)
+                        ? reason!
+                        : L("Ensure LocalDevVPN or Surge loopback is active.")
                 }
-            } else if !detail.hasRPPairingRecord {
-                inlineTestState = .none
             } else if environment.store.deviceState.isConnected {
-                inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
+                inlineErrorMessage = nil
+            } else if !detail.hasAnyRecord {
+                inlineErrorMessage = nil
             }
         }
-
         tableView.reloadData()
     }
 
-    // MARK: - Single Card Rows
+    // MARK: - Section Row Plans
 
-    private func primaryRows() -> [PrimaryRow] {
-        var rows: [PrimaryRow] = [.repairOrImport, .testConnection]
-        if inlineTestState != .none {
-            rows.append(.testResult)
+    private func statusRows() -> [StatusRow] {
+        var rows: [StatusRow] = [.overview]
+        if let err = inlineErrorMessage, !err.isEmpty {
+            rows.append(.inlineError(err))
+        }
+        if let detail = environment.realEngine?.pairingDetail,
+           detail.hasRPPairingRecord,
+           let udid = detail.cachedUDIDMasked,
+           !udid.isEmpty {
+            rows.append(.udid(udid))
         }
         return rows
     }
 
+    private func actionRows() -> [ActionRow] {
+        var rows: [ActionRow] = [.selfPair, .importFile]
+        if environment.realEngine?.pairingDetail.hasRPPairingRecord == true {
+            rows.append(.exportFile)
+        }
+        return rows
+    }
+
+    private func managementRows() -> [ManagementRow] {
+        var rows: [ManagementRow] = [.endpoint]
+        if environment.realEngine?.pairingDetail.hasAnyRecord == true {
+            rows.append(.deleteRecord)
+        }
+        return rows
+    }
+
+    // MARK: - UITableViewDataSource
+
     override func numberOfSections(in tableView: UITableView) -> Int {
-        1
+        environment.realEngine != nil ? Section.allCases.count : 1
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        primaryRows().count
+        guard let sec = Section(rawValue: section) else { return 0 }
+        switch sec {
+        case .deviceStatus: return statusRows().count
+        case .pairingActions: return actionRows().count
+        case .connectionAndRecord: return managementRows().count
+        }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard let sec = Section(rawValue: indexPath.section) else { return UITableViewCell() }
         let isBusy = environment.realEngine?.pairingDetail.isBusy ?? false
         let hasPairing = environment.realEngine?.pairingDetail.hasRPPairingRecord
             ?? environment.store.deviceState.hasSavedPairing
-        let row = primaryRows()[indexPath.row]
+        let isConnected = environment.store.deviceState.isConnected
 
-        let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.accessoryType = .none
-        cell.accessoryView = nil
+        switch sec {
+        case .deviceStatus:
+            switch statusRows()[indexPath.row] {
+            case .overview:
+                let cell = tableView.dequeueReusableCell(
+                    withIdentifier: DevicePairingStatusCell.reuseID,
+                    for: indexPath
+                ) as! DevicePairingStatusCell
+                let subtitle: String
+                let subtitleColor: UIColor
+                let dotColor: UIColor
 
-        switch row {
-        case .repairOrImport:
-            cell.selectionStyle = isBusy ? .none : .default
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = hasPairing ? L("Re-pair") : L("Import Pairing File")
-            cfg.textProperties.color = ArcaTheme.accent
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-            cfg.image = UIImage(systemName: hasPairing ? "key.fill" : "doc.badge.plus")
-            cfg.imageProperties.tintColor = ArcaTheme.accent
-            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
-            cfg.imageToTextPadding = 14
-            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16)
-            cell.contentConfiguration = cfg
-            return cell
+                if awaitingManualTestResult || isBusy {
+                    subtitle = L("Testing Connection…")
+                    subtitleColor = ArcaTheme.accent
+                    dotColor = ArcaTheme.accent
+                } else if isConnected {
+                    subtitle = "\(L("Connected")) · iOS \(UIDevice.current.systemVersion)"
+                    subtitleColor = ArcaTheme.successStatus
+                    dotColor = ArcaTheme.successStatus
+                } else if inlineErrorMessage != nil {
+                    subtitle = L("Connection Failed")
+                    subtitleColor = ArcaTheme.errorStatus
+                    dotColor = ArcaTheme.errorStatus
+                } else if hasPairing {
+                    subtitle = "\(L("Paired")) · \(L("Not Connected"))"
+                    subtitleColor = ArcaTheme.secondaryText
+                    dotColor = ArcaTheme.tertiaryText
+                } else {
+                    subtitle = L("Not Paired")
+                    subtitleColor = ArcaTheme.secondaryText
+                    dotColor = ArcaTheme.tertiaryText
+                }
 
-        case .testConnection:
-            cell.selectionStyle = isBusy ? .none : .default
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = L("Test Connection")
-            cfg.textProperties.color = ArcaTheme.accent
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-            cfg.image = UIImage(systemName: "antenna.radiowaves.left.and.right")
-            cfg.imageProperties.tintColor = ArcaTheme.accent
-            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
-            cfg.imageToTextPadding = 14
-            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16)
-            cell.contentConfiguration = cfg
-            if case .testing = inlineTestState {
-                let spinner = UIActivityIndicatorView(style: .medium)
-                spinner.color = ArcaTheme.accent
-                spinner.startAnimating()
-                cell.accessoryView = spinner
-            }
-            return cell
+                cell.configure(
+                    title: L("This iPhone"),
+                    subtitle: subtitle,
+                    subtitleColor: subtitleColor,
+                    dotColor: dotColor,
+                    canTest: hasPairing && environment.realEngine != nil,
+                    isTesting: awaitingManualTestResult || isBusy,
+                    showSuccessFlash: testSuccessFlash,
+                    onTestTapped: { [weak self] in
+                        self?.triggerConnectionTest()
+                    }
+                )
+                return cell
 
-        case .testResult:
-            cell.selectionStyle = .none
-            var cfg = UIListContentConfiguration.subtitleCell()
-            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
-            cfg.imageToTextPadding = 14
-            cfg.textToSecondaryTextVerticalPadding = 2
-            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 16)
-
-            switch inlineTestState {
-            case .testing:
-                cfg.text = L("Testing Connection…")
-                cfg.textProperties.color = ArcaTheme.primaryText
-                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-                cfg.secondaryText = environment.realEngine?.pairingDetail.hostIP ?? "10.7.0.1"
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-                cfg.image = UIImage(systemName: "dot.radiowaves.left.and.right")
-                cfg.imageProperties.tintColor = ArcaTheme.accent
-
-            case .connected(let iosVersion):
-                cfg.text = L("Connected to iPhone")
-                cfg.textProperties.color = ArcaTheme.primaryText
-                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-                cfg.secondaryText = "iOS \(iosVersion)"
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-                cfg.secondaryTextProperties.font = ArcaTheme.font(for: .subheadline)
-                cfg.image = UIImage(systemName: "checkmark.circle.fill")
-                cfg.imageProperties.tintColor = ArcaTheme.successStatus
-
-            case .failed(let reason):
-                cfg.text = L("Connection Failed")
-                cfg.textProperties.color = ArcaTheme.primaryText
-                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-                cfg.secondaryText = reason
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-                cfg.secondaryTextProperties.numberOfLines = 0
+            case .inlineError(let message):
+                let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+                cell.selectionStyle = .none
+                cell.accessoryType = .none
+                var cfg = UIListContentConfiguration.cell()
+                cfg.text = message
+                cfg.textProperties.color = ArcaTheme.errorStatus
+                cfg.textProperties.font = ArcaTheme.font(for: .footnote)
+                cfg.textProperties.numberOfLines = 0
                 cfg.image = UIImage(systemName: "exclamationmark.circle.fill")
                 cfg.imageProperties.tintColor = ArcaTheme.errorStatus
+                cfg.imageProperties.reservedLayoutSize = CGSize(width: 20, height: 20)
+                cell.contentConfiguration = cfg
+                return cell
 
-            case .none:
-                break
+            case .udid(let udid):
+                let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+                cell.selectionStyle = .default
+                cell.accessoryType = .none
+                var cfg = UIListContentConfiguration.valueCell()
+                cfg.text = "UDID"
+                cfg.textProperties.color = ArcaTheme.primaryText
+                cfg.secondaryText = copiedUDIDFeedback ? L("Copied") : udid
+                cfg.secondaryTextProperties.font = ArcaTheme.monospacedDigitFont(for: .subheadline)
+                cfg.secondaryTextProperties.color = copiedUDIDFeedback ? ArcaTheme.accent : ArcaTheme.secondaryText
+                cell.contentConfiguration = cfg
+                return cell
+            }
+
+        case .pairingActions:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.selectionStyle = isBusy ? .none : .default
+            cell.accessoryType = .disclosureIndicator
+            var cfg = UIListContentConfiguration.cell()
+            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+            cfg.imageToTextPadding = 14
+            cfg.textProperties.color = ArcaTheme.primaryText
+            cfg.imageProperties.tintColor = ArcaTheme.accent
+
+            switch actionRows()[indexPath.row] {
+            case .selfPair:
+                cfg.text = hasPairing ? L("Re-pair") : L("Pair This iPhone")
+                cfg.image = UIImage(systemName: "iphone.radiowaves.left.and.right")
+            case .importFile:
+                cfg.text = L("Import Pairing File")
+                cfg.image = UIImage(systemName: "doc.badge.plus")
+            case .exportFile:
+                cfg.text = L("Export Pairing File")
+                cfg.image = UIImage(systemName: "square.and.arrow.up")
             }
             cell.contentConfiguration = cfg
             return cell
+
+        case .connectionAndRecord:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.selectionStyle = isBusy ? .none : .default
+
+            switch managementRows()[indexPath.row] {
+            case .endpoint:
+                cell.accessoryType = .disclosureIndicator
+                let detail = environment.realEngine?.pairingDetail
+                let host = detail?.hostIP ?? "10.7.0.1"
+                let port = (detail?.rpPort.isEmpty == false) ? detail!.rpPort : L("Auto Port")
+                var cfg = UIListContentConfiguration.valueCell()
+                cfg.text = L("Loopback Endpoint")
+                cfg.textProperties.color = ArcaTheme.primaryText
+                cfg.secondaryText = "\(host) · \(port)"
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cell.contentConfiguration = cfg
+                return cell
+
+            case .deleteRecord:
+                cell.accessoryType = .none
+                var cfg = UIListContentConfiguration.cell()
+                cfg.text = L("Delete Pairing Record")
+                cfg.textProperties.color = ArcaTheme.errorStatus
+                cfg.textProperties.alignment = .center
+                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+                cell.contentConfiguration = cfg
+                return cell
+            }
         }
     }
 
@@ -378,28 +305,56 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let engine = environment.realEngine, !engine.pairingDetail.isBusy else { return }
+        guard let sec = Section(rawValue: indexPath.section) else { return }
 
-        let row = primaryRows()[indexPath.row]
-        switch row {
-        case .repairOrImport:
+        switch sec {
+        case .deviceStatus:
+            if case .udid(let udid) = statusRows()[indexPath.row] {
+                UIPasteboard.general.string = udid
+                ArcaTheme.lightImpactHaptic()
+                copiedUDIDFeedback = true
+                tableView.reloadRows(at: [indexPath], with: .none)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                    self?.copiedUDIDFeedback = false
+                    self?.tableView.reloadData()
+                }
+            }
+
+        case .pairingActions:
+            guard let engine = environment.realEngine, !engine.pairingDetail.isBusy else { return }
             ArcaTheme.lightImpactHaptic()
-            presentPairingDocumentPicker()
+            switch actionRows()[indexPath.row] {
+            case .selfPair:
+                presentSelfPairConfirmation()
+            case .importFile:
+                presentPairingDocumentPicker()
+            case .exportFile:
+                presentPairingExport(engine: engine)
+            }
 
-        case .testConnection:
-            ArcaTheme.lightImpactHaptic()
-            let detail = engine.pairingDetail
-            awaitingManualTestResult = true
-            inlineTestState = .testing
-            tableView.reloadSections(IndexSet(integer: 0), with: .fade)
-            engine.verifyLoopbackConnection(host: detail.hostIP, port: detail.rpPort, forceD13: true)
-
-        case .testResult:
-            break
+        case .connectionAndRecord:
+            guard let engine = environment.realEngine, !engine.pairingDetail.isBusy else { return }
+            switch managementRows()[indexPath.row] {
+            case .endpoint:
+                presentEndpointEditorAlert()
+            case .deleteRecord:
+                presentDeleteConfirmation()
+            }
         }
     }
 
-    // MARK: - Power-User Dialogs
+    // MARK: - Actions
+
+    private func triggerConnectionTest() {
+        guard let engine = environment.realEngine, !engine.pairingDetail.isBusy else { return }
+        ArcaTheme.lightImpactHaptic()
+        inlineErrorMessage = nil
+        testSuccessFlash = false
+        awaitingManualTestResult = true
+        tableView.reloadSections(IndexSet(integer: Section.deviceStatus.rawValue), with: .none)
+        let detail = engine.pairingDetail
+        engine.verifyLoopbackConnection(host: detail.hostIP, port: detail.rpPort, forceD13: true)
+    }
 
     private func presentSelfPairConfirmation() {
         guard let engine = environment.realEngine else { return }
@@ -410,17 +365,18 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: L("Start Pairing"), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: L("Start Pairing"), style: .default) { [weak self] _ in
+            self?.inlineErrorMessage = nil
             engine.runSelfPairing(host: detail.hostIP, port: detail.rpPort)
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    private func presentAdvancedEndpointAlert() {
+    private func presentEndpointEditorAlert() {
         guard let engine = environment.realEngine else { return }
         let detail = engine.pairingDetail
         let alert = UIAlertController(
-            title: L("Advanced Endpoint"),
+            title: L("Loopback Endpoint"),
             message: L("Default loopback IP is 10.7.0.1. Leave port blank for automatic discovery."),
             preferredStyle: .alert
         )
@@ -445,7 +401,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             let host = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let port = alert.textFields?[1].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             engine.updatePairingEndpoint(host: host.isEmpty ? "10.7.0.1" : host, port: port)
-            self?.refreshMoreMenu()
+            self?.tableView.reloadData()
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
@@ -459,8 +415,9 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         )
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { [weak self] _ in
-            self?.inlineTestState = .none
+            self?.inlineErrorMessage = nil
             self?.awaitingManualTestResult = false
+            self?.testSuccessFlash = false
             engine.deletePairingRecord()
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -509,6 +466,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 return
             }
             guard let url = urls.first else { return }
+            self.inlineErrorMessage = nil
             self.environment.realEngine?.importPairingFile(url: url, fromPicker: true)
         }
     }
@@ -517,5 +475,172 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         Task { @MainActor in
             self.cleanupPendingExport()
         }
+    }
+}
+
+// MARK: - Compact Apple-Native Device Status Overview Cell
+
+@MainActor
+private final class DevicePairingStatusCell: UITableViewCell {
+    static let reuseID = "DevicePairingStatusCell"
+
+    private let iconWell = UIView()
+    private let iconView = UIImageView()
+    private let statusDotRing = UIView()
+    private let statusDot = UIView()
+    private let titleLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
+    private let subtitleLabel = ArcaTheme.label(style: .subheadline, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
+    private let testButton = UIButton(type: .system)
+    private let testSpinner = UIActivityIndicatorView(style: .medium)
+
+    private var onTestTapped: (() -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        backgroundColor = ArcaTheme.groupedSurfaceBackground
+
+        iconWell.translatesAutoresizingMaskIntoConstraints = false
+        iconWell.backgroundColor = ArcaTheme.subtleFill
+        iconWell.layer.cornerCurve = .continuous
+        iconWell.layer.cornerRadius = 12
+        updateHairline()
+
+        let symCfg = UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)
+        iconView.image = UIImage(systemName: "iphone.gen3", withConfiguration: symCfg)
+        iconView.tintColor = ArcaTheme.primaryText
+        iconView.contentMode = .scaleAspectFit
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconWell.addSubview(iconView)
+
+        statusDotRing.translatesAutoresizingMaskIntoConstraints = false
+        statusDotRing.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        statusDotRing.layer.cornerRadius = 7
+
+        statusDot.translatesAutoresizingMaskIntoConstraints = false
+        statusDot.layer.cornerRadius = 4.5
+        statusDotRing.addSubview(statusDot)
+
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        testButton.translatesAutoresizingMaskIntoConstraints = false
+        testButton.setContentHuggingPriority(.required, for: .horizontal)
+        testButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        testButton.addAction(UIAction { [weak self] _ in
+            self?.onTestTapped?()
+        }, for: .touchUpInside)
+
+        testSpinner.hidesWhenStopped = true
+        testSpinner.color = ArcaTheme.accent
+        testSpinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+        testSpinner.isUserInteractionEnabled = false
+        testSpinner.translatesAutoresizingMaskIntoConstraints = false
+        testButton.addSubview(testSpinner)
+
+        contentView.addSubview(iconWell)
+        contentView.addSubview(statusDotRing)
+        contentView.addSubview(textStack)
+        contentView.addSubview(testButton)
+
+        NSLayoutConstraint.activate([
+            iconWell.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            iconWell.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            iconWell.widthAnchor.constraint(equalToConstant: 44),
+            iconWell.heightAnchor.constraint(equalToConstant: 44),
+
+            iconView.centerXAnchor.constraint(equalTo: iconWell.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconWell.centerYAnchor),
+
+            statusDotRing.widthAnchor.constraint(equalToConstant: 14),
+            statusDotRing.heightAnchor.constraint(equalToConstant: 14),
+            statusDotRing.trailingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 3),
+            statusDotRing.bottomAnchor.constraint(equalTo: iconWell.bottomAnchor, constant: 3),
+
+            statusDot.widthAnchor.constraint(equalToConstant: 9),
+            statusDot.heightAnchor.constraint(equalToConstant: 9),
+            statusDot.centerXAnchor.constraint(equalTo: statusDotRing.centerXAnchor),
+            statusDot.centerYAnchor.constraint(equalTo: statusDotRing.centerYAnchor),
+
+            textStack.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 14),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -14),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: testButton.leadingAnchor, constant: -10),
+
+            testButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            testButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            testButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 62),
+            testButton.heightAnchor.constraint(equalToConstant: 30),
+
+            testSpinner.centerXAnchor.constraint(equalTo: testButton.centerXAnchor),
+            testSpinner.centerYAnchor.constraint(equalTo: testButton.centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        updateHairline()
+    }
+
+    private func updateHairline() {
+        let scale = max(traitCollection.displayScale, 2.0)
+        iconWell.layer.borderWidth = 1.0 / scale
+        iconWell.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
+    }
+
+    func configure(
+        title: String,
+        subtitle: String,
+        subtitleColor: UIColor,
+        dotColor: UIColor,
+        canTest: Bool,
+        isTesting: Bool,
+        showSuccessFlash: Bool,
+        onTestTapped: @escaping () -> Void
+    ) {
+        self.onTestTapped = onTestTapped
+        titleLabel.text = title
+        subtitleLabel.text = subtitle
+        subtitleLabel.textColor = subtitleColor
+        statusDot.backgroundColor = dotColor
+
+        var cfg = UIButton.Configuration.filled()
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 13, bottom: 5, trailing: 13)
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .footnote, weight: .semibold)
+            return out
+        }
+
+        if isTesting {
+            cfg.title = " "
+            cfg.baseBackgroundColor = ArcaTheme.subtleFill
+            cfg.baseForegroundColor = ArcaTheme.accent
+            testSpinner.startAnimating()
+            testButton.isEnabled = false
+        } else if showSuccessFlash {
+            cfg.title = nil
+            let checkCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+            cfg.image = UIImage(systemName: "checkmark", withConfiguration: checkCfg)
+            cfg.baseBackgroundColor = ArcaTheme.successStatus.withAlphaComponent(0.18)
+            cfg.baseForegroundColor = ArcaTheme.successStatus
+            testSpinner.stopAnimating()
+            testButton.isEnabled = canTest
+        } else {
+            cfg.title = L("Test")
+            cfg.baseBackgroundColor = ArcaTheme.accentTintFill
+            cfg.baseForegroundColor = ArcaTheme.accent
+            testSpinner.stopAnimating()
+            testButton.isEnabled = canTest
+        }
+        testButton.configuration = cfg
     }
 }

@@ -3140,6 +3140,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     self.installedApps = items
                     self.activeSlots = slots
                     ArcaManagedAppStore.saveCachedInstalledApps(items)
+                    if ArcaAutoRefreshManager.shared.settings.expiryReminderEnabled {
+                        ArcaAutoRefreshManager.shared.rescheduleExpiryReminders(for: items)
+                    }
                     if !self.deviceState.isConnected {
                         self.deviceState = .connected(
                             deviceName: "本机 iPhone",

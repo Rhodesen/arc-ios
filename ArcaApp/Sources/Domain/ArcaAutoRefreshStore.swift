@@ -71,6 +71,30 @@ struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
     var autoRetryOnFailure: Bool = true
     var notificationPolicy: ArcaAutoRefreshNotificationPolicy = .failuresAndExpiring
     var excludedBundleIDs: [String] = []
+    var expiryReminderEnabled: Bool = false
+    var expiryReminderLeadHours: Int = 24
+
+    enum CodingKeys: String, CodingKey {
+        case isEnabled, frequency, customThresholdDays, wifiOnly, chargingOnly
+        case autoRetryOnFailure, notificationPolicy, excludedBundleIDs
+        case expiryReminderEnabled, expiryReminderLeadHours
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        frequency = try c.decodeIfPresent(ArcaAutoRefreshFrequency.self, forKey: .frequency) ?? .daily
+        customThresholdDays = try c.decodeIfPresent(Int.self, forKey: .customThresholdDays) ?? 5
+        wifiOnly = try c.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
+        chargingOnly = try c.decodeIfPresent(Bool.self, forKey: .chargingOnly) ?? false
+        autoRetryOnFailure = try c.decodeIfPresent(Bool.self, forKey: .autoRetryOnFailure) ?? true
+        notificationPolicy = try c.decodeIfPresent(ArcaAutoRefreshNotificationPolicy.self, forKey: .notificationPolicy) ?? .failuresAndExpiring
+        excludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? []
+        expiryReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .expiryReminderEnabled) ?? false
+        expiryReminderLeadHours = try c.decodeIfPresent(Int.self, forKey: .expiryReminderLeadHours) ?? 24
+    }
 
     var effectiveThresholdDays: Int? {
         frequency.thresholdDays(customDays: customThresholdDays)
@@ -224,6 +248,69 @@ final class ArcaAutoRefreshManager {
             return L("Retry Pending")
         }
         return settings.compactSettingsLabel
+    }
+
+    var notificationsBadgeText: String {
+        if notificationAuthStatus == .denied && (settings.expiryReminderEnabled || settings.notificationPolicy != .off) {
+            return L("System Disabled")
+        }
+        if settings.expiryReminderEnabled || settings.notificationPolicy != .off {
+            return L("On")
+        }
+        return L("Off")
+    }
+
+    private(set) var scheduledExpiryReminderCount: Int = 0
+
+    func rescheduleExpiryReminders(for apps: [InstalledAppItem]) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { [weak self] requests in
+            let oldIDs = requests.map(\.identifier).filter { $0.hasPrefix("arca.expiry.") }
+            if !oldIDs.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: oldIDs)
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.settings.expiryReminderEnabled else {
+                    self.scheduledExpiryReminderCount = 0
+                    self.notifyChange()
+                    return
+                }
+                let leadHours = self.settings.expiryReminderLeadHours
+                let leadSeconds = TimeInterval(leadHours * 3600)
+                let leadLabel: String
+                switch leadHours {
+                case 48: leadLabel = L("2 days")
+                case 24: leadLabel = L("1 day")
+                default: leadLabel = L("%lld hours", leadHours)
+                }
+
+                let now = Date()
+                var count = 0
+                for app in apps {
+                    guard case .expirationDate(let expDate) = app.validitySource else { continue }
+                    let fireDate = expDate.addingTimeInterval(-leadSeconds)
+                    guard fireDate > now.addingTimeInterval(60) else { continue }
+
+                    let content = UNMutableNotificationContent()
+                    content.title = L("App Expiring Soon")
+                    content.body = L("%@ will expire in %@. Open Arca to refresh it.", app.name, leadLabel)
+                    content.sound = .default
+
+                    let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    let req = UNNotificationRequest(
+                        identifier: "arca.expiry.\(app.id)",
+                        content: content,
+                        trigger: trigger
+                    )
+                    center.add(req, withCompletionHandler: nil)
+                    count += 1
+                }
+                self.scheduledExpiryReminderCount = count
+                self.notifyChange()
+            }
+        }
     }
 
     // MARK: - Lifecycle, Network & Background Task Hooks

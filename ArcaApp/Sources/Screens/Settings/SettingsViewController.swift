@@ -216,12 +216,12 @@ final class SettingsViewController: UITableViewController {
                 ),
                 RowSpec(
                     title: L("Notifications"),
-                    detail: ArcaAutoRefreshManager.shared.settings.notificationPolicy.localizedTitle,
+                    detail: ArcaAutoRefreshManager.shared.notificationsBadgeText,
                     symbol: "bell.fill",
                     iconTopHex: 0xE67E66,
                     iconBottomHex: 0xCC5B43,
                     action: { [weak self] in
-                        self?.pushAutoRefreshScreen()
+                        self?.pushNotificationsScreen()
                     }
                 ),
                 RowSpec(
@@ -294,6 +294,12 @@ final class SettingsViewController: UITableViewController {
 
     private func pushAutoRefreshScreen() {
         let vc = AutoRefreshSettingsViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func pushNotificationsScreen() {
+        let vc = NotificationsSettingsViewController(environment: environment)
         vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }

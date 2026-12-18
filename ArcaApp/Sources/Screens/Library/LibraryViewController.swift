@@ -223,6 +223,9 @@ final class LibraryViewController: UIViewController {
                 canRenew: self.environment.store.canRenew,
                 onRenew: { [weak self] in
                     self?.environment.store.renewApp(id: app.id)
+                },
+                onCancelRenew: { [weak self] in
+                    self?.environment.store.cancelSubTask(id: app.id)
                 }
             )
         }
