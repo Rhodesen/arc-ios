@@ -504,8 +504,11 @@ final class AccountLoginViewController: UIViewController {
         var cfg = UIButton.Configuration.filled()
         cfg.title = titleText
         cfg.cornerStyle = .capsule
+        let activeForeground = UIColor { traits in
+            traits.userInterfaceStyle == .dark ? .black : .white
+        }
         cfg.baseBackgroundColor = canTap ? ArcaTheme.accent : ArcaTheme.groupedSurfaceBackground
-        cfg.baseForegroundColor = canTap ? .black : ArcaTheme.tertiaryText
+        cfg.baseForegroundColor = canTap ? activeForeground : ArcaTheme.tertiaryText
         cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
             out.font = ArcaTheme.font(for: .body, weight: .semibold)

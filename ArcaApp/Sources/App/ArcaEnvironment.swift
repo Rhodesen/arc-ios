@@ -6,9 +6,11 @@ import UIKit
 final class ArcaEnvironment {
     static let shared = ArcaEnvironment()
 
+    private static let appearancePreferenceKey = "arca.appearance.preference.v1"
+
     let featureFlags: ArcaFeatureFlags
     private(set) var store: ArcaStoreProviding
-    private(set) var appearancePreference: ArcaAppearancePreference = .dark
+    private(set) var appearancePreference: ArcaAppearancePreference
     private var observers: [UUID: () -> Void] = [:]
 
     var realEngine: ArcaRealEngineControlling? {
@@ -25,6 +27,12 @@ final class ArcaEnvironment {
 
     init(featureFlags: ArcaFeatureFlags = ArcaFeatureFlags()) {
         self.featureFlags = featureFlags
+        if UserDefaults.standard.object(forKey: Self.appearancePreferenceKey) != nil,
+           let saved = ArcaAppearancePreference(rawValue: UserDefaults.standard.integer(forKey: Self.appearancePreferenceKey)) {
+            self.appearancePreference = saved
+        } else {
+            self.appearancePreference = .system
+        }
         #if ARCA_REAL_ENGINE
         self.store = ArcaRealEngineStore()
         #elseif ARCA_PREVIEW_MODE
@@ -77,6 +85,7 @@ final class ArcaEnvironment {
 
     func setAppearance(_ pref: ArcaAppearancePreference, in window: UIWindow?) {
         appearancePreference = pref
+        UserDefaults.standard.set(pref.rawValue, forKey: Self.appearancePreferenceKey)
         window?.overrideUserInterfaceStyle = pref.userInterfaceStyle
         notifyObservers()
     }
