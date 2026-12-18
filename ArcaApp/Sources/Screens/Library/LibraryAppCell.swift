@@ -9,7 +9,9 @@ import UIKit
 ///   restrained green checkmark on completion — all within a stable capsule footprint.
 /// - Card tap does nothing; long-press opens native context menu.
 @MainActor
-final class LibraryAppCell: UICollectionViewCell {
+final class LibraryAppCell: UITableViewCell {
+
+    static let reuseID = "ArcaLibraryAppCell"
 
     var cardPreviewView: UIView { cardSurfaceView }
 
@@ -26,8 +28,8 @@ final class LibraryAppCell: UICollectionViewCell {
     private var onCancelRenewTap: (() -> Void)?
     private var isCurrentlyRenewing = false
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
         setupViews()
         applyCardSurface()
     }
@@ -56,6 +58,8 @@ final class LibraryAppCell: UICollectionViewCell {
     }
 
     private func setupViews() {
+        selectionStyle = .none
+        backgroundColor = .clear
         backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear
 
@@ -91,10 +95,10 @@ final class LibraryAppCell: UICollectionViewCell {
         cardSurfaceView.addSubview(renewButton)
 
         NSLayoutConstraint.activate([
-            cardSurfaceView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            cardSurfaceView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            cardSurfaceView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            cardSurfaceView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            cardSurfaceView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+            cardSurfaceView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            cardSurfaceView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            cardSurfaceView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
 
             iconContainer.leadingAnchor.constraint(equalTo: cardSurfaceView.leadingAnchor, constant: 15),
             iconContainer.centerYAnchor.constraint(equalTo: cardSurfaceView.centerYAnchor),
