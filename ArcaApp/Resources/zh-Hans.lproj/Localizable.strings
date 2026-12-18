@@ -442,3 +442,12 @@
 "Keep exported pairing files private." = "请妥善保管导出的配对文件，不要分享给他人。";
 "You can remove the saved pairing record in Device Pairing." = "可前往「设备配对」删除本机保存的配对记录。";
 "Could not open licenses." = "无法打开开源许可声明。";
+"On This iPhone" = "保存在本机";
+"Signing Keys" = "签名私钥";
+"Network Access" = "网络访问";
+"Account & Services" = "账户与服务";
+"Run a Check" = "手动检测";
+"Preview data is separate from your real account." = "预览数据与真实账户相互独立。";
+"Auto-Refresh History" = "自动续签记录";
+"Checking…" = "正在检测…";
+"Sign in first to check your session." = "请先登录 Apple 账户，再验证会话。";

@@ -41,6 +41,10 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         return f
     }()
 
+    static func runHistoryScreen(environment: ArcaEnvironment) -> AutoRefreshSettingsViewController {
+        AutoRefreshSettingsViewController(environment: environment, page: .history)
+    }
+
     convenience init(environment: ArcaEnvironment) {
         self.init(environment: environment, page: .main)
     }
@@ -388,7 +392,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         case .timing: destination = AutoRefreshSettingsViewController(environment: environment, page: .timing)
         case .advanced: destination = AutoRefreshSettingsViewController(environment: environment, page: .advanced)
         case .guide: destination = AutoRefreshSettingsViewController(environment: environment, page: .guide)
-        case .history: destination = AutoRefreshSettingsViewController(environment: environment, page: .history)
+        case .history: destination = Self.runHistoryScreen(environment: environment)
         case .notifications: destination = NotificationsSettingsViewController(environment: environment)
         case .openShortcuts:
             if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
