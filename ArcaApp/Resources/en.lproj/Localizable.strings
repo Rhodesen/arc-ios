@@ -434,3 +434,11 @@
 "Choose a daily time" = "Choose a daily time";
 "In Shortcuts, open Automation and choose Time of Day. Select Daily and Run Immediately." = "In Shortcuts, open Automation and choose Time of Day. Select Daily and Run Immediately.";
 "Choose Auto-Refresh Rules. Arca checks expiry and app selection, so no extra filters are needed." = "Choose Auto-Refresh Rules. Arca checks expiry and app selection, so no extra filters are needed.";
+"Connection Diagnostics" = "Connection Diagnostics";
+"Manage, sign and refresh apps on your iPhone." = "Manage, sign and refresh apps on your iPhone.";
+"Arca uses Apple services to sign in." = "Arca uses Apple services to sign in.";
+"The server does not receive your Apple password or verification codes." = "The server does not receive your Apple password or verification codes.";
+"Pairing File" = "Pairing File";
+"Keep exported pairing files private." = "Keep exported pairing files private.";
+"You can remove the saved pairing record in Device Pairing." = "You can remove the saved pairing record in Device Pairing.";
+"Could not open licenses." = "Could not open licenses.";

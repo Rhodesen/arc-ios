@@ -17,14 +17,12 @@ final class SettingsViewController: UITableViewController {
         case account
         case deviceAndSigning
         case preferences
-        case securityAndOther
 
         var headerTitle: String? {
             switch self {
             case .account: return nil
             case .deviceAndSigning: return L("Device & Signing")
             case .preferences: return L("Preferences")
-            case .securityAndOther: return L("Security & About")
             }
         }
     }
@@ -286,45 +284,9 @@ final class SettingsViewController: UITableViewController {
                         self?.pushAutoRefreshScreen()
                     }
                 ),
-            ]
-
-        case .securityAndOther:
-            let modeDetail = environment.isPreviewModeAvailable ? store.mode.displayLabel : nil
-            return [
-                RowSpec(
-                    title: L("Privacy & Security"),
-                    detail: nil,
-                    symbol: "hand.raised.fill",
-                    iconTopHex: 0x5B92E8,
-                    iconBottomHex: 0x3A6FC8,
-                    action: { [weak self] in
-                        guard let self else { return }
-                        let hasEngine = (self.environment.realEngine != nil)
-                        self.pushInfoScreen(
-                            title: L("Privacy & Security"),
-                            rows: [
-                                (L("Credential Storage"), hasEngine ? L("On-Device Keychain") : L("Not Linked")),
-                                (L("Private Keys"), L("Never leave this device")),
-                                (L("Anisette Boundary"), L("No password or 2FA codes sent")),
-                                (L("Telemetry"), L("None")),
-                            ],
-                            footer: L("Arca authenticates directly with Apple and never uploads your credentials, private keys, or pairing records.")
-                        )
-                    }
-                ),
-                RowSpec(
-                    title: L("Diagnostics & Logs"),
-                    detail: modeDetail,
-                    symbol: "waveform.path.ecg",
-                    iconTopHex: 0x738294,
-                    iconBottomHex: 0x556272,
-                    action: { [weak self] in
-                        self?.pushDiagnosticsScreen()
-                    }
-                ),
                 RowSpec(
                     title: L("About Arca"),
-                    detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0",
+                    detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                     symbol: "info.circle.fill",
                     iconTopHex: 0x5BAAD9,
                     iconBottomHex: 0x3988B8,
@@ -364,12 +326,6 @@ final class SettingsViewController: UITableViewController {
 
     private func pushAboutScreen() {
         let vc = SettingsAboutViewController(environment: environment)
-        vc.hidesBottomBarWhenPushed = true
-        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
-    }
-
-    private func pushDiagnosticsScreen() {
-        let vc = SettingsDiagnosticsViewController(environment: environment)
         vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }
@@ -675,7 +631,7 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = L("Diagnostics & Logs")
+        title = L("Connection Diagnostics")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -684,6 +640,17 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         observerID = environment.addObserver { [weak self] in
             self?.tableView.reloadData()
         }
+    }
+
+    private var environmentRows: [(String, String)] {
+        let bundle = Bundle.main
+        return [
+            (L("System Version"), UIDevice.current.systemVersion),
+            (L("Bundle ID"), bundle.bundleIdentifier ?? L("Unavailable")),
+            (L("Minimum iOS"), bundle.infoDictionary?["MinimumOSVersion"] as? String ?? L("Unavailable")),
+            (L("Data Source"), environment.store.mode.displayLabel),
+            (L("Liquid Glass Path"), glassRuntimeStatus()),
+        ]
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -699,10 +666,10 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             switch section {
             case 0: return 4
             case 1: return 2
-            default: return 3
+            default: return environmentRows.count
             }
         }
-        return 3
+        return environmentRows.count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -799,12 +766,7 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             }
         }
 
-        let rows: [(String, String)] = [
-            (L("System Version"), UIDevice.current.systemVersion),
-            (L("Liquid Glass Path"), glassRuntimeStatus()),
-            (L("Data Source"), environment.store.mode.displayLabel),
-        ]
-        let item = rows[indexPath.row]
+        let item = environmentRows[indexPath.row]
         var cfg = UIListContentConfiguration.valueCell()
         cfg.text = item.0
         cfg.secondaryText = item.1
@@ -851,8 +813,10 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 private final class SettingsDetailInfoViewController: UITableViewController {
     private let rows: [(String, String)]
     private let footerText: String
+    private let stacked: Bool
 
-    init(title: String, rows: [(String, String)], footer: String) {
+    init(title: String, rows: [(String, String)], footer: String, stacked: Bool = false) {
+        self.stacked = stacked
         self.rows = rows
         self.footerText = footer
         super.init(style: .insetGrouped)
@@ -882,7 +846,9 @@ private final class SettingsDetailInfoViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "InfoCell", for: indexPath)
         let row = rows[indexPath.row]
-        var cfg = UIListContentConfiguration.valueCell()
+        var cfg = stacked ? UIListContentConfiguration.subtitleCell() : UIListContentConfiguration.valueCell()
+        cfg.secondaryTextProperties.numberOfLines = 0
+        cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
         cfg.text = row.0
         cfg.secondaryText = row.1
         cell.contentConfiguration = cfg
@@ -1008,81 +974,149 @@ private final class SettingsCertificatesViewController: UITableViewController {
 @MainActor
 private final class SettingsAboutViewController: UITableViewController {
     private let environment: ArcaEnvironment
-    private let hasNotices: Bool
+    private enum Item {
+        case privacy, diagnostics, licenses(URL)
+
+        var label: (title: String, symbol: String) {
+            switch self {
+            case .privacy: return (L("Privacy & Security"), "hand.raised")
+            case .diagnostics: return (L("Connection Diagnostics"), "waveform.path.ecg")
+            case .licenses: return (L("Open Source Licenses"), "doc.text")
+            }
+        }
+    }
+
+    private let items: [Item]
+    private let identity = UIStackView()
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
-        self.hasNotices = Bundle.main.url(forResource: "Notices", withExtension: "txt") != nil
+        var rows: [Item] = [.privacy, .diagnostics]
+        if let url = Bundle.main.url(forResource: "Notices", withExtension: "txt") {
+            rows.append(.licenses(url))
+        }
+        items = rows
         super.init(style: .insetGrouped)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic UIKit only")
-    }
+    required init?(coder: NSCoder) { fatalError("Programmatic UIKit only") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = L("About Arca")
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AboutCell")
+        configureIdentity()
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int {
-        hasNotices ? 2 : 1
+    private func configureIdentity() {
+        identity.axis = .vertical
+        identity.alignment = .center
+        identity.spacing = 6
+        identity.isLayoutMarginsRelativeArrangement = true
+        identity.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 28, leading: 28, bottom: 8, trailing: 28)
+        let info = Bundle.main.infoDictionary ?? [:]
+        let icons = info["CFBundleIcons"] as? [String: Any]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        if let name = (primary?["CFBundleIconFiles"] as? [String])?.last,
+           let image = UIImage(named: name) {
+            let icon = UIImageView(image: image)
+            icon.layer.cornerCurve = .continuous
+            icon.layer.cornerRadius = 18
+            icon.clipsToBounds = true
+            icon.isAccessibilityElement = false
+            identity.addArrangedSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.heightAnchor.constraint(equalToConstant: 80),
+                icon.widthAnchor.constraint(equalTo: icon.heightAnchor),
+            ])
+            identity.setCustomSpacing(14, after: icon)
+        }
+        let name = ArcaTheme.label("Arca", style: .title1, weight: .bold)
+        name.accessibilityTraits.insert(.header)
+        identity.addArrangedSubview(name)
+        if let version = info["CFBundleShortVersionString"] as? String {
+            let build = (info["CFBundleVersion"] as? String).map { " (\($0))" } ?? ""
+            let label = ArcaTheme.label(L("Version") + " " + version + build, style: .subheadline, color: ArcaTheme.secondaryText)
+            label.textAlignment = .center
+            identity.addArrangedSubview(label)
+            identity.setCustomSpacing(16, after: label)
+        }
+        let summary = ArcaTheme.label(L("Manage, sign and refresh apps on your iPhone."), style: .body, color: ArcaTheme.secondaryText)
+        summary.textAlignment = .center
+        identity.addArrangedSubview(summary)
+        sizeIdentity()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        sizeIdentity()
+    }
+
+    private func sizeIdentity() {
+        let width = tableView.bounds.width
+        guard width > 0 else { return }
+        let height = ceil(identity.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        ).height)
+        guard identity.frame.width != width || identity.frame.height != height else { return }
+        identity.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        tableView.tableHeaderView = identity
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 5 : 1
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 0 ? "Lightweight · Powerful · Free · Flexible" : nil
+        items.count
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "AboutCell", for: indexPath)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-
-        if indexPath.section == 1 {
-            cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = L("Open Source Licenses (Notices.txt)")
-            cfg.textProperties.color = ArcaTheme.accent
-            cell.contentConfiguration = cfg
-            return cell
-        }
-
-        cell.selectionStyle = .none
-        cell.accessoryType = .none
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.arca.app"
-        let engineMode = environment.realEngine != nil ? L("Integrated (D13 · P04 · P05 · P06)") : L("Standalone UI")
-        let rows: [(String, String)] = [
-            (L("Version"), version),
-            (L("Bundle ID"), bundleID),
-            (L("Engine"), engineMode),
-            (L("UI Architecture"), L("Pure UIKit · Native Liquid Glass")),
-            (L("Minimum iOS"), "iOS 16.0"),
-        ]
-        var cfg = UIListContentConfiguration.valueCell()
-        cfg.text = rows[indexPath.row].0
-        cfg.secondaryText = rows[indexPath.row].1
+        let label = items[indexPath.row].label
+        var cfg = UIListContentConfiguration.cell()
+        cfg.text = label.title
+        cfg.textProperties.color = ArcaTheme.primaryText
+        cfg.image = UIImage(systemName: label.symbol)
+        cfg.imageProperties.tintColor = ArcaTheme.accent
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
         cell.contentConfiguration = cfg
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        cell.accessoryType = .disclosureIndicator
         return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section == 1,
-              let url = Bundle.main.url(forResource: "Notices", withExtension: "txt"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let viewer = NoticesTextViewController(text: text)
-        viewer.hidesBottomBarWhenPushed = true
-        navigationController?.pushViewController(viewer, animated: !UIAccessibility.isReduceMotionEnabled)
+        let next: UIViewController
+        switch items[indexPath.row] {
+        case .privacy:
+            next = SettingsDetailInfoViewController(
+                title: L("Privacy & Security"),
+                rows: [
+                    (L("Apple Account"), L("Arca uses Apple services to sign in.")),
+                    (L("Credential Storage"), environment.realEngine == nil ? L("Not Linked") : L("On-Device Keychain")),
+                    (L("Anisette Service"), L("The server does not receive your Apple password or verification codes.")),
+                    (L("Private Keys"), L("Never leave this device")),
+                    (L("Pairing File"), L("Keep exported pairing files private.")),
+                    (L("Telemetry"), L("None")),
+                ],
+                footer: L("You can remove the saved pairing record in Device Pairing."),
+                stacked: true
+            )
+        case .diagnostics:
+            next = SettingsDiagnosticsViewController(environment: environment)
+        case .licenses(let url):
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                let alert = UIAlertController(title: L("Could not open licenses."), message: nil, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L("OK"), style: .default))
+                present(alert, animated: true)
+                return
+            }
+            next = NoticesTextViewController(text: text)
+        }
+        navigationController?.pushViewController(next, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }
 
@@ -1109,7 +1143,8 @@ private final class NoticesTextViewController: UIViewController {
         textView.translatesAutoresizingMaskIntoConstraints = false
         textView.backgroundColor = ArcaTheme.canvasBackground
         textView.textColor = ArcaTheme.secondaryText
-        textView.font = UIFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        textView.font = UIFont.preferredFont(forTextStyle: .footnote)
+        textView.adjustsFontForContentSizeCategory = true
         textView.isEditable = false
         textView.text = text
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)

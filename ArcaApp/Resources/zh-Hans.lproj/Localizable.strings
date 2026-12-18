@@ -434,3 +434,11 @@
 "Choose a daily time" = "选择每天的检查时间";
 "In Shortcuts, open Automation and choose Time of Day. Select Daily and Run Immediately." = "打开「快捷指令」→「自动化」，新建「特定时间」自动化，选择「每天」和「立即运行」。";
 "Choose Auto-Refresh Rules. Arca checks expiry and app selection, so no extra filters are needed." = "模式保留「自动续签规则」。Arca 会检查有效期和续签范围，无需重复设置条件。";
+"Connection Diagnostics" = "连接诊断";
+"Manage, sign and refresh apps on your iPhone." = "在 iPhone 上管理、签名和续签应用。";
+"Arca uses Apple services to sign in." = "登录时，Arca 通过 Apple 服务验证你的账户。";
+"The server does not receive your Apple password or verification codes." = "Arca 不会向此服务器发送 Apple 账户密码或验证码。";
+"Pairing File" = "配对文件";
+"Keep exported pairing files private." = "请妥善保管导出的配对文件，不要分享给他人。";
+"You can remove the saved pairing record in Device Pairing." = "可前往「设备配对」删除本机保存的配对记录。";
+"Could not open licenses." = "无法打开开源许可声明。";
