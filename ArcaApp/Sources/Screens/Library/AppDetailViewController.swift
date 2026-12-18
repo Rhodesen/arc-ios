@@ -46,7 +46,7 @@ final class AppDetailViewController: UITableViewController {
     }
 
     private func refreshHeader() {
-        title = app?.name ?? "应用详情"
+        title = app?.name ?? L("App Details")
         guard let app else {
             tableView.tableHeaderView = nil
             return
@@ -63,7 +63,7 @@ final class AppDetailViewController: UITableViewController {
         iconView.image = ArcaTheme.resolveAppIcon(app.icon, size: 64)
 
         let nameLabel = ArcaTheme.label(app.name, style: .title2, weight: .bold)
-        let versionLabel = ArcaTheme.label("版本 \(app.version) · \(app.bundleIdentifier)", style: .footnote, color: ArcaTheme.secondaryText)
+        let versionLabel = ArcaTheme.label("\(L("Version")) \(app.version) · \(app.bundleIdentifier)", style: .footnote, color: ArcaTheme.secondaryText)
 
         let textCol = UIStackView(arrangedSubviews: [nameLabel, versionLabel])
         textCol.axis = .vertical
@@ -104,7 +104,7 @@ final class AppDetailViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "签名与有效期" : nil
+        section == 0 ? L("Signing & Validity") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -115,7 +115,7 @@ final class AppDetailViewController: UITableViewController {
             var cfg = UIListContentConfiguration.valueCell()
             switch indexPath.row {
             case 0:
-                cfg.text = "剩余有效期"
+                cfg.text = L("Remaining Validity")
                 let status = app.validityStatus()
                 cfg.secondaryText = status.detailText
                 switch status {
@@ -127,15 +127,15 @@ final class AppDetailViewController: UITableViewController {
                     break
                 }
             case 1:
-                cfg.text = "签名团队"
+                cfg.text = L("Signing Team")
                 cfg.secondaryText = app.teamName
             case 2:
-                cfg.text = "Bundle ID"
+                cfg.text = L("Bundle ID")
                 cfg.secondaryText = app.bundleIdentifier
             default:
-                cfg.text = "续签状态"
+                cfg.text = L("Refresh Status")
                 switch app.renewalState {
-                case .idle: cfg.secondaryText = "待命"
+                case .idle: cfg.secondaryText = L("Ready")
                 case .renewing(_, let stage): cfg.secondaryText = stage
                 case .succeeded(let note): cfg.secondaryText = note
                 case .failed(let reason): cfg.secondaryText = reason
@@ -150,7 +150,7 @@ final class AppDetailViewController: UITableViewController {
             var cfg = cell.defaultContentConfiguration()
             let isRenewing: Bool
             if case .renewing = app.renewalState { isRenewing = true } else { isRenewing = false }
-            cfg.text = isRenewing ? "正在执行续签..." : "立即续签此应用"
+            cfg.text = isRenewing ? L("Refreshing…") : L("Refresh This App Now")
             cfg.image = UIImage(systemName: "arrow.clockwise")
             cfg.textProperties.color = (environment.store.canRenew && !isRenewing) ? ArcaTheme.accent : ArcaTheme.tertiaryText
             cfg.imageProperties.tintColor = (environment.store.canRenew && !isRenewing) ? ArcaTheme.accent : ArcaTheme.tertiaryText

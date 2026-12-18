@@ -8,8 +8,8 @@ enum ArcaDataMode: String, Sendable {
 
     var displayLabel: String {
         switch self {
-        case .live: return "正式模式"
-        case .debugPreview: return "界面预览模式"
+        case .live: return L("Live Mode")
+        case .debugPreview: return L("Preview Mode")
         }
     }
 }
@@ -27,9 +27,9 @@ enum ArcaAppearancePreference: Int, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return L("System")
+        case .light: return L("Light")
+        case .dark: return L("Dark")
         }
     }
 
@@ -135,9 +135,9 @@ enum AccountTier: String, Sendable {
 
     var shortLabel: String {
         switch self {
-        case .freePersonal: return "免费"
-        case .paidDeveloper: return "付费"
-        case .unknown: return "获取中…"
+        case .freePersonal: return L("Free")
+        case .paidDeveloper: return L("Paid")
+        case .unknown: return L("Loading…")
         }
     }
 }
@@ -209,27 +209,27 @@ enum DeviceConnectionState: Sendable, Equatable {
 
     var compactStatusText: String {
         switch self {
-        case .connected(let name, _):
-            return "\(name) · 已连接"
-        case .pairedNotConnected(let name):
-            return "\(name) · 已配对未连接"
+        case .connected:
+            return L("Connected")
+        case .pairedNotConnected:
+            return L("Not Connected")
         case .unpaired:
-            return "设备未配对"
+            return L("Not Paired")
         case .unknown:
-            return "设备状态未知"
+            return L("Unknown")
         }
     }
 
     var detailDescription: String {
         switch self {
         case .connected(let name, let note):
-            return "\(name) 当前已通过回环通道验证在线（\(note)）。"
+            return L("%@ is verified online over loopback (%@).", name, note)
         case .pairedNotConnected(let name):
-            return "已保存 \(name) 的本机配对记录，但当前未建立有效回环连接。已保存配对记录不代表连接成功。"
+            return L("Pairing record saved for %@, but no active loopback connection is established.", name)
         case .unpaired:
-            return "尚未导入或创建本机配对记录。接入 D13 设备服务后，可通过本机配对或导入配对文件建立可信会话。"
+            return L("No pairing record found. Import a pairing file or pair this iPhone to enable local installation.")
         case .unknown:
-            return "尚未检测设备与回环通道状态。"
+            return L("Device loopback status has not been checked yet.")
         }
     }
 
@@ -271,7 +271,7 @@ struct AppIDQuotaSnapshot: Sendable, Equatable {
         if let used, let limit {
             return "App IDs \(used)/\(limit)"
         }
-        return "App IDs 未获取"
+        return L("App IDs Unavailable")
     }
 
     static let unavailable = AppIDQuotaSnapshot(used: nil, limit: nil, records: [])
@@ -321,11 +321,11 @@ enum SigningValidityStatus: Equatable, Sendable {
     var detailText: String {
         switch self {
         case .valid(let days), .expiringSoon(let days):
-            return "剩余 \(days) 天"
+            return L("%lld days left", days)
         case .expired:
-            return "已过期"
+            return L("Expired")
         case .unknown:
-            return "未知（未获取到有效描述文件到期时间）"
+            return L("Unknown")
         }
     }
 }

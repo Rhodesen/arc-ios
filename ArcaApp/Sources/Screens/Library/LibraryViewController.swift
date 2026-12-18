@@ -56,7 +56,7 @@ final class LibraryViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ArcaTheme.canvasBackground
-        navigationItem.title = "资源库"
+        navigationItem.title = L("Library")
         navigationItem.largeTitleDisplayMode = .always
 
         configureBarButtons()
@@ -81,19 +81,19 @@ final class LibraryViewController: UIViewController {
             action: #selector(refreshAllTapped)
         )
         refresh.tintColor = ArcaTheme.accent
-        refresh.accessibilityLabel = "刷新全部应用"
+        refresh.accessibilityLabel = L("Refresh All Apps")
         refresh.accessibilityIdentifier = "arca.library.refreshAll"
 
         let importMenu = UIMenu(children: [
             UIAction(
-                title: "从文件导入 IPA",
+                title: L("Import IPA from Files"),
                 image: UIImage(systemName: "doc.badge.plus")
             ) { [weak self] _ in
                 ArcaTheme.lightImpactHaptic()
                 self?.coordinator?.presentIPAImport()
             },
             UIAction(
-                title: "从 URL 导入 IPA",
+                title: L("Import IPA from URL"),
                 image: UIImage(systemName: "link.badge.plus")
             ) { [weak self] _ in
                 ArcaTheme.lightImpactHaptic()
@@ -107,7 +107,7 @@ final class LibraryViewController: UIViewController {
             menu: importMenu
         )
         add.tintColor = ArcaTheme.accent
-        add.accessibilityLabel = "添加应用"
+        add.accessibilityLabel = L("Add App")
         add.accessibilityIdentifier = "arca.library.add"
 
         self.refreshBarItem = refresh
@@ -233,14 +233,14 @@ final class LibraryViewController: UIViewController {
             let isRealEngine = (self.environment.realEngine != nil)
             let isSignedIn = self.environment.store.account.isSignedIn
             cell.configure(
-                title: isSignedIn ? "当前账户暂无已装应用" : "暂无已安装的应用",
+                title: isSignedIn ? L("No Apps for This Account") : L("No Installed Apps"),
                 subtitle: isRealEngine
                     ? (isSignedIn
-                        ? "仅展示当前 Apple 账户签名的应用；下拉刷新同步，或点击右上角「+」导入 IPA 安装。"
-                        : "请先前往「设置」登录 Apple 账户，仅展示当前账户下的自签应用。")
+                        ? L("Only apps signed by your current Apple Account appear here. Pull to refresh or tap + to import an IPA.")
+                        : L("Sign in to your Apple Account in Settings to view and refresh your sideloaded apps."))
                     : (isLive
-                        ? "点击右上角「+」导入 IPA，或前往「设置」管理账户与设备配对。"
-                        : "当前列表为空。")
+                        ? L("Tap + to import an IPA, or open Settings to manage your account and pairing.")
+                        : L("The list is empty."))
             )
         }
 
@@ -351,7 +351,7 @@ extension LibraryViewController: UICollectionViewDelegate {
         let canRenew = environment.store.canRenew
         return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
             let renewAction = UIAction(
-                title: "续签应用",
+                title: L("Refresh App"),
                 image: UIImage(systemName: "arrow.clockwise"),
                 attributes: canRenew ? [] : [.disabled]
             ) { _ in
@@ -360,14 +360,14 @@ extension LibraryViewController: UICollectionViewDelegate {
             }
 
             let detailAction = UIAction(
-                title: "应用详情",
+                title: L("App Details"),
                 image: UIImage(systemName: "info.circle")
             ) { _ in
                 self?.coordinator?.showAppDetail(appID: app.id, from: self?.navigationController)
             }
 
             let copyIDAction = UIAction(
-                title: "复制 Bundle ID",
+                title: L("Copy Bundle ID"),
                 image: UIImage(systemName: "doc.on.doc")
             ) { _ in
                 UIPasteboard.general.string = app.bundleIdentifier
@@ -377,18 +377,18 @@ extension LibraryViewController: UICollectionViewDelegate {
             var actions: [UIMenuElement] = [renewAction, detailAction, copyIDAction]
             if let engine = self?.environment.realEngine {
                 let uninstallAction = UIAction(
-                    title: "卸载应用",
+                    title: L("Uninstall App"),
                     image: UIImage(systemName: "trash"),
                     attributes: .destructive
                 ) { [weak self] _ in
                     guard let self else { return }
                     let alert = UIAlertController(
-                        title: "卸载「\(app.name)」？",
-                        message: "将从本机移除该应用并清理本地续签存档（应用沙盒数据也将一并删除）。",
+                        title: L("Uninstall \"%@\"?", app.name),
+                        message: L("This removes the app, its sandbox data, and its cached renewal archive from this iPhone."),
                         preferredStyle: .alert
                     )
-                    alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-                    alert.addAction(UIAlertAction(title: "卸载", style: .destructive) { _ in
+                    alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: L("Uninstall"), style: .destructive) { _ in
                         engine.uninstallInstalledApp(bundleID: app.id)
                     })
                     self.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -429,7 +429,7 @@ extension LibraryViewController: UICollectionViewDelegate {
 
 @MainActor
 private final class LibrarySectionCountHeaderView: UICollectionReusableView {
-    private let subtitleLabel = ArcaTheme.label("已安装的应用", style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
+    private let subtitleLabel = ArcaTheme.label(L("Installed Apps"), style: .footnote, weight: .medium, color: ArcaTheme.secondaryText, lines: 1)
     private let badgeView = UIView()
     private let badgeLabel = ArcaTheme.label("0", style: .caption1, weight: .semibold, color: ArcaTheme.secondaryText, lines: 1)
 
@@ -473,7 +473,7 @@ private final class LibrarySectionCountHeaderView: UICollectionReusableView {
 
     func configure(count: Int) {
         badgeLabel.text = "\(count)"
-        badgeView.accessibilityLabel = "已安装 \(count) 个应用"
+        badgeView.accessibilityLabel = L("%lld installed apps", count)
     }
 }
 

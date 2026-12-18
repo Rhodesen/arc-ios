@@ -18,9 +18,9 @@ final class SettingsViewController: UITableViewController {
         var headerTitle: String? {
             switch self {
             case .account: return nil
-            case .deviceAndSigning: return "设备与签名"
-            case .preferences: return "应用偏好"
-            case .securityAndOther: return "安全与其他"
+            case .deviceAndSigning: return L("Device & Signing")
+            case .preferences: return L("Preferences")
+            case .securityAndOther: return L("Security & About")
             }
         }
     }
@@ -55,7 +55,7 @@ final class SettingsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "设置"
+        title = L("Settings")
         navigationItem.largeTitleDisplayMode = .always
         if presentingViewController != nil {
             navigationItem.rightBarButtonItem = UIBarButtonItem(
@@ -97,14 +97,14 @@ final class SettingsViewController: UITableViewController {
             if let used = store.appIDQuota.used, let limit = store.appIDQuota.limit {
                 quotaText = "\(used)/\(limit)"
             } else if let used = store.appIDQuota.used {
-                quotaText = "\(used) 个"
+                quotaText = "\(used)"
             } else {
-                quotaText = "未获取"
+                quotaText = L("Unavailable")
             }
-            let certText = store.certificates.isEmpty ? "未获取" : "\(store.certificates.count) 项"
+            let certText = store.certificates.isEmpty ? L("Unavailable") : "\(store.certificates.count)"
             var deviceRows: [RowSpec] = [
                 RowSpec(
-                    title: "设备配对",
+                    title: L("Device Pairing"),
                     detail: store.deviceState.compactStatusText,
                     symbol: "iphone.gen3",
                     iconTopHex: 0x589AF2,
@@ -126,7 +126,7 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
                 RowSpec(
-                    title: "证书与签名",
+                    title: L("Certificates & Signing"),
                     detail: certText,
                     symbol: "checkmark.seal.fill",
                     iconTopHex: 0xF2B94B,
@@ -137,12 +137,12 @@ final class SettingsViewController: UITableViewController {
                 ),
             ]
             if let dir = environment.realEngine?.anisetteDirectory {
-                let anisetteDetail = (dir.selectionMode == .auto && !dir.isLockedToSavedSession)
-                    ? "自动 · \(dir.activeDisplayName)"
+                let anisetteDetail = (dir.selectionMode == .auto)
+                    ? L("Auto")
                     : dir.activeDisplayName
                 deviceRows.append(
                     RowSpec(
-                        title: "Anisette 服务器",
+                        title: L("Anisette Server"),
                         detail: anisetteDetail,
                         symbol: "server.rack",
                         iconTopHex: 0x4EC4A8,
@@ -156,19 +156,19 @@ final class SettingsViewController: UITableViewController {
             }
             deviceRows.append(
                 RowSpec(
-                    title: "插件管理",
-                    detail: "未开放",
+                    title: L("Plugins"),
+                    detail: L("Coming Soon"),
                     symbol: "puzzlepiece.extension.fill",
                     iconTopHex: 0x4BB7C9,
                     iconBottomHex: 0x2F93A6,
                     action: { [weak self] in
                         self?.pushInfoScreen(
-                            title: "插件管理",
+                            title: L("Plugins"),
                             rows: [
-                                ("插件支持状态", "后续阶段开放"),
-                                ("支持格式", "dylib / framework 兼容校验与注入"),
+                                (L("Plugin Support"), L("Coming in a future update")),
+                                (L("Planned Formats"), "dylib / framework"),
                             ],
-                            footer: "当前阶段聚焦资源库与签名续签基础体验，不展示虚假插件列表。"
+                            footer: L("Plugin injection will be added in a future release.")
                         )
                     }
                 )
@@ -178,25 +178,25 @@ final class SettingsViewController: UITableViewController {
         case .preferences:
             return [
                 RowSpec(
-                    title: "通用",
+                    title: L("General"),
                     detail: nil,
                     symbol: "gearshape.fill",
                     iconTopHex: 0x7E8794,
                     iconBottomHex: 0x5E6672,
                     action: { [weak self] in
                         self?.pushInfoScreen(
-                            title: "通用",
+                            title: L("General"),
                             rows: [
-                                ("语言与地区", "跟随系统"),
-                                ("默认启动页", "资源库"),
-                                ("后台任务", "尚未开放"),
+                                (L("Language"), L("System")),
+                                (L("Default Tab"), L("Library")),
+                                (L("Background Tasks"), L("Coming Soon")),
                             ],
-                            footer: "通用偏好设置将在核心业务模块接入后逐步开放。"
+                            footer: L("Language follows iOS Settings automatically.")
                         )
                     }
                 ),
                 RowSpec(
-                    title: "外观",
+                    title: L("Appearance"),
                     detail: environment.appearancePreference.title,
                     symbol: "circle.lefthalf.filled",
                     iconTopHex: 0x8574EB,
@@ -206,36 +206,36 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
                 RowSpec(
-                    title: "通知",
-                    detail: "未开放",
+                    title: L("Notifications"),
+                    detail: L("Coming Soon"),
                     symbol: "bell.fill",
                     iconTopHex: 0xE67E66,
                     iconBottomHex: 0xCC5B43,
                     action: { [weak self] in
                         self?.pushInfoScreen(
-                            title: "通知",
+                            title: L("Notifications"),
                             rows: [
-                                ("到期提醒", "未开放"),
-                                ("续签结果通知", "未开放"),
+                                (L("Expiry Reminders"), L("Coming Soon")),
+                                (L("Renewal Alerts"), L("Coming Soon")),
                             ],
-                            footer: "当前雏形尚未请求系统通知权限，也不展示虚假的已启用状态。"
+                            footer: L("Notification permissions are not requested until reminders are enabled.")
                         )
                     }
                 ),
                 RowSpec(
-                    title: "自动续签",
-                    detail: "未开放",
+                    title: L("Auto-Refresh"),
+                    detail: L("Coming Soon"),
                     symbol: "arrow.triangle.2.circlepath",
                     iconTopHex: 0x69C95B,
                     iconBottomHex: 0x48A63B,
                     action: { [weak self] in
                         self?.pushInfoScreen(
-                            title: "自动续签",
+                            title: L("Auto-Refresh"),
                             rows: [
-                                ("自动续签状态", "未开放"),
-                                ("依赖模块", "D13 设备回环 · P05 签名 · P06 安装"),
+                                (L("Status"), L("Coming Soon")),
+                                (L("Shortcuts Support"), L("Available in Apple Shortcuts")),
                             ],
-                            footer: "自动续签将在回环连接与本地签名安装流水线验收后启用。"
+                            footer: L("You can already automate app refresh with the Apple Shortcuts app.")
                         )
                     }
                 ),
@@ -245,7 +245,7 @@ final class SettingsViewController: UITableViewController {
             let modeDetail = environment.isPreviewModeAvailable ? store.mode.displayLabel : nil
             return [
                 RowSpec(
-                    title: "隐私与安全性",
+                    title: L("Privacy & Security"),
                     detail: nil,
                     symbol: "hand.raised.fill",
                     iconTopHex: 0x5B92E8,
@@ -254,19 +254,19 @@ final class SettingsViewController: UITableViewController {
                         guard let self else { return }
                         let hasEngine = (self.environment.realEngine != nil)
                         self.pushInfoScreen(
-                            title: "隐私与安全性",
+                            title: L("Privacy & Security"),
                             rows: [
-                                ("凭据存储", hasEngine ? "本机钥匙串（仅此设备解锁后可用）" : "仅限本机钥匙串（未接入）"),
-                                ("私钥边界", "签名私钥不离开本机，不自动撤销证书"),
-                                ("辅助服务边界", "仅发随机标识与注册材料，绝不发密码与验证码"),
-                                ("远端遥测", "无"),
+                                (L("Credential Storage"), hasEngine ? L("On-Device Keychain") : L("Not Linked")),
+                                (L("Private Keys"), L("Never leave this device")),
+                                (L("Anisette Boundary"), L("No password or 2FA codes sent")),
+                                (L("Telemetry"), L("None")),
                             ],
-                            footer: "Arca 严格遵守本地优先原则：账户认证仅直连 Apple，不上传私钥、密码或配对记录。"
+                            footer: L("Arca authenticates directly with Apple and never uploads your credentials, private keys, or pairing records.")
                         )
                     }
                 ),
                 RowSpec(
-                    title: "诊断与日志",
+                    title: L("Diagnostics & Logs"),
                     detail: modeDetail,
                     symbol: "waveform.path.ecg",
                     iconTopHex: 0x738294,
@@ -276,7 +276,7 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
                 RowSpec(
-                    title: "关于 Arca",
+                    title: L("About Arca"),
                     detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0",
                     symbol: "info.circle.fill",
                     iconTopHex: 0x5BAAD9,
@@ -525,7 +525,7 @@ private final class SettingsAccountCardCell: UITableViewCell {
             avatarInitialLabel.textColor = ArcaTheme.accent
             avatarInitialLabel.text = account.avatarMonogram ?? account.avatarInitial ?? "A"
 
-            titleLabel.text = account.teamName ?? account.displayName ?? "Apple 账户"
+            titleLabel.text = account.teamName ?? account.displayName ?? L("Apple Account")
             if let email = account.email, !email.isEmpty {
                 subtitleLabel.text = email
             } else if let tid = account.teamID, !tid.isEmpty {
@@ -540,8 +540,8 @@ private final class SettingsAccountCardCell: UITableViewCell {
             avatarImageView.tintColor = ArcaTheme.secondaryText
             avatarImageView.image = UIImage(systemName: "person.fill")
 
-            titleLabel.text = "登录 Apple 账户"
-            subtitleLabel.text = "用于应用签名与续签"
+            titleLabel.text = L("Sign In to Apple Account")
+            subtitleLabel.text = L("Sign and refresh apps on this iPhone")
         }
     }
 }
@@ -563,7 +563,7 @@ private final class SettingsAppearanceViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "外观"
+        title = L("Appearance")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -626,7 +626,7 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "诊断与日志"
+        title = L("Diagnostics & Logs")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -662,12 +662,12 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         }
         if environment.realEngine != nil {
             switch section {
-            case 0: return "认证四轴诊断"
-            case 1: return "会话诊断操作"
-            default: return "运行环境"
+            case 0: return L("Authentication Status")
+            case 1: return L("Session Actions")
+            default: return L("Environment")
             }
         }
-        return "运行环境"
+        return L("Environment")
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -718,10 +718,10 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             let detail = engine.authDetail
             if indexPath.section == 0 {
                 let rows: [(String, String)] = [
-                    ("钥匙串会话", detail.keychainLabel),
-                    ("Apple 认证", detail.appleAuthLabel),
-                    ("Anisette 辅助服务", detail.anisetteLabel),
-                    ("开发者服务", detail.developerPortalLabel),
+                    (L("Keychain Session"), detail.keychainLabel),
+                    (L("Apple Auth"), detail.appleAuthLabel),
+                    (L("Anisette Service"), detail.anisetteLabel),
+                    (L("Developer Portal"), detail.developerPortalLabel),
                 ]
                 var cfg = UIListContentConfiguration.subtitleCell()
                 cfg.text = rows[indexPath.row].0
@@ -736,11 +736,11 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             if indexPath.section == 1 {
                 var cfg = UIListContentConfiguration.cell()
                 if indexPath.row == 0 {
-                    cfg.text = "在线验证已保存会话"
+                    cfg.text = L("Verify Saved Session Online")
                     cfg.textProperties.color = detail.hasSavedSession ? ArcaTheme.accent : ArcaTheme.tertiaryText
                     cell.selectionStyle = detail.hasSavedSession ? .default : .none
                 } else {
-                    cfg.text = "只读检测当前 Anisette 节点"
+                    cfg.text = L("Probe Current Anisette Server")
                     cfg.textProperties.color = ArcaTheme.accent
                     cell.selectionStyle = .default
                 }
@@ -751,9 +751,9 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         }
 
         let rows: [(String, String)] = [
-            ("系统版本", UIDevice.current.systemVersion),
-            ("Liquid Glass 路径", glassRuntimeStatus()),
-            ("当前数据源", environment.store.mode.displayLabel),
+            (L("System Version"), UIDevice.current.systemVersion),
+            (L("Liquid Glass Path"), glassRuntimeStatus()),
+            (L("Data Source"), environment.store.mode.displayLabel),
         ]
         let item = rows[indexPath.row]
         var cfg = UIListContentConfiguration.valueCell()
@@ -789,10 +789,10 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
     private func glassRuntimeStatus() -> String {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            return UIAccessibility.isReduceTransparencyEnabled ? "降低透明度已开启（不透明降级）" : "iOS 26 原生 Liquid Glass"
+            return UIAccessibility.isReduceTransparencyEnabled ? L("Reduce Transparency Fallback") : L("iOS 26 Native Liquid Glass")
         }
         #endif
-        return "iOS 16–25 原生降级表面"
+        return L("iOS 16–25 Native Surface")
     }
 }
 
@@ -870,7 +870,7 @@ private final class SettingsCertificatesViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "证书与签名"
+        title = L("Certificates & Signing")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -930,11 +930,11 @@ private final class SettingsCertificatesViewController: UITableViewController {
         if certs.isEmpty {
             var cfg = UIListContentConfiguration.cell()
             if environment.realEngine?.isRefreshingResources == true {
-                cfg.text = "正在查询开发者证书…"
+                cfg.text = L("Fetching developer certificates…")
             } else if environment.realEngine != nil && !environment.store.account.isSignedIn {
-                cfg.text = "请先登录 Apple 账户后再查询证书"
+                cfg.text = L("Sign in to your Apple Account to view certificates")
             } else {
-                cfg.text = "暂无已获取的证书记录"
+                cfg.text = L("No certificates found")
             }
             cfg.textProperties.color = ArcaTheme.secondaryText
             cell.contentConfiguration = cfg
@@ -942,8 +942,8 @@ private final class SettingsCertificatesViewController: UITableViewController {
         }
 
         let cert = certs[indexPath.row]
-        let keyNote = cert.hasLocalPrivateKey ? "本机私钥已匹配" : "未持有本机私钥"
-        let expiryNote = cert.remainingDays().map { "剩余 \($0) 天" } ?? "到期时间未知"
+        let keyNote = cert.hasLocalPrivateKey ? L("Local private key matched") : L("No local private key")
+        let expiryNote = cert.remainingDays().map { L("%lld days left", $0) } ?? L("Expiry unknown")
         var cfg = UIListContentConfiguration.subtitleCell()
         cfg.text = cert.name
         cfg.textProperties.color = ArcaTheme.primaryText
@@ -973,7 +973,7 @@ private final class SettingsAboutViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "关于 Arca"
+        title = L("About Arca")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -1001,7 +1001,7 @@ private final class SettingsAboutViewController: UITableViewController {
             cell.selectionStyle = .default
             cell.accessoryType = .disclosureIndicator
             var cfg = UIListContentConfiguration.cell()
-            cfg.text = "开源许可声明 (Notices.txt)"
+            cfg.text = L("Open Source Licenses (Notices.txt)")
             cfg.textProperties.color = ArcaTheme.accent
             cell.contentConfiguration = cfg
             return cell
@@ -1011,13 +1011,13 @@ private final class SettingsAboutViewController: UITableViewController {
         cell.accessoryType = .none
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
         let bundleID = Bundle.main.bundleIdentifier ?? "com.arca.app"
-        let engineMode = environment.realEngine != nil ? "D13 · P04 · P05 已集成" : "独立 UI 构建"
+        let engineMode = environment.realEngine != nil ? L("Integrated (D13 · P04 · P05 · P06)") : L("Standalone UI")
         let rows: [(String, String)] = [
-            ("版本", version),
-            ("应用标识", bundleID),
-            ("引擎状态", engineMode),
-            ("界面架构", "纯 UIKit · 原生 Liquid Glass"),
-            ("最低系统版本", "iOS 16.0"),
+            (L("Version"), version),
+            (L("Bundle ID"), bundleID),
+            (L("Engine"), engineMode),
+            (L("UI Architecture"), L("Pure UIKit · Native Liquid Glass")),
+            (L("Minimum iOS"), "iOS 16.0"),
         ]
         var cfg = UIListContentConfiguration.valueCell()
         cfg.text = rows[indexPath.row].0
@@ -1052,7 +1052,7 @@ private final class NoticesTextViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "开源许可声明"
+        title = L("Open Source Licenses")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
 

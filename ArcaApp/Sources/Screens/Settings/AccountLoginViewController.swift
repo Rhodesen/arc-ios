@@ -103,7 +103,7 @@ final class AccountLoginViewController: UIViewController {
 
     private func setupSignInSheetView() {
         title = nil
-        let cancelItem = UIBarButtonItem(title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
+        let cancelItem = UIBarButtonItem(title: L("Cancel"), style: .plain, target: self, action: #selector(cancelTapped))
         cancelItem.tintColor = ArcaTheme.accent
         navigationItem.leftBarButtonItem = cancelItem
 
@@ -136,10 +136,10 @@ final class AccountLoginViewController: UIViewController {
         badgeWrapper.translatesAutoresizingMaskIntoConstraints = false
         badgeWrapper.addSubview(badgeContainer)
 
-        headingLabel.text = "Apple 账户"
+        headingLabel.text = L("Apple Account")
         headingLabel.textAlignment = .center
 
-        subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
+        subtitleLabel.text = L("Sign in so Arca can fetch your signing certificate\nand sign apps for this iPhone.")
         subtitleLabel.textAlignment = .center
 
         // Clean 2-row grouped input card (Apple ID + Password only)
@@ -149,8 +149,8 @@ final class AccountLoginViewController: UIViewController {
         credentialsCard.clipsToBounds = true
         credentialsCard.translatesAutoresizingMaskIntoConstraints = false
 
-        configureTextField(emailField, placeholder: "Apple 账户", keyboard: .emailAddress, contentType: .username, secure: false)
-        configureTextField(passwordField, placeholder: "密码", keyboard: .default, contentType: .password, secure: true)
+        configureTextField(emailField, placeholder: L("Apple Account"), keyboard: .emailAddress, contentType: .username, secure: false)
+        configureTextField(passwordField, placeholder: L("Password"), keyboard: .default, contentType: .password, secure: true)
         emailField.returnKeyType = .next
         passwordField.returnKeyType = .done
         emailField.addTarget(self, action: #selector(fieldsChanged), for: .editingChanged)
@@ -173,7 +173,7 @@ final class AccountLoginViewController: UIViewController {
         }
 
         var resendCfg = UIButton.Configuration.plain()
-        resendCfg.title = "发送新的验证码"
+        resendCfg.title = L("Send a New Code")
         resendCfg.baseForegroundColor = ArcaTheme.accent
         resendCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
@@ -185,7 +185,7 @@ final class AccountLoginViewController: UIViewController {
         resendCodeButton.addTarget(self, action: #selector(resendCodeTapped), for: .touchUpInside)
 
         var smsCfg = UIButton.Configuration.plain()
-        smsCfg.title = "改用短信验证"
+        smsCfg.title = L("Use SMS Verification Instead")
         smsCfg.baseForegroundColor = ArcaTheme.secondaryText
         smsCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
@@ -196,7 +196,7 @@ final class AccountLoginViewController: UIViewController {
         smsSwitchButton.isHidden = true
         smsSwitchButton.addTarget(self, action: #selector(smsSwitchTapped), for: .touchUpInside)
 
-        disclosureLabel.text = "你的 Apple 账户和密码仅直接发送给 Apple。Apple 要求由 Anisette 服务器为此设备作担保，但服务器永远看不到你的账户、密码或验证码。"
+        disclosureLabel.text = L("Your Apple Account and password are sent directly to Apple. Anisette only vouches for this device and never sees your credentials or 2FA codes.")
         disclosureLabel.textAlignment = .center
 
         errorBannerLabel.textAlignment = .center
@@ -210,7 +210,7 @@ final class AccountLoginViewController: UIViewController {
         view.addSubview(bottomActionStack)
 
         var cancelPill = UIButton.Configuration.filled()
-        cancelPill.title = "取消"
+        cancelPill.title = L("Cancel")
         cancelPill.cornerStyle = .capsule
         cancelPill.baseBackgroundColor = ArcaTheme.groupedSurfaceBackground
         cancelPill.baseForegroundColor = ArcaTheme.primaryText
@@ -327,7 +327,7 @@ final class AccountLoginViewController: UIViewController {
     // MARK: - Minimal Signed-In Account Detail View
 
     private func setupSignedInView() {
-        title = "Apple 账户"
+        title = L("Apple Account")
         let tv = UITableView(frame: .zero, style: .insetGrouped)
         tv.translatesAutoresizingMaskIntoConstraints = false
         tv.backgroundColor = ArcaTheme.canvasBackground
@@ -391,7 +391,7 @@ final class AccountLoginViewController: UIViewController {
     private func refreshSignedInHeader() {
         let acc = environment.store.account
         profileAvatarLabel.text = acc.avatarMonogram ?? "A"
-        profileNameLabel.text = acc.teamName ?? acc.displayName ?? "Apple 账户"
+        profileNameLabel.text = acc.teamName ?? acc.displayName ?? L("Apple Account")
         let sub = acc.email ?? acc.maskedIdentifier ?? ""
         profileEmailLabel.text = sub
         profileEmailLabel.isHidden = sub.isEmpty
@@ -437,17 +437,17 @@ final class AccountLoginViewController: UIViewController {
             let info = engine.twoFactorInfo
             let isSMS = (info?.isSMS == true)
             badgeIcon.image = UIImage(systemName: isSMS ? "iphone" : "iphone", withConfiguration: badgeCfg)
-            headingLabel.text = isSMS ? "查看你的短信" : "查看你的受信任设备"
+            headingLabel.text = isSMS ? L("Check Your Messages") : L("Check Your Trusted Device")
             if isSMS {
                 let selectedPhone = info?.numbers.first(where: { $0.id == info?.selectedNumberID })?.masked
                     ?? info?.numbers.first?.masked
                 if let phone = selectedPhone, !phone.isEmpty {
-                    subtitleLabel.text = "Apple 已通过短信将验证码发送至 \(phone)。\n在此输入验证码即可完成登录。"
+                    subtitleLabel.text = L("Apple sent a verification code via SMS to %@.\nEnter the code below to continue.", phone)
                 } else {
-                    subtitleLabel.text = "Apple 已通过短信发送验证码。\n在此输入验证码即可完成登录。"
+                    subtitleLabel.text = L("Apple sent a verification code via SMS.\nEnter the code below to continue.")
                 }
             } else {
-                subtitleLabel.text = "Apple 已将验证码发送到你的受信任设备。\n在此输入验证码即可完成登录。"
+                subtitleLabel.text = L("Apple sent a verification code to your trusted device.\nEnter the code below to continue.")
             }
             let hasPhones = !(info?.numbers.isEmpty ?? true)
             smsSwitchButton.isHidden = !hasPhones
@@ -456,8 +456,8 @@ final class AccountLoginViewController: UIViewController {
             }
         } else {
             badgeIcon.image = UIImage(systemName: "apple.logo", withConfiguration: badgeCfg)
-            headingLabel.text = "Apple 账户"
-            subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
+            headingLabel.text = L("Apple Account")
+            subtitleLabel.text = L("Sign in so Arca can fetch your signing certificate\nand sign apps for this iPhone.")
             smsSwitchButton.isHidden = true
         }
 
@@ -484,7 +484,7 @@ final class AccountLoginViewController: UIViewController {
         let titleText: String
         if is2FA {
             canTap = twoFactorCodeView.code.count == 6
-            titleText = "验证"
+            titleText = L("Verify")
         } else if busy {
             canTap = false
             titleText = ""
@@ -492,13 +492,13 @@ final class AccountLoginViewController: UIViewController {
             let hasEmail = !(emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let hasPwd = !(passwordField.text ?? "").isEmpty
             canTap = hasEmail && hasPwd
-            titleText = "登录"
+            titleText = L("Sign In")
         }
 
         if busy && !is2FA, let stage = engine?.authDetail.currentStageText, !stage.isEmpty {
             subtitleLabel.text = stage
         } else if !is2FA {
-            subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
+            subtitleLabel.text = L("Sign in so Arca can fetch your signing certificate\nand sign apps for this iPhone.")
         }
 
         var cfg = UIButton.Configuration.filled()
@@ -552,8 +552,8 @@ final class AccountLoginViewController: UIViewController {
 
     @objc private func primaryButtonTapped() {
         guard let engine = environment.realEngine else {
-            let alert = UIAlertController(title: "未链接认证核心", message: "当前为独立界面构建。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
+            let alert = UIAlertController(title: L("Auth Engine Unavailable"), message: L("This is a standalone UI build."), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("OK"), style: .default))
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
             return
         }
@@ -586,8 +586,8 @@ final class AccountLoginViewController: UIViewController {
               let numbers = engine.twoFactorInfo?.numbers,
               !numbers.isEmpty else { return }
         let sheet = UIAlertController(
-            title: "选择短信验证手机号",
-            message: "将由 Apple 向选定受信任手机号发送 6 位短信验证码。",
+            title: L("Choose Phone Number for SMS"),
+            message: L("Apple will send a 6-digit verification code to the selected trusted number."),
             preferredStyle: .actionSheet
         )
         for num in numbers {
@@ -595,7 +595,7 @@ final class AccountLoginViewController: UIViewController {
                 _ = engine.sendTwoFactorSMS(numberID: num.id)
             })
         }
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         if let pop = sheet.popoverPresentationController {
             pop.sourceView = smsSwitchButton
             pop.sourceRect = smsSwitchButton.bounds
@@ -621,16 +621,16 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "开发者团队" : nil
+        section == 0 ? L("Developer Team") : nil
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 0 {
             switch environment.store.account.tier {
             case .freePersonal:
-                return "使用免费 Apple 账户签名的 App 会在 7 天后过期，且最多可同时激活 3 个。"
+                return L("Apps signed with a free Apple Account expire after 7 days and are limited to 3 active apps.")
             case .paidDeveloper:
-                return "Apple Developer Program 签名有效期最长 1 年，且不受 3 个应用激活数量限制。"
+                return L("Apple Developer Program signatures last up to 1 year with no 3-app active limit.")
             case .unknown:
                 return nil
             }
@@ -649,25 +649,29 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
             cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
             switch indexPath.row {
             case 0:
-                cfg.text = "团队"
-                cfg.secondaryText = account.teamName ?? account.displayName ?? "获取中…"
+                cfg.text = L("Team")
+                cfg.secondaryText = account.teamName ?? account.displayName ?? L("Loading…")
                 cell.selectionStyle = .none
                 cell.accessoryType = .none
             case 1:
-                cfg.text = "团队 ID"
-                cfg.secondaryText = copiedTeamIDFeedback ? "已复制" : (account.teamID ?? "获取中…")
+                cfg.text = L("Team ID")
+                cfg.secondaryText = copiedTeamIDFeedback ? L("Copied") : (account.teamID ?? L("Loading…"))
                 cfg.secondaryTextProperties.font = ArcaTheme.monospacedDigitFont(for: .body)
                 cfg.secondaryTextProperties.color = copiedTeamIDFeedback ? ArcaTheme.accent : ArcaTheme.secondaryText
                 cell.selectionStyle = (account.teamID != nil) ? .default : .none
                 cell.accessoryType = .none
             case 2:
-                cfg.text = "会员资格"
+                cfg.text = L("Membership")
                 cfg.secondaryText = account.tier.shortLabel
                 cell.selectionStyle = .none
                 cell.accessoryType = .none
             default:
-                cfg.text = "Anisette 服务器"
-                cfg.secondaryText = environment.realEngine?.anisetteDirectory.activeDisplayName ?? "—"
+                cfg.text = L("Anisette Server")
+                if let dir = environment.realEngine?.anisetteDirectory {
+                    cfg.secondaryText = (dir.selectionMode == .auto) ? L("Auto") : dir.activeDisplayName
+                } else {
+                    cfg.secondaryText = "—"
+                }
                 cell.selectionStyle = .default
                 cell.accessoryType = .disclosureIndicator
             }
@@ -678,7 +682,7 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
         cell.selectionStyle = .default
         cell.accessoryType = .none
         var cfg = UIListContentConfiguration.cell()
-        cfg.text = "退出登录"
+        cfg.text = L("Sign Out")
         cfg.textProperties.alignment = .center
         cfg.textProperties.color = ArcaTheme.errorStatus
         cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
@@ -709,12 +713,12 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
         }
         guard indexPath.section == 1, let engine = environment.realEngine else { return }
         let alert = UIAlertController(
-            title: "退出 Apple 账户？",
-            message: "将清除本机钥匙串中的会话与注册材料，不会撤销任何 Apple 开发证书。",
+            title: L("Sign Out of Apple Account?"),
+            message: L("Removes your saved session from Keychain without revoking any Apple development certificates."),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "退出登录", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Sign Out"), style: .destructive) { [weak self] _ in
             _ = engine.signOut()
             self?.navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
         })

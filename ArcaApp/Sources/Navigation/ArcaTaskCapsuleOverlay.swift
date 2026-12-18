@@ -211,7 +211,7 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         surfaceEffectView.contentView.addSubview(rootStack)
 
         headerContainer.translatesAutoresizingMaskIntoConstraints = false
-        headerContainer.accessibilityLabel = "展开或收起状态详情"
+        headerContainer.accessibilityLabel = L("Expand or collapse status details")
         headerContainer.accessibilityIdentifier = "arca.statusCapsule.toggle"
 
         indicatorSlot.translatesAutoresizingMaskIntoConstraints = false
@@ -597,7 +597,7 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
         }
 
         if filtered.isEmpty {
-            logTextView.text = "暂无执行记录"
+            logTextView.text = L("No activity logs yet")
         } else {
             let formatted = filtered.map { entry in
                 let ts = Self.logTimeFormatter.string(from: entry.timestamp)
@@ -615,19 +615,19 @@ final class ArcaTaskCapsuleOverlay: UIView, UIGestureRecognizerDelegate {
     private func configureActionButtons(for model: ArcaStatusCapsuleModel) {
         if model.isLoading {
             secondaryActionButton.isHidden = !model.canCancel
-            let cancelLabel = model.subTasks.count > 1 ? "取消全部" : "取消任务"
+            let cancelLabel = model.subTasks.count > 1 ? L("Cancel All") : L("Cancel")
             applyActionButton(secondaryActionButton, title: cancelLabel, fg: ArcaTheme.errorStatus, bg: ArcaTheme.errorStatus.withAlphaComponent(0.14))
             primaryActionButton.isHidden = false
-            applyActionButton(primaryActionButton, title: "收起", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+            applyActionButton(primaryActionButton, title: L("Collapse"), fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         } else if model.tone == .error {
             secondaryActionButton.isHidden = false
-            applyActionButton(secondaryActionButton, title: "收起", fg: ArcaTheme.secondaryText, bg: ArcaTheme.subtleFill)
+            applyActionButton(secondaryActionButton, title: L("Collapse"), fg: ArcaTheme.secondaryText, bg: ArcaTheme.subtleFill)
             primaryActionButton.isHidden = !model.canRetry
-            applyActionButton(primaryActionButton, title: "重试", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+            applyActionButton(primaryActionButton, title: L("Retry"), fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         } else {
             secondaryActionButton.isHidden = true
             primaryActionButton.isHidden = false
-            applyActionButton(primaryActionButton, title: "关闭", fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
+            applyActionButton(primaryActionButton, title: L("Close"), fg: ArcaTheme.accent, bg: ArcaTheme.accentTintFill)
         }
     }
 
@@ -905,7 +905,7 @@ private final class ArcaCapsuleSubTaskRowView: UIControl {
             cfg.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 2)
             cancelBtn.configuration = cfg
             cancelBtn.addAction(UIAction { _ in onCancel() }, for: .touchUpInside)
-            cancelBtn.accessibilityLabel = "取消 \(item.title)"
+            cancelBtn.accessibilityLabel = L("Cancel %@", item.title)
             topRow.addArrangedSubview(cancelBtn)
             topRow.isUserInteractionEnabled = true
         }

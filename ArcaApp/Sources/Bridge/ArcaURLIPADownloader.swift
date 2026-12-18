@@ -18,13 +18,13 @@ final class ArcaURLIPADownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         var errorDescription: String? {
             switch self {
             case .insecureRedirect:
-                return "服务器尝试重定向至非 HTTPS 地址，已拒绝下载。"
+                return L("Download refused: server redirected to an insecure HTTP URL.")
             case .httpStatus(let code):
-                return "服务器返回 HTTP \(code)，无法下载该 IPA。"
+                return L("Server returned HTTP %lld.", code)
             case .invalidIPAArchive:
-                return "下载的文件不是有效的 IPA 压缩包（请确认链接为 .ipa 直链，而非网页地址）。"
+                return L("The downloaded file is not a valid IPA archive. Make sure the link points directly to an .ipa file.")
             case .cancelled:
-                return "已取消下载。"
+                return L("Download cancelled.")
             case .transport(let detail):
                 return detail
             }

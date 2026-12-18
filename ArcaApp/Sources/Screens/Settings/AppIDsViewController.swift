@@ -88,7 +88,7 @@ final class AppIDsViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "配额概览" : "已注册标识符"
+        section == 0 ? L("Quota Overview") : L("Registered Identifiers")
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -110,22 +110,22 @@ final class AppIDsViewController: UITableViewController {
         if indexPath.section == 0 {
             var cfg = UIListContentConfiguration.valueCell()
             if indexPath.row == 0 {
-                cfg.text = "当前使用量"
+                cfg.text = L("Current Usage")
                 if let used = quota.used, let limit = quota.limit {
                     cfg.secondaryText = "\(used) / \(limit)"
                 } else if let used = quota.used {
-                    cfg.secondaryText = "活跃 \(used) 个（未返回固定上限）"
+                    cfg.secondaryText = L("%lld active", used)
                 } else if environment.realEngine?.isRefreshingResources == true {
-                    cfg.secondaryText = "查询中…"
+                    cfg.secondaryText = L("Loading…")
                 } else {
-                    cfg.secondaryText = "未获取"
+                    cfg.secondaryText = L("Unavailable")
                 }
             } else {
-                cfg.text = "数据来源"
+                cfg.text = L("Source")
                 if environment.realEngine != nil {
-                    cfg.secondaryText = environment.store.account.isSignedIn ? "Apple 开发者门户（只读）" : "需先登录 Apple 账户"
+                    cfg.secondaryText = environment.store.account.isSignedIn ? L("Apple Developer Portal") : L("Sign in required")
                 } else {
-                    cfg.secondaryText = environment.store.mode == .debugPreview ? "界面预览数据" : "待连接 P05 资源服务"
+                    cfg.secondaryText = environment.store.mode == .debugPreview ? L("Preview Mode") : L("Unavailable")
                 }
             }
             cell.contentConfiguration = cfg
@@ -135,11 +135,11 @@ final class AppIDsViewController: UITableViewController {
         if quota.records.isEmpty {
             var cfg = UIListContentConfiguration.cell()
             if environment.realEngine?.isRefreshingResources == true {
-                cfg.text = "正在向 Apple 开发者门户查询 App IDs…"
+                cfg.text = L("Fetching App IDs from Apple…")
             } else if environment.realEngine != nil && !environment.store.account.isSignedIn {
-                cfg.text = "请先登录 Apple 账户后再查询 App IDs"
+                cfg.text = L("Sign in to your Apple Account to view App IDs")
             } else {
-                cfg.text = "暂无已获取的 App ID 记录"
+                cfg.text = L("No App IDs found")
             }
             cfg.textProperties.color = ArcaTheme.secondaryText
             cell.contentConfiguration = cfg
@@ -155,7 +155,7 @@ final class AppIDsViewController: UITableViewController {
 
         if let days = record.remainingDays() {
             let badge = ArcaTheme.label(
-                days <= 0 ? "EXPIRED" : "\(days) 天",
+                days <= 0 ? L("Expired") : L("%lldd", days),
                 style: .footnote,
                 weight: .medium,
                 color: days <= 0 ? ArcaTheme.errorStatus : (days <= 2 ? ArcaTheme.warningStatus : ArcaTheme.secondaryText),

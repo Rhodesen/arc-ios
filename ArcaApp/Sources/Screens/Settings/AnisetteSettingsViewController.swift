@@ -58,7 +58,7 @@ final class AnisetteSettingsViewController: UITableViewController {
             action: #selector(refreshAllTapped)
         )
         refreshItem.tintColor = ArcaTheme.accent
-        refreshItem.accessibilityLabel = "刷新所有节点状态"
+        refreshItem.accessibilityLabel = L("Refresh All Servers")
         navigationItem.rightBarButtonItem = refreshItem
 
         observerID = environment.addObserver { [weak self] in
@@ -108,8 +108,8 @@ final class AnisetteSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch activeSections()[section] {
         case .autoMode: return nil
-        case .recommended: return "推荐"
-        case .custom: return "自定义服务器"
+        case .recommended: return L("Recommended")
+        case .custom: return L("Custom Servers")
         case .more: return nil
         }
     }
@@ -119,11 +119,11 @@ final class AnisetteSettingsViewController: UITableViewController {
         case .autoMode:
             return nil
         case .recommended:
-            return "自动模式将优先选择稳定健康的节点。"
+            return L("Auto mode prioritizes healthy, reliable servers.")
         case .custom:
-            return "左滑删除自定义服务器。"
+            return L("Swipe left to remove a custom server.")
         case .more:
-            return "新服务器会将此设备视为新设备，因此切换后需要清除本机会话并使用验证码重新登录。已登录状态下不会自动静默换服。"
+            return nil
         }
     }
 
@@ -137,18 +137,16 @@ final class AnisetteSettingsViewController: UITableViewController {
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.tintColor = ArcaTheme.accent
             cell.accessoryView = nil
-            cell.accessoryType = (dir.selectionMode == .auto && !dir.isLockedToSavedSession) ? .checkmark : .none
+            cell.accessoryType = (dir.selectionMode == .auto) ? .checkmark : .none
 
             var cfg = UIListContentConfiguration.subtitleCell()
-            cfg.text = "自动"
+            cfg.text = L("Auto")
             cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
             cfg.textProperties.color = ArcaTheme.primaryText
-            if dir.isLockedToSavedSession {
-                cfg.secondaryText = "当前会话已锁定 \(dir.activeDisplayName)"
-            } else if dir.isProbingAll && dir.probeStates[dir.activeOrigin] == nil {
-                cfg.secondaryText = "正在检测可用节点…"
+            if dir.isProbingAll && dir.probeStates[dir.activeOrigin] == nil {
+                cfg.secondaryText = L("Checking available servers…")
             } else {
-                cfg.secondaryText = "正在使用 \(dir.activeDisplayName)"
+                cfg.secondaryText = L("Using %@", dir.activeDisplayName)
             }
             cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
             cfg.secondaryTextProperties.font = ArcaTheme.font(for: .footnote)
@@ -170,7 +168,7 @@ final class AnisetteSettingsViewController: UITableViewController {
             if indexPath.row == 0 {
                 cell.accessoryType = .disclosureIndicator
                 var cfg = UIListContentConfiguration.valueCell()
-                cfg.text = "其他服务器"
+                cfg.text = L("Other Servers")
                 cfg.textProperties.color = ArcaTheme.primaryText
                 cfg.secondaryText = "\(dir.others.count)"
                 cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
@@ -178,7 +176,7 @@ final class AnisetteSettingsViewController: UITableViewController {
             } else {
                 cell.accessoryType = .none
                 var cfg = UIListContentConfiguration.cell()
-                cfg.text = "使用其他服务器…"
+                cfg.text = L("Use Custom Server…")
                 cfg.textProperties.color = ArcaTheme.accent
                 cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
                 cell.contentConfiguration = cfg
@@ -196,7 +194,7 @@ final class AnisetteSettingsViewController: UITableViewController {
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.tintColor = ArcaTheme.accent
 
-        let isSelected = (dir.activeOrigin == server.origin) && (dir.selectionMode == .manual || dir.isLockedToSavedSession)
+        let isSelected = (dir.activeOrigin == server.origin) && (dir.selectionMode == .manual)
         let probe = dir.probeStates[server.origin] ?? .idle
         let health = dir.healthRecords[server.origin]
 
@@ -207,9 +205,9 @@ final class AnisetteSettingsViewController: UITableViewController {
 
         var subParts: [String] = []
         if health?.lastLoginSuccessAt != nil {
-            subParts.append("已验证可登录")
+            subParts.append(L("Verified"))
         } else if health?.isCooledDown() == true {
-            subParts.append("近期登录受限")
+            subParts.append(L("Recently limited"))
         }
         if server.isCustom {
             subParts.append(server.origin)
@@ -287,12 +285,12 @@ final class AnisetteSettingsViewController: UITableViewController {
         engine: ArcaRealEngineControlling
     ) {
         let alert = UIAlertController(
-            title: "使用自定义 Anisette 服务器",
-            message: "请输入你信任的 HTTPS Anisette V3 服务地址（例如 https://ani.example.com）。仅发送随机标识与注册材料，绝不发送密码或验证码。",
+            title: L("Custom Anisette Server"),
+            message: L("Enter a trusted HTTPS Anisette V3 server URL (e.g. https://ani.example.com). Passwords and 2FA codes are never sent."),
             preferredStyle: .alert
         )
         alert.addTextField { tf in
-            tf.placeholder = "名称（可选，如 自建 Mac）"
+            tf.placeholder = L("Name (optional)")
             tf.autocorrectionType = .no
         }
         alert.addTextField { tf in
@@ -302,8 +300,8 @@ final class AnisetteSettingsViewController: UITableViewController {
             tf.autocorrectionType = .no
             tf.spellCheckingType = .no
         }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "添加并使用", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Add & Use"), style: .default) { [weak self] _ in
             guard let self else { return }
             let name = alert.textFields?[0].text
             let rawURL = alert.textFields?[1].text ?? ""
@@ -314,8 +312,8 @@ final class AnisetteSettingsViewController: UITableViewController {
                 clearingSessionIfNeeded: false
             )
             if case .failure(let error) = result {
-                let errAlert = UIAlertController(title: "地址无效", message: error.localizedDescription, preferredStyle: .alert)
-                errAlert.addAction(UIAlertAction(title: "好", style: .default))
+                let errAlert = UIAlertController(title: L("Invalid URL"), message: error.localizedDescription, preferredStyle: .alert)
+                errAlert.addAction(UIAlertAction(title: L("OK"), style: .default))
                 self.present(errAlert, animated: !UIAccessibility.isReduceMotionEnabled)
             }
         })
@@ -350,7 +348,7 @@ private final class AnisetteOtherServersViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "其他服务器"
+        title = L("Other Servers")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
@@ -391,7 +389,7 @@ private final class AnisetteOtherServersViewController: UITableViewController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "OtherServerCell", for: indexPath)
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
 
-        let isSelected = (dir.activeOrigin == server.origin) && (dir.selectionMode == .manual || dir.isLockedToSavedSession)
+        let isSelected = (dir.activeOrigin == server.origin) && (dir.selectionMode == .manual)
         let probe = dir.probeStates[server.origin] ?? .idle
         let health = dir.healthRecords[server.origin]
 
@@ -399,7 +397,7 @@ private final class AnisetteOtherServersViewController: UITableViewController {
         cfg.text = server.name
         cfg.textProperties.color = ArcaTheme.primaryText
         cfg.textProperties.font = ArcaTheme.font(for: .body, weight: isSelected ? .semibold : .regular)
-        cfg.secondaryText = health?.lastLoginSuccessAt != nil ? "已验证可登录 · \(server.origin)" : server.origin
+        cfg.secondaryText = health?.lastLoginSuccessAt != nil ? "\(L("Verified")) · \(server.origin)" : server.origin
         cfg.secondaryTextProperties.font = ArcaTheme.font(for: .caption1)
         cfg.secondaryTextProperties.color = health?.lastLoginSuccessAt != nil ? ArcaTheme.successStatus : ArcaTheme.secondaryText
         cell.contentConfiguration = cfg
@@ -436,7 +434,7 @@ private final class ArcaAnisetteStatusAccessoryView: UIView {
 
         switch state {
         case .idle:
-            let label = ArcaTheme.label("未检测", style: .footnote, color: ArcaTheme.tertiaryText, lines: 1)
+            let label = ArcaTheme.label(L("Unchecked"), style: .footnote, color: ArcaTheme.tertiaryText, lines: 1)
             stack.addArrangedSubview(label)
 
         case .probing:
@@ -448,7 +446,7 @@ private final class ArcaAnisetteStatusAccessoryView: UIView {
 
         case .online(let ms, let platformOk):
             let dot = Self.makeDot(color: platformOk ? ArcaTheme.successStatus : ArcaTheme.warningStatus)
-            let text = platformOk ? "\(ms) 毫秒" : "不兼容"
+            let text = platformOk ? L("%lld ms", ms) : L("Incompatible")
             let label = ArcaTheme.label(text, style: .footnote, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
             label.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .regular)
             stack.addArrangedSubview(dot)
@@ -456,7 +454,7 @@ private final class ArcaAnisetteStatusAccessoryView: UIView {
 
         case .offline:
             let dot = Self.makeDot(color: ArcaTheme.errorStatus)
-            let label = ArcaTheme.label("离线", style: .footnote, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
+            let label = ArcaTheme.label(L("Offline"), style: .footnote, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
             stack.addArrangedSubview(dot)
             stack.addArrangedSubview(label)
         }

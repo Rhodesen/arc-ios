@@ -131,40 +131,40 @@ final class LibraryAppCell: UICollectionViewCell {
 
         switch item.renewalState {
         case .renewing(_, let stage):
-            expiryLabel.text = stage.isEmpty ? "正在续签..." : stage
+            expiryLabel.text = stage.isEmpty ? L("Refreshing…") : stage
             expiryLabel.textColor = ArcaTheme.accent
-            renewButton.configure(title: "续签", enabled: false, loading: true)
+            renewButton.configure(title: L("Refresh"), enabled: false, loading: true)
 
         case .succeeded(let note):
             expiryLabel.text = note
             expiryLabel.textColor = ArcaTheme.successStatus
-            renewButton.configure(title: "续签", enabled: canRenew, loading: false)
+            renewButton.configure(title: L("Refresh"), enabled: canRenew, loading: false)
 
         case .failed(let reason):
             expiryLabel.text = reason
             expiryLabel.textColor = ArcaTheme.errorStatus
-            renewButton.configure(title: "重试", enabled: canRenew, loading: false)
+            renewButton.configure(title: L("Retry"), enabled: canRenew, loading: false)
 
         case .idle, .unavailable:
             switch status {
             case .valid(let days):
-                expiryLabel.text = "\(days) 天后到期"
+                expiryLabel.text = L("Expires in %lld days", days)
                 expiryLabel.textColor = ArcaTheme.secondaryText
             case .expiringSoon(let days):
-                expiryLabel.text = "\(days) 天后到期"
+                expiryLabel.text = L("Expires in %lld days", days)
                 expiryLabel.textColor = ArcaTheme.warningStatus
             case .expired:
-                expiryLabel.text = "已过期"
+                expiryLabel.text = L("Expired")
                 expiryLabel.textColor = ArcaTheme.errorStatus
             case .unknown:
-                expiryLabel.text = "到期时间未知"
+                expiryLabel.text = L("Expiry unknown")
                 expiryLabel.textColor = ArcaTheme.secondaryText
             }
-            renewButton.configure(title: "续签", enabled: canRenew, loading: false)
+            renewButton.configure(title: L("Refresh"), enabled: canRenew, loading: false)
         }
 
         accessibilityIdentifier = "arca.library.card.\(item.id)"
-        renewButton.accessibilityLabel = "续签 \(item.name)"
+        renewButton.accessibilityLabel = L("Refresh %@", item.name)
         renewButton.accessibilityIdentifier = "arca.library.renew.\(item.id)"
     }
 }
@@ -175,7 +175,7 @@ final class LibraryAppCell: UICollectionViewCell {
 private final class GraphiteGlassRenewButton: UIButton {
 
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private var labelTitle: String = "续签"
+    private var labelTitle: String = L("Refresh")
     private var isLoadingState = false
     private var lastAppliedKey: String = ""
 

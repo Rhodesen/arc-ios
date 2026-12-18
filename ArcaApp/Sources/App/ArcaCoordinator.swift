@@ -28,7 +28,7 @@ final class ArcaCoordinator {
         var tabs: [ArcaTabDestination] = [
             ArcaTabDestination(
                 id: "library",
-                title: "资源库",
+                title: L("Library"),
                 symbol: "square.grid.2x2",
                 selectedSymbol: "square.grid.2x2.fill",
                 navigationController: libraryNav
@@ -37,15 +37,15 @@ final class ArcaCoordinator {
 
         if environment.featureFlags.showSpacesTab {
             let spacesVC = MinimalTabPlaceholderViewController(
-                title: "空间",
+                title: L("Spaces"),
                 symbol: "rectangle.stack",
-                heading: "容器与多开空间",
-                detail: "后续阶段将在此管理独立应用实例、数据快照与多开容器。当前版本聚焦资料库、签名与续签体验。"
+                heading: L("Containers & Spaces"),
+                detail: L("Manage isolated app instances, data snapshots, and multi-containers in a future update.")
             )
             tabs.append(
                 ArcaTabDestination(
                     id: "spaces",
-                    title: "空间",
+                    title: L("Spaces"),
                     symbol: "rectangle.stack",
                     selectedSymbol: "rectangle.stack.fill",
                     navigationController: makeTabNavigationController(root: spacesVC)
@@ -57,7 +57,7 @@ final class ArcaCoordinator {
         tabs.append(
             ArcaTabDestination(
                 id: "settings",
-                title: "设置",
+                title: L("Settings"),
                 symbol: "gearshape",
                 selectedSymbol: "gearshape.fill",
                 navigationController: makeTabNavigationController(root: settingsVC)
@@ -144,13 +144,13 @@ final class ArcaCoordinator {
     func presentIPAImportFromURL() {
         guard let presenter = topMostPresenter() else { return }
         guard let engine = environment.realEngine else {
-            presentAlert(title: "从 URL 导入 IPA", message: "当前为离线界面模式，无法下载并签名远程 IPA。")
+            presentAlert(title: L("Import IPA from URL"), message: L("Offline UI mode cannot download or sign remote IPAs."))
             return
         }
 
         let alert = UIAlertController(
-            title: "从 URL 导入 IPA",
-            message: "输入 IPA 文件的 HTTPS 直链，下载完成后将自动进入签名与安装。",
+            title: L("Import IPA from URL"),
+            message: L("Enter a direct HTTPS link to an IPA file. Signing and installation will begin automatically after download."),
             preferredStyle: .alert
         )
         alert.addTextField { field in
@@ -176,16 +176,16 @@ final class ArcaCoordinator {
             }
         }
 
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "下载并导入", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Download & Import"), style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
             let raw = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !raw.isEmpty else { return }
 
             if raw.lowercased().hasPrefix("http://") {
                 self.presentAlert(
-                    title: "链接不支持明文 HTTP",
-                    message: "为确保传输完整性与 TLS 安全校验，请使用 https:// 开头的 IPA 直链。"
+                    title: L("HTTP Not Supported"),
+                    message: L("Please use a direct https:// IPA link to ensure TLS verification and download integrity.")
                 )
                 return
             }
@@ -195,8 +195,8 @@ final class ArcaCoordinator {
                   url.scheme?.lowercased() == "https",
                   let host = url.host, !host.isEmpty else {
                 self.presentAlert(
-                    title: "链接格式无效",
-                    message: "请输入有效的 https:// IPA 下载地址。"
+                    title: L("Invalid URL"),
+                    message: L("Please enter a valid https:// IPA download link.")
                 )
                 return
             }
@@ -276,7 +276,10 @@ final class ArcaCoordinator {
             }
             if let err = coordErr ?? copyErr {
                 try? FileManager.default.removeItem(at: inboxDir)
-                presentAlert(title: "无法读取外部文件", message: "系统拒绝或尚未下载「\(url.lastPathComponent)」（\(err.localizedDescription)）。请确认文件已下载到本机后重试。")
+                presentAlert(
+                    title: L("Unable to Read File"),
+                    message: L("Could not read \"%@\" (%@). Make sure the file is downloaded locally and try again.", url.lastPathComponent, err.localizedDescription)
+                )
                 return
             }
         } catch {
@@ -312,14 +315,14 @@ final class ArcaCoordinator {
 
             if let engine = self.environment.realEngine {
                 let alert = UIAlertController(
-                    title: "导入本机配对记录？",
-                    message: "收到外部文件「\(incoming.originalFileName)」。确认后将校验结构并写入本机钥匙串。",
+                    title: L("Import Pairing File?"),
+                    message: L("Received \"%@\". Confirm to validate and save it to Keychain.", incoming.originalFileName),
                     preferredStyle: .alert
                 )
-                alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+                alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel) { _ in
                     try? FileManager.default.removeItem(at: incoming.stagedURL.deletingLastPathComponent())
                 })
-                alert.addAction(UIAlertAction(title: "导入", style: .default) { _ in
+                alert.addAction(UIAlertAction(title: L("Import"), style: .default) { _ in
                     engine.importPairingFile(url: incoming.stagedURL, fromPicker: true)
                 })
                 self.topMostPresenter()?.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)

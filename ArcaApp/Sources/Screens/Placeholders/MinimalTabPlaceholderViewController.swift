@@ -54,7 +54,7 @@ final class MinimalTabPlaceholderViewController: UIViewController {
         let detailLabel = ArcaTheme.label(detailText, style: .subheadline, color: ArcaTheme.secondaryText)
         detailLabel.textAlignment = .center
 
-        let badgeLabel = ArcaTheme.label("后续阶段开放", style: .caption1, weight: .medium, color: ArcaTheme.tertiaryText)
+        let badgeLabel = ArcaTheme.label(L("Coming Soon"), style: .caption1, weight: .medium, color: ArcaTheme.tertiaryText)
         badgeLabel.textAlignment = .center
 
         let stack = UIStackView(arrangedSubviews: [iconWell, headingLabel, detailLabel, badgeLabel])

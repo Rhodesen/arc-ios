@@ -22,7 +22,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         case signed(ArcaSignedResultViewModel, installedOnDevice: Bool)
     }
 
-    private var phase: Phase = .loading("正在解包并执行只读预检…")
+    private var phase: Phase = .loading(L("Unpacking and checking signing plan…"))
     private var excludedExtensions: Set<String> = []
     private var allowDegradations = false
     private var exportedURL: URL?
@@ -46,7 +46,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "本地签名预检"
+        title = L("Signing Preflight")
         navigationItem.largeTitleDisplayMode = .never
         isModalInPresentation = true
 
@@ -80,11 +80,11 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
     private func startPreflight(forceOnline: Bool) {
         guard let engine = environment.realEngine else {
-            phase = .error("当前构建未链接 P05 签名核心。")
+            phase = .error(L("The signing engine is not available in this build."))
             tableView.reloadData()
             return
         }
-        phase = .loading(forceOnline ? "正在强制在线预检开发者资源…" : "正在解包并执行只读预检…")
+        phase = .loading(forceOnline ? L("Refreshing developer resources online…") : L("Unpacking and checking signing plan…"))
         tableView.reloadData()
 
         engine.prepareSigningSession(
@@ -109,7 +109,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
     private func rebuildPlan(forceOnline: Bool) {
         guard let engine = environment.realEngine else { return }
-        phase = .loading("正在更新签名计划（不重新解包）…")
+        phase = .loading(L("Updating signing plan…"))
         tableView.reloadData()
 
         engine.rebuildSigningPlan(
@@ -132,26 +132,26 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     private func confirmAndExecute(plan: ArcaSigningPlanViewModel, directInstall: Bool) {
         let impactText: String
         if plan.willPerformAccountWrites {
-            impactText = "确认后将向 Apple 开发者账户执行以下操作：\n• "
+            impactText = L("The following changes will be made to your Apple Developer account:") + "\n• "
                 + plan.writeImpactBullets.joined(separator: "\n• ")
-                + (directInstall ? "\n\n签名校验通过后将通过本机回环直接安装到桌面，并存档原 IPA 供 7 天续签。" : "")
-                + "\n\n绝不撤销已有证书；若遇网络超时不会自动重试写入。"
+                + (directInstall ? "\n\n" + L("After verification, the app will be installed directly and archived for 7-day refresh.") : "")
+                + "\n\n" + L("Existing certificates are never revoked automatically.")
         } else {
             impactText = directInstall
-                ? "本次将复用本机已缓存的有效证书与描述文件（0 次账户写入），完成本地重签名后直接推送安装到桌面。"
-                : "本次签名将直接复用本机已缓存的有效证书与描述文件（0 次账户写入），仅在本机执行 zsign 重签名与完整性校验。"
+                ? L("Reuses cached signing materials (0 account writes) and installs directly to your Home Screen.")
+                : L("Reuses cached signing materials (0 account writes) and verifies the signed IPA locally.")
         }
 
         let titleText: String
         if directInstall {
-            titleText = plan.willPerformAccountWrites ? "确认写入并直接安装？" : "确认直接安装到本机？"
+            titleText = plan.willPerformAccountWrites ? L("Confirm & Install?") : L("Install to This iPhone?")
         } else {
-            titleText = plan.willPerformAccountWrites ? "确认写入开发者资源并签名？" : "确认执行本机签名？"
+            titleText = plan.willPerformAccountWrites ? L("Confirm & Sign?") : L("Sign Locally?")
         }
 
         let alert = UIAlertController(title: titleText, message: impactText, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: directInstall ? "确认并安装" : "确认并签名", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: directInstall ? L("Install") : L("Sign"), style: .default) { [weak self] _ in
             self?.runSigning(plan: plan, directInstall: directInstall)
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -170,10 +170,10 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 ArcaTheme.successNotificationHaptic()
                 self.exportedURL = signedVM.exportedIPAURL
                 self.phase = .signed(signedVM, installedOnDevice: directInstall)
-                self.title = directInstall ? "安装完成" : "签名完成"
+                self.title = directInstall ? L("Installation Complete") : L("Signing Complete")
                 self.tableView.reloadData()
             case .failure(let error):
-                self.phase = .error((directInstall ? "安装未完成：\n" : "签名未完成：\n") + Self.describeError(error))
+                self.phase = .error((directInstall ? L("Installation failed:") : L("Signing failed:")) + "\n" + Self.describeError(error))
                 self.tableView.reloadData()
             }
         }
@@ -198,8 +198,8 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 self.exportedURL = url
                 self.presentExportUI(url: url, shareSheet: shareSheet)
             case .failure(let error):
-                let alert = UIAlertController(title: "导出失败", message: Self.describeError(error), preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "好", style: .default))
+                let alert = UIAlertController(title: L("Export Failed"), message: Self.describeError(error), preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L("OK"), style: .default))
                 self.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
             }
         }
@@ -288,21 +288,21 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch phase {
         case .loading:
-            return "只读预检"
+            return L("Read-Only Preflight")
         case .signing:
-            return "正在签名"
+            return L("Signing")
         case .error:
-            return section == 0 ? "未通过预检" : "操作"
+            return section == 0 ? L("Preflight Failed") : L("Actions")
         case .plan(let vm):
             switch planSections(for: vm)[section] {
-            case .header: return "待签名应用"
-            case .resources: return "资源与写入影响预检"
-            case .extensions: return "应用扩展（可按需排除，不重解包）"
-            case .findings: return "权限与降级审查"
+            case .header: return L("App to Sign")
+            case .resources: return L("Resources & Impact")
+            case .extensions: return L("App Extensions")
+            case .findings: return L("Entitlements Review")
             case .execute: return nil
             }
         case .signed:
-            return section == 0 ? "签名与完整性校验结果" : "导出产物"
+            return section == 0 ? L("Verification Summary") : L("Export")
         }
     }
 
@@ -360,8 +360,8 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
         case .signing(let vm, let directInstall):
             return spinnerCell(text: directInstall
-                ? "正在为「\(vm.appDisplayName)」本地签名并安装到本机…"
-                : "正在为「\(vm.appDisplayName)」执行本地签名与校验…")
+                ? L("Signing and installing %@…", vm.appDisplayName)
+                : L("Signing and verifying %@…", vm.appDisplayName))
 
         case .error(let msg):
             let cell = tableView.dequeueReusableCell(withIdentifier: "SignRow", for: indexPath)
@@ -383,10 +383,10 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             cfg.textProperties.alignment = .center
             cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
             if indexPath.row == 0 {
-                cfg.text = "重新执行预检"
+                cfg.text = L("Retry Preflight")
                 cfg.textProperties.color = ArcaTheme.accent
             } else {
-                cfg.text = "关闭"
+                cfg.text = L("Close")
                 cfg.textProperties.color = ArcaTheme.secondaryText
             }
             cell.contentConfiguration = cfg
@@ -432,12 +432,12 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             cell.accessoryType = .none
 
             var rows: [(String, String, UIColor)] = [
-                ("开发者团队", "\(vm.teamID) · \(vm.teamTierLabel)", ArcaTheme.secondaryText),
-                ("目标设备", vm.deviceSummary, vm.needsDeviceRegistration ? ArcaTheme.warningStatus : ArcaTheme.secondaryText),
-                ("签名证书", vm.certificateSummary, vm.needsNewCertificate ? ArcaTheme.warningStatus : ArcaTheme.successStatus),
-                ("App IDs 额度", vm.quotaSummary, vm.quotaBlocksRegistration ? ArcaTheme.errorStatus : ArcaTheme.secondaryText),
-                ("描述文件", vm.profilesSummary, ArcaTheme.secondaryText),
-                ("映射标识符", vm.mappedRootBundleID, ArcaTheme.secondaryText),
+                (L("Developer Team"), "\(vm.teamID) · \(vm.teamTierLabel)", ArcaTheme.secondaryText),
+                (L("Target Device"), vm.deviceSummary, vm.needsDeviceRegistration ? ArcaTheme.warningStatus : ArcaTheme.secondaryText),
+                (L("Signing Certificate"), vm.certificateSummary, vm.needsNewCertificate ? ArcaTheme.warningStatus : ArcaTheme.successStatus),
+                (L("App IDs Quota"), vm.quotaSummary, vm.quotaBlocksRegistration ? ArcaTheme.errorStatus : ArcaTheme.secondaryText),
+                (L("Provisioning Profiles"), vm.profilesSummary, ArcaTheme.secondaryText),
+                (L("Mapped Bundle ID"), vm.mappedRootBundleID, ArcaTheme.secondaryText),
             ]
             if let groups = vm.appGroupsSummary {
                 rows.insert(("App Groups", groups, ArcaTheme.secondaryText), at: 4)
@@ -466,10 +466,10 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 cfg.textProperties.alignment = .center
                 cfg.textProperties.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
                 if keptCount > 0 {
-                    cfg.text = "一键移除全部扩展（省下 \(keptCount) 个 App ID）"
+                    cfg.text = L("Remove All Extensions (Save %lld App IDs)", keptCount)
                     cfg.textProperties.color = ArcaTheme.accent
                 } else {
-                    cfg.text = "恢复保留全部扩展"
+                    cfg.text = L("Keep All Extensions")
                     cfg.textProperties.color = ArcaTheme.secondaryText
                 }
                 cell.contentConfiguration = cfg
@@ -515,10 +515,10 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 cell.accessoryView = toggle
 
                 var cfg = UIListContentConfiguration.subtitleCell()
-                cfg.text = "确认可选权限降级"
+                cfg.text = L("Allow Optional Entitlement Removal")
                 cfg.textProperties.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
                 cfg.textProperties.color = ArcaTheme.warningStatus
-                cfg.secondaryText = "开启后允许移除当前账户无法签发的可选权限并继续签名"
+                cfg.secondaryText = L("Remove unsupported optional entitlements for this account and continue.")
                 cfg.secondaryTextProperties.font = ArcaTheme.font(for: .caption1)
                 cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
                 cfg.secondaryTextProperties.numberOfLines = 0
@@ -552,25 +552,25 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
             if canDirectInstall {
                 if indexPath.row == 0 {
-                    cfg.text = vm.canProceed ? "确认并直接安装到本机" : "当前计划不可执行（请检查拦截或降级开关）"
+                    cfg.text = vm.canProceed ? L("Sign & Install to iPhone") : L("Plan Blocked (Check Findings Above)")
                     cfg.textProperties.color = vm.canProceed ? ArcaTheme.accent : ArcaTheme.tertiaryText
                     cell.selectionStyle = vm.canProceed ? .default : .none
                 } else if indexPath.row == 1 {
-                    cfg.text = "仅本地签名并导出 IPA"
+                    cfg.text = L("Sign & Export IPA Only")
                     cfg.textProperties.color = vm.canProceed ? ArcaTheme.primaryText : ArcaTheme.tertiaryText
                     cell.selectionStyle = vm.canProceed ? .default : .none
                 } else {
-                    cfg.text = "强制在线刷新预检"
+                    cfg.text = L("Force Online Preflight")
                     cfg.textProperties.color = ArcaTheme.secondaryText
                     cell.selectionStyle = .default
                 }
             } else {
                 if indexPath.row == 0 {
-                    cfg.text = vm.canProceed ? "确认并执行本地签名" : "当前计划不可执行（请检查拦截或降级开关）"
+                    cfg.text = vm.canProceed ? L("Confirm & Sign Locally") : L("Plan Blocked (Check Findings Above)")
                     cfg.textProperties.color = vm.canProceed ? ArcaTheme.accent : ArcaTheme.tertiaryText
                     cell.selectionStyle = vm.canProceed ? .default : .none
                 } else {
-                    cfg.text = "强制在线刷新预检"
+                    cfg.text = L("Force Online Preflight")
                     cfg.textProperties.color = ArcaTheme.secondaryText
                     cell.selectionStyle = .default
                 }
@@ -589,16 +589,16 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         if indexPath.section == 0 {
             cell.selectionStyle = .none
             let expiryText: String = {
-                guard let date = res.earliestExpiry else { return "未知" }
+                guard let date = res.earliestExpiry else { return L("Unknown") }
                 return DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .short)
             }()
             let rows: [(String, String)] = [
-                ("应用名称", res.appDisplayName),
-                ("签名标识符", res.mappedRootBundleID),
-                ("完整性校验", "通过 · \(res.verifiedMachOCount) 个 Mach-O / \(res.verifiedComponentCount) 个组件"),
-                ("阶段耗时", "解包 \(res.unpackMs)ms · 预检 \(res.preflightMs)ms · 签名 \(res.signMs)ms · 校验 \(res.verifyMs)ms"),
-                ("网络请求", res.usedCachedMaterials ? "命中本机缓存（0 次）" : "Anisette \(res.anisetteCalls) 次 · Apple \(res.appleCalls) 次"),
-                ("描述文件到期", expiryText),
+                (L("App Name"), res.appDisplayName),
+                (L("Mapped Bundle ID"), res.mappedRootBundleID),
+                (L("Integrity Check"), L("Passed · %lld Mach-O / %lld components", res.verifiedMachOCount, res.verifiedComponentCount)),
+                (L("Timing"), "Unpack \(res.unpackMs)ms · Preflight \(res.preflightMs)ms · Sign \(res.signMs)ms · Verify \(res.verifyMs)ms"),
+                (L("Network Calls"), res.usedCachedMaterials ? L("Cached (0 calls)") : "Anisette \(res.anisetteCalls) · Apple \(res.appleCalls)"),
+                (L("Profile Expiry"), expiryText),
             ]
             var cfg = UIListContentConfiguration.subtitleCell()
             cfg.text = rows[indexPath.row].0
@@ -618,13 +618,13 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
         switch indexPath.row {
         case 0:
-            cfg.text = "导出已签名 IPA 到“文件”"
+            cfg.text = L("Export Signed IPA to Files")
             cfg.textProperties.color = ArcaTheme.accent
         case 1:
-            cfg.text = "通过系统分享面板发送 IPA"
+            cfg.text = L("Share Signed IPA")
             cfg.textProperties.color = ArcaTheme.primaryText
         default:
-            cfg.text = "清理临时工作区并关闭"
+            cfg.text = L("Clean Up & Close")
             cfg.textProperties.color = ArcaTheme.secondaryText
         }
         cell.contentConfiguration = cfg

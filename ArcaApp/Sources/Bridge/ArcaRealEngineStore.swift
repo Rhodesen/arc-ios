@@ -3523,10 +3523,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
         beginCapsule(
             kind: .ipaDownload,
-            title: "正在下载 IPA",
-            message: "下载 \(displayName)",
-            stageSummary: "正在连接...",
-            log: "开始从 \(hostText) 下载 \(displayName)",
+            title: L("Downloading IPA"),
+            message: L("Downloading %@", displayName),
+            stageSummary: L("Connecting…"),
+            log: L("Downloading %@ from %@", displayName, hostText),
             progress: 0.0,
             canCancel: true
         )
@@ -3543,12 +3543,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     let ratio = min(max(Double(written) / Double(expected), 0.0), 1.0)
                     let pct = Int((ratio * 100).rounded())
                     let totalStr = ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)
-                    msgText = "下载 \(displayName) \(pct)%"
+                    msgText = L("Downloading %@ %lld%%", displayName, pct)
                     stageText = "\(writtenStr) / \(totalStr)"
                     progressVal = ratio
                 } else {
-                    msgText = "下载 \(displayName)"
-                    stageText = "已下载 \(writtenStr)"
+                    msgText = L("Downloading %@", displayName)
+                    stageText = L("Downloaded %@", writtenStr)
                     progressVal = nil
                 }
                 self.statusCapsule = ArcaStatusCapsuleModel(
@@ -3578,10 +3578,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     let sizeStr = ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
                     ArcaTheme.successNotificationHaptic()
                     self.finishCapsuleSuccess(
-                        title: "IPA 下载完成",
-                        message: "已就绪 · \(finalName)",
+                        title: L("IPA Downloaded"),
+                        message: L("Ready · %@", finalName),
                         stageSummary: sizeStr,
-                        log: "已校验 ZIP 结构并暂存 \(finalName)（\(sizeStr)），即将进入签名与安装",
+                        log: L("Verified IPA archive %@ (%@). Opening signing preflight…", finalName, sizeStr),
                         autoDismissAfter: 1.5
                     )
                     onReady(localIPAURL)
@@ -3597,8 +3597,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     }
                     self.finishCapsuleError(
                         kind: .ipaDownload,
-                        title: "IPA 下载失败",
-                        message: "下载失败",
+                        title: L("Download Failed"),
+                        message: L("Download Failed"),
                         stageSummary: displayName,
                         log: err.localizedDescription,
                         canRetry: true

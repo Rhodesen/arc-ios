@@ -1,19 +1,42 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Clean, non-demo Device Pairing screen (D13 Real Engine).
-/// - Defaults to `10.7.0.1` + automatic Bonjour `_remotepairing._tcp` discovery (persisted in UserDefaults).
-/// - Collapses manual IP / port controls under "高级端点设置" so regular users never see low-level networking clutter.
+/// Minimal, Apple-first-party Device Pairing screen (D13 Real Engine).
+/// - Centered Hero badge (`已配对` / `Paired` · `此 iPhone` / `This iPhone`).
+/// - Single uncluttered Graphite card: Re-pair / Import Pairing File, Test Connection, and an immediate
+///   inline result row right underneath (spinner -> green `Connected to iPhone` + iOS version, or red error).
+/// - Secondary power-user actions (Export `Arca.plist`, Self-Pair, Advanced Endpoint, Delete) live cleanly
+///   in the native top-right `•••` menu so the screen stays calm and focused.
 @MainActor
 final class DevicePairingViewController: UITableViewController, UIDocumentPickerDelegate {
 
+    private enum InlineTestState: Equatable {
+        case none
+        case testing
+        case connected(iosVersion: String)
+        case failed(reason: String)
+    }
+
+    private enum PrimaryRow {
+        case repairOrImport
+        case testConnection
+        case testResult
+    }
+
     private let environment: ArcaEnvironment
     private var observerID: UUID?
-
-    private let hostField = UITextField()
-    private let portField = UITextField()
-    private var showAdvancedEndpoint = false
     private var pendingExportDir: URL?
+
+    private var inlineTestState: InlineTestState = .none
+    private var awaitingManualTestResult = false
+    private var moreBarItem: UIBarButtonItem?
+
+    // Hero header views
+    private let heroContainer = UIView()
+    private let heroIconWell = UIView()
+    private let heroIconView = UIImageView()
+    private let heroTitleLabel = ArcaTheme.label(style: .title2, weight: .bold, color: ArcaTheme.primaryText, lines: 1)
+    private let heroSubtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 1)
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -35,259 +58,412 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "设备配对"
+        title = L("Device Pairing")
         navigationItem.largeTitleDisplayMode = .never
 
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
-        tableView.keyboardDismissMode = .interactive
+        tableView.sectionHeaderTopPadding = 8
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PairRow")
 
-        configureFields()
-        syncEndpointFromEngine()
+        setupHeroHeader()
+        syncInitialConnectionRow()
+        refreshHeroHeader()
+        refreshMoreMenu()
 
         observerID = environment.addObserver { [weak self] in
-            self?.syncEndpointFromEngine()
-            self?.tableView.reloadData()
+            self?.handleStoreUpdate()
         }
     }
 
-    private func configureFields() {
-        hostField.placeholder = "回环 VPN IP（默认 10.7.0.1）"
-        hostField.keyboardType = .numbersAndPunctuation
-        hostField.autocapitalizationType = .none
-        hostField.autocorrectionType = .no
-        hostField.font = ArcaTheme.font(for: .body)
-        hostField.textColor = ArcaTheme.primaryText
-        hostField.adjustsFontForContentSizeCategory = true
-        hostField.clearButtonMode = .whileEditing
-
-        portField.placeholder = "RP 高位端口（留空自动发现）"
-        portField.keyboardType = .numberPad
-        portField.autocapitalizationType = .none
-        portField.autocorrectionType = .no
-        portField.font = ArcaTheme.font(for: .body)
-        portField.textColor = ArcaTheme.primaryText
-        portField.adjustsFontForContentSizeCategory = true
-        portField.clearButtonMode = .whileEditing
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let header = tableView.tableHeaderView, abs(header.bounds.width - tableView.bounds.width) > 0.5 {
+            header.frame.size.width = tableView.bounds.width
+            tableView.tableHeaderView = header
+        }
     }
 
-    private func syncEndpointFromEngine() {
-        guard let detail = environment.realEngine?.pairingDetail else { return }
-        if !hostField.isFirstResponder { hostField.text = detail.hostIP }
-        if !portField.isFirstResponder { portField.text = detail.rpPort }
+    // MARK: - Top-Right Overflow Menu (Power-User Actions)
+
+    private func refreshMoreMenu() {
+        guard let engine = environment.realEngine else {
+            navigationItem.rightBarButtonItem = nil
+            return
+        }
+        let detail = engine.pairingDetail
+        let isBusy = detail.isBusy
+
+        var primaryItems: [UIMenuElement] = []
+
+        if detail.hasRPPairingRecord {
+            primaryItems.append(
+                UIAction(
+                    title: L("Export Pairing File"),
+                    image: UIImage(systemName: "square.and.arrow.up"),
+                    attributes: isBusy ? [.disabled] : []
+                ) { [weak self] _ in
+                    guard let self, let eng = self.environment.realEngine else { return }
+                    self.presentPairingExport(engine: eng)
+                }
+            )
+        }
+
+        primaryItems.append(
+            UIAction(
+                title: L("Self-Pair on Device"),
+                image: UIImage(systemName: "iphone.radiowaves.left.and.right"),
+                attributes: isBusy ? [.disabled] : []
+            ) { [weak self] _ in
+                self?.presentSelfPairConfirmation()
+            }
+        )
+
+        primaryItems.append(
+            UIAction(
+                title: L("Advanced Endpoint"),
+                subtitle: "\(detail.hostIP) · \(detail.rpPort.isEmpty ? L("Auto Port") : detail.rpPort)",
+                image: UIImage(systemName: "network"),
+                attributes: isBusy ? [.disabled] : []
+            ) { [weak self] _ in
+                self?.presentAdvancedEndpointAlert()
+            }
+        )
+
+        var menuSections: [UIMenuElement] = [
+            UIMenu(options: .displayInline, children: primaryItems)
+        ]
+
+        if detail.hasAnyRecord {
+            let deleteAction = UIAction(
+                title: L("Delete Pairing Record"),
+                image: UIImage(systemName: "trash"),
+                attributes: isBusy ? [.destructive, .disabled] : [.destructive]
+            ) { [weak self] _ in
+                self?.presentDeleteConfirmation()
+            }
+            menuSections.append(UIMenu(options: .displayInline, children: [deleteAction]))
+        }
+
+        let menu = UIMenu(children: menuSections)
+        if let item = moreBarItem {
+            item.menu = menu
+        } else {
+            let item = UIBarButtonItem(
+                title: nil,
+                image: UIImage(systemName: "ellipsis"),
+                primaryAction: nil,
+                menu: menu
+            )
+            item.tintColor = ArcaTheme.accent
+            item.accessibilityLabel = L("More Options")
+            moreBarItem = item
+            navigationItem.rightBarButtonItem = item
+        }
     }
 
-    // MARK: - UITableViewDataSource
+    // MARK: - Hero Header
+
+    private func setupHeroHeader() {
+        heroContainer.frame = CGRect(x: 0, y: 0, width: max(view.bounds.width, 320), height: 196)
+        heroContainer.backgroundColor = .clear
+
+        heroIconWell.translatesAutoresizingMaskIntoConstraints = false
+        heroIconWell.layer.cornerCurve = .continuous
+        heroIconWell.layer.cornerRadius = 22
+        heroIconWell.clipsToBounds = true
+
+        heroIconView.translatesAutoresizingMaskIntoConstraints = false
+        heroIconView.contentMode = .scaleAspectFit
+        heroIconWell.addSubview(heroIconView)
+
+        heroTitleLabel.textAlignment = .center
+        heroSubtitleLabel.textAlignment = .center
+
+        let stack = UIStackView(arrangedSubviews: [heroIconWell, heroTitleLabel, heroSubtitleLabel])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 6
+        stack.setCustomSpacing(16, after: heroIconWell)
+        heroContainer.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            heroIconWell.widthAnchor.constraint(equalToConstant: 70),
+            heroIconWell.heightAnchor.constraint(equalToConstant: 70),
+            heroIconView.centerXAnchor.constraint(equalTo: heroIconWell.centerXAnchor),
+            heroIconView.centerYAnchor.constraint(equalTo: heroIconWell.centerYAnchor),
+            heroIconView.widthAnchor.constraint(equalToConstant: 32),
+            heroIconView.heightAnchor.constraint(equalToConstant: 32),
+
+            stack.centerXAnchor.constraint(equalTo: heroContainer.centerXAnchor),
+            stack.topAnchor.constraint(equalTo: heroContainer.topAnchor, constant: 34),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: heroContainer.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: heroContainer.trailingAnchor, constant: -24),
+        ])
+
+        tableView.tableHeaderView = heroContainer
+    }
+
+    private func refreshHeroHeader() {
+        let hasPairing = environment.realEngine?.pairingDetail.hasRPPairingRecord
+            ?? environment.store.deviceState.hasSavedPairing
+        let symCfg = UIImage.SymbolConfiguration(pointSize: 30, weight: .bold)
+
+        if hasPairing {
+            heroIconWell.backgroundColor = ArcaTheme.accent
+            heroIconView.image = UIImage(systemName: "checkmark", withConfiguration: symCfg)
+            heroIconView.tintColor = .white
+            heroTitleLabel.text = L("Paired")
+            heroSubtitleLabel.text = L("This iPhone")
+        } else {
+            heroIconWell.backgroundColor = ArcaTheme.subtleFill
+            heroIconView.image = UIImage(systemName: "iphone.gen3", withConfiguration: symCfg)
+            heroIconView.tintColor = ArcaTheme.secondaryText
+            heroTitleLabel.text = L("Not Paired")
+            heroSubtitleLabel.text = L("Import a pairing file to connect")
+        }
+    }
+
+    private func syncInitialConnectionRow() {
+        if environment.store.deviceState.isConnected {
+            inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
+        }
+    }
+
+    private func handleStoreUpdate() {
+        refreshHeroHeader()
+        refreshMoreMenu()
+
+        if let engine = environment.realEngine {
+            let detail = engine.pairingDetail
+            if detail.isBusy {
+                if awaitingManualTestResult {
+                    inlineTestState = .testing
+                }
+            } else if awaitingManualTestResult {
+                awaitingManualTestResult = false
+                if environment.store.deviceState.isConnected {
+                    ArcaTheme.successNotificationHaptic()
+                    inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
+                } else {
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    let reason = detail.lastStatusText?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    inlineTestState = .failed(
+                        reason: (reason?.isEmpty == false) ? reason! : L("Ensure LocalDevVPN or Surge loopback is active.")
+                    )
+                }
+            } else if !detail.hasRPPairingRecord {
+                inlineTestState = .none
+            } else if environment.store.deviceState.isConnected {
+                inlineTestState = .connected(iosVersion: UIDevice.current.systemVersion)
+            }
+        }
+
+        tableView.reloadData()
+    }
+
+    // MARK: - Single Card Rows
+
+    private func primaryRows() -> [PrimaryRow] {
+        var rows: [PrimaryRow] = [.repairOrImport, .testConnection]
+        if inlineTestState != .none {
+            rows.append(.testResult)
+        }
+        return rows
+    }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
-        environment.realEngine != nil ? 3 : 2
+        1
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if let engine = environment.realEngine {
-            let detail = engine.pairingDetail
-            switch section {
-            case 0: return 3
-            case 1:
-                if detail.hasRPPairingRecord { return 5 }
-                return detail.hasAnyRecord ? 4 : 3
-            default: return showAdvancedEndpoint ? 3 : 1
-            }
-        }
-        return section == 0 ? 3 : 2
-    }
-
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if environment.realEngine != nil {
-            switch section {
-            case 0: return "设备连接"
-            case 1: return "操作"
-            default: return nil
-            }
-        }
-        return section == 0 ? "设备连接" : "操作"
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if let detail = environment.realEngine?.pairingDetail {
-            if section == 0, !environment.store.deviceState.isConnected {
-                return detail.lastStatusText
-            }
-            return nil
-        }
-        return nil
+        primaryRows().count
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let state = environment.store.deviceState
-        guard let engine = environment.realEngine else {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .none
-            var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = indexPath.section == 0 ? ["当前状态", "配对记录", "回环连接"][indexPath.row] : ["导入配对文件", "检测连接"][indexPath.row]
-            cfg.secondaryText = indexPath.section == 0 ? [state.compactStatusText, state.hasSavedPairing ? "已保存" : "无记录", state.isConnected ? "已连接" : "未连接"][indexPath.row] : nil
-            cell.contentConfiguration = cfg
-            return cell
-        }
+        let isBusy = environment.realEngine?.pairingDetail.isBusy ?? false
+        let hasPairing = environment.realEngine?.pairingDetail.hasRPPairingRecord
+            ?? environment.store.deviceState.hasSavedPairing
+        let row = primaryRows()[indexPath.row]
 
-        let detail = engine.pairingDetail
-        if indexPath.section == 0 {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .none
-            cell.accessoryType = .none
-            let rows: [(String, String, UIColor)] = [
-                ("连接状态", state.isConnected ? "已连接" : (detail.hasRPPairingRecord ? "已配对未连接" : "未配对"), state.isConnected ? ArcaTheme.successStatus : ArcaTheme.secondaryText),
-                ("配对记录", detail.hasRPPairingRecord ? "RPPairing 已保存" : (detail.hasAnyRecord ? "需更新为 RPPairing" : "无记录"), ArcaTheme.secondaryText),
-                ("本机标识", detail.cachedUDIDMasked ?? "连接后自动获取", ArcaTheme.secondaryText),
-            ]
-            let row = rows[indexPath.row]
-            var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = row.0
-            cfg.secondaryText = row.1
-            cfg.secondaryTextProperties.color = row.2
-            cell.contentConfiguration = cfg
-            return cell
-        }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        cell.accessoryType = .none
+        cell.accessoryView = nil
 
-        if indexPath.section == 1 {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = detail.isBusy ? .none : .default
-            let action = pairingActions(for: detail)[indexPath.row]
-            cell.accessoryType = (action == .delete) ? .none : .disclosureIndicator
+        switch row {
+        case .repairOrImport:
+            cell.selectionStyle = isBusy ? .none : .default
             var cfg = UIListContentConfiguration.cell()
-            switch action {
-            case .importFile:
-                cfg.text = "导入配对文件"
-                cfg.image = UIImage(systemName: "doc.badge.plus")
-                cfg.imageProperties.tintColor = ArcaTheme.accent
+            cfg.text = hasPairing ? L("Re-pair") : L("Import Pairing File")
+            cfg.textProperties.color = ArcaTheme.accent
+            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+            cfg.image = UIImage(systemName: hasPairing ? "key.fill" : "doc.badge.plus")
+            cfg.imageProperties.tintColor = ArcaTheme.accent
+            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+            cfg.imageToTextPadding = 14
+            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16)
+            cell.contentConfiguration = cfg
+            return cell
+
+        case .testConnection:
+            cell.selectionStyle = isBusy ? .none : .default
+            var cfg = UIListContentConfiguration.cell()
+            cfg.text = L("Test Connection")
+            cfg.textProperties.color = ArcaTheme.accent
+            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+            cfg.image = UIImage(systemName: "antenna.radiowaves.left.and.right")
+            cfg.imageProperties.tintColor = ArcaTheme.accent
+            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+            cfg.imageToTextPadding = 14
+            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16)
+            cell.contentConfiguration = cfg
+            if case .testing = inlineTestState {
+                let spinner = UIActivityIndicatorView(style: .medium)
+                spinner.color = ArcaTheme.accent
+                spinner.startAnimating()
+                cell.accessoryView = spinner
+            }
+            return cell
+
+        case .testResult:
+            cell.selectionStyle = .none
+            var cfg = UIListContentConfiguration.subtitleCell()
+            cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+            cfg.imageToTextPadding = 14
+            cfg.textToSecondaryTextVerticalPadding = 2
+            cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 16)
+
+            switch inlineTestState {
+            case .testing:
+                cfg.text = L("Testing Connection…")
                 cfg.textProperties.color = ArcaTheme.primaryText
-            case .exportFile:
-                cfg.text = "导出配对文件"
-                cfg.image = UIImage(systemName: "square.and.arrow.up")
+                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+                cfg.secondaryText = environment.realEngine?.pairingDetail.hostIP ?? "10.7.0.1"
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cfg.image = UIImage(systemName: "dot.radiowaves.left.and.right")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
+
+            case .connected(let iosVersion):
+                cfg.text = L("Connected to iPhone")
                 cfg.textProperties.color = ArcaTheme.primaryText
-            case .verify:
-                cfg.text = detail.isBusy ? "正在检测连接…" : "检测本机回环连接"
-                cfg.image = UIImage(systemName: "antenna.radiowaves.left.and.right")
-                cfg.imageProperties.tintColor = ArcaTheme.accent
+                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+                cfg.secondaryText = "iOS \(iosVersion)"
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cfg.secondaryTextProperties.font = ArcaTheme.font(for: .subheadline)
+                cfg.image = UIImage(systemName: "checkmark.circle.fill")
+                cfg.imageProperties.tintColor = ArcaTheme.successStatus
+
+            case .failed(let reason):
+                cfg.text = L("Connection Failed")
                 cfg.textProperties.color = ArcaTheme.primaryText
-            case .selfPair:
-                cfg.text = "本机自配对"
-                cfg.image = UIImage(systemName: "iphone.radiowaves.left.and.right")
-                cfg.imageProperties.tintColor = ArcaTheme.accent
-                cfg.textProperties.color = ArcaTheme.primaryText
-            case .delete:
-                cfg.text = "删除配对记录"
-                cfg.image = UIImage(systemName: "trash")
+                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+                cfg.secondaryText = reason
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cfg.secondaryTextProperties.numberOfLines = 0
+                cfg.image = UIImage(systemName: "exclamationmark.circle.fill")
                 cfg.imageProperties.tintColor = ArcaTheme.errorStatus
-                cfg.textProperties.color = ArcaTheme.errorStatus
+
+            case .none:
+                break
             }
             cell.contentConfiguration = cfg
             return cell
         }
-
-        // Section 2: Collapsible Advanced Endpoint Settings
-        if indexPath.row == 0 {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .default
-            cell.accessoryType = .none
-            var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = "高级端点设置"
-            cfg.textProperties.color = ArcaTheme.secondaryText
-            let portDesc = detail.rpPort.isEmpty ? "自动端口" : detail.rpPort
-            cfg.secondaryText = "\(detail.hostIP) · \(portDesc)"
-            cfg.secondaryTextProperties.color = ArcaTheme.tertiaryText
-            cell.contentConfiguration = cfg
-            return cell
-        }
-        return textFieldCell(indexPath.row == 1 ? hostField : portField)
-    }
-
-    private func textFieldCell(_ field: UITextField) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.selectionStyle = .none
-        field.removeFromSuperview()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(field)
-        NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 16),
-            field.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -16),
-            field.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 13),
-            field.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -13),
-        ])
-        return cell
     }
 
     // MARK: - UITableViewDelegate
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let engine = environment.realEngine else { return }
+        guard let engine = environment.realEngine, !engine.pairingDetail.isBusy else { return }
 
-        if indexPath.section == 2 && indexPath.row == 0 {
-            showAdvancedEndpoint.toggle()
-            tableView.reloadSections(IndexSet(integer: 2), with: .automatic)
-            return
-        }
-
-        guard indexPath.section == 1, !engine.pairingDetail.isBusy else { return }
-        view.endEditing(true)
-        let host = (hostField.text?.isEmpty == false ? hostField.text! : "10.7.0.1")
-        let port = portField.text ?? ""
-        engine.updatePairingEndpoint(host: host, port: port)
-
-        let actions = pairingActions(for: engine.pairingDetail)
-        guard actions.indices.contains(indexPath.row) else { return }
-        switch actions[indexPath.row] {
-        case .importFile:
+        let row = primaryRows()[indexPath.row]
+        switch row {
+        case .repairOrImport:
+            ArcaTheme.lightImpactHaptic()
             presentPairingDocumentPicker()
-        case .exportFile:
-            presentPairingExport(engine: engine)
-        case .verify:
-            engine.verifyLoopbackConnection(host: host, port: port, forceD13: true)
-        case .selfPair:
-            let alert = UIAlertController(
-                title: "执行本机自配对？",
-                message: "将通过本机回环发起配对并触发系统信任弹窗。",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "开始配对", style: .default) { _ in
-                engine.runSelfPairing(host: host, port: port)
-            })
-            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        case .delete:
-            let alert = UIAlertController(
-                title: "删除本机配对记录？",
-                message: "将清除本机钥匙串中的配对记录与 UDID 缓存，不影响 Apple 账户和证书。",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "删除", style: .destructive) { _ in
-                engine.deletePairingRecord()
-            })
-            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+
+        case .testConnection:
+            ArcaTheme.lightImpactHaptic()
+            let detail = engine.pairingDetail
+            awaitingManualTestResult = true
+            inlineTestState = .testing
+            tableView.reloadSections(IndexSet(integer: 0), with: .fade)
+            engine.verifyLoopbackConnection(host: detail.hostIP, port: detail.rpPort, forceD13: true)
+
+        case .testResult:
+            break
         }
     }
 
-    private enum PairingActionRow {
-        case importFile, exportFile, verify, selfPair, delete
+    // MARK: - Power-User Dialogs
+
+    private func presentSelfPairConfirmation() {
+        guard let engine = environment.realEngine else { return }
+        let detail = engine.pairingDetail
+        let alert = UIAlertController(
+            title: L("Self-Pair This iPhone?"),
+            message: L("Starts local loopback pairing and triggers the system Trust prompt."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Start Pairing"), style: .default) { _ in
+            engine.runSelfPairing(host: detail.hostIP, port: detail.rpPort)
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    private func pairingActions(for detail: ArcaPairingDetailSnapshot) -> [PairingActionRow] {
-        var rows: [PairingActionRow] = [.importFile]
-        if detail.hasRPPairingRecord { rows.append(.exportFile) }
-        rows.append(.verify)
-        rows.append(.selfPair)
-        if detail.hasAnyRecord { rows.append(.delete) }
-        return rows
+    private func presentAdvancedEndpointAlert() {
+        guard let engine = environment.realEngine else { return }
+        let detail = engine.pairingDetail
+        let alert = UIAlertController(
+            title: L("Advanced Endpoint"),
+            message: L("Default loopback IP is 10.7.0.1. Leave port blank for automatic discovery."),
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = "10.7.0.1"
+            tf.text = detail.hostIP
+            tf.keyboardType = .numbersAndPunctuation
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+            tf.clearButtonMode = .whileEditing
+        }
+        alert.addTextField { tf in
+            tf.placeholder = L("Auto Port")
+            tf.text = detail.rpPort
+            tf.keyboardType = .numberPad
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+            tf.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Save"), style: .default) { [weak self] _ in
+            let host = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let port = alert.textFields?[1].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            engine.updatePairingEndpoint(host: host.isEmpty ? "10.7.0.1" : host, port: port)
+            self?.refreshMoreMenu()
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func presentDeleteConfirmation() {
+        guard let engine = environment.realEngine else { return }
+        let alert = UIAlertController(
+            title: L("Delete Pairing Record?"),
+            message: L("Removes the saved pairing record and UDID cache from Keychain without affecting your Apple Account or certificates."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { [weak self] _ in
+            self?.inlineTestState = .none
+            self?.awaitingManualTestResult = false
+            engine.deletePairingRecord()
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func presentPairingExport(engine: ArcaRealEngineControlling) {
@@ -300,8 +476,8 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             picker.delegate = self
             present(picker, animated: !UIAccessibility.isReduceMotionEnabled)
         case .failure(let error):
-            let alert = UIAlertController(title: "无法导出", message: error.localizedDescription, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
+            let alert = UIAlertController(title: L("Export Failed"), message: error.localizedDescription, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("OK"), style: .default))
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
         }
     }
