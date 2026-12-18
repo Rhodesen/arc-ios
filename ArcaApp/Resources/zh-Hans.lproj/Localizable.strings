@@ -1,0 +1,11 @@
+"Refresh All Apps" = "刷新全部应用";
+"Refresh all sideloaded apps managed by Arca on this iPhone." = "使用 Arca 续签本机所有受管理的侧载应用。";
+"Sign in to your Apple Account in Arca before refreshing apps." = "请先在 Arca 中登录 Apple 账户后再刷新应用。";
+"No device pairing file is configured. Open Arca Settings → Device Pairing first." = "尚未配置本机配对文件，请先前往 Arca「设置 → 设备配对」。";
+"Unable to connect to the local loopback service. Turn on LocalDevVPN or Surge loopback and try again." = "无法连接本机回环服务，请先开启 LocalDevVPN 或 Surge 本机回环后再重试。";
+"Your Apple Account session has expired. Open Arca and sign in again." = "Apple 账户会话已过期，请打开 Arca 重新登录。";
+"No Arca-managed apps were found to refresh. Import and install an IPA through Arca first." = "当前账户下没有由 Arca 托管的可续签应用，请先通过 Arca 导入并安装一次 IPA。";
+"The signing engine is not available in this build." = "当前构建未链接签名与安装引擎。";
+"Refreshed %lld app(s) successfully." = "已完成全部 %lld 个应用续签。";
+"Failed to refresh apps: %@" = "刷新应用失败：%@";
+"Refreshed %lld app(s), %lld failed (%@)." = "已续签 %lld 个应用，%lld 个失败（%@）。";

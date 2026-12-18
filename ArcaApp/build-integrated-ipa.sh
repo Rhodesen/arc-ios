@@ -147,9 +147,32 @@ APP="$BUNDLE_ROOT/Payload/Arca.app"
 mkdir -p "$APP"
 EXE="$APP/Arca"
 CONST_VALS="$WORK_DIR/Arca.swiftconstvalues"
+PROTO_JSON="$WORK_DIR/appintents-protocols.json"
+cat > "$PROTO_JSON" <<'JSON'
+[
+  "AppIntent",
+  "AppShortcutsProvider",
+  "AppEntity",
+  "AppEnum",
+  "TransientAppEntity",
+  "EntityQuery",
+  "ForegroundContinuableIntent",
+  "ProgressReportingIntent",
+  "OpenIntent",
+  "SetValueIntent"
+]
+JSON
+
+for lang_dir in "$ARCA_DIR/Resources"/*.lproj; do
+    if [[ -d "$lang_dir" ]]; then
+        cp -R "$lang_dir" "$APP/"
+    fi
+done
 
 xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O -wmo \
     -module-name Arca \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "$PROTO_JSON" \
+    -Xfrontend -emit-const-values \
     -Xfrontend -emit-const-values-path -Xfrontend "$CONST_VALS" \
     -file-prefix-map "$HOME=/build" -file-prefix-map "$WORK_DIR=/scratch" -file-prefix-map "$REPO_DIR=/src" \
     -import-objc-header "$ENGINE_DIR/Combined.h" \
@@ -175,13 +198,15 @@ if codesign -d "$EXE" 2>/dev/null; then
     exit 1
 fi
 
-echo "=== Extract AppIntents Metadata (Shortcuts: 刷新全部应用) ==="
+echo "=== Extract AppIntents Metadata (Shortcuts: Refresh All Apps / 刷新全部应用) ==="
 APPINTENTS_TOOL="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
 if [[ -n "$APPINTENTS_TOOL" && -f "$CONST_VALS" ]]; then
     SRC_LIST="$WORK_DIR/swift-sources.txt"
     CONST_LIST="$WORK_DIR/swift-constvals.txt"
+    STRINGS_LIST="$WORK_DIR/strings-files.txt"
     printf '%s\n' "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" > "$SRC_LIST"
     printf '%s\n' "$CONST_VALS" > "$CONST_LIST"
+    find "$APP" -name '*.strings' > "$STRINGS_LIST"
     SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
     TOOLCHAIN_DIR="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
     XCODE_VER="$(xcodebuild -version | awk 'NR==1{print $2}')"
@@ -197,12 +222,15 @@ if [[ -n "$APPINTENTS_TOOL" && -f "$CONST_VALS" ]]; then
         --binary-file "$EXE" \
         --source-file-list "$SRC_LIST" \
         --swift-const-vals-list "$CONST_LIST" \
+        --strings-file-list "$STRINGS_LIST" \
         --compile-time-extraction \
         > "$OUT_DIR/logs/appintents.log" 2>&1; then
         echo "AppIntents Metadata.appintents extracted PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
     else
         echo "AppIntents metadata extraction WARNING (see logs/appintents.log)" | tee -a "$OUT_DIR/logs/toolchain.txt"
     fi
+else
+    echo "AppIntents const-values missing ($CONST_VALS)" | tee -a "$OUT_DIR/logs/toolchain.txt"
 fi
 
 echo "=== Compile AppIcon Asset Catalog (sips + xcrun actool) & Assemble Info.plist + Notices.txt ==="

@@ -1,0 +1,11 @@
+"Refresh All Apps" = "Refresh All Apps";
+"Refresh all sideloaded apps managed by Arca on this iPhone." = "Refresh all sideloaded apps managed by Arca on this iPhone.";
+"Sign in to your Apple Account in Arca before refreshing apps." = "Sign in to your Apple Account in Arca before refreshing apps.";
+"No device pairing file is configured. Open Arca Settings → Device Pairing first." = "No device pairing file is configured. Open Arca Settings → Device Pairing first.";
+"Unable to connect to the local loopback service. Turn on LocalDevVPN or Surge loopback and try again." = "Unable to connect to the local loopback service. Turn on LocalDevVPN or Surge loopback and try again.";
+"Your Apple Account session has expired. Open Arca and sign in again." = "Your Apple Account session has expired. Open Arca and sign in again.";
+"No Arca-managed apps were found to refresh. Import and install an IPA through Arca first." = "No Arca-managed apps were found to refresh. Import and install an IPA through Arca first.";
+"The signing engine is not available in this build." = "The signing engine is not available in this build.";
+"Refreshed %lld app(s) successfully." = "Refreshed %lld app(s) successfully.";
+"Failed to refresh apps: %@" = "Failed to refresh apps: %@";
+"Refreshed %lld app(s), %lld failed (%@)." = "Refreshed %lld app(s), %lld failed (%@).";

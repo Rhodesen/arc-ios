@@ -3265,6 +3265,94 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome {
+        guard authState.keychain.hasSavedSession, (try? ArcaCredentialStore.load()) != nil else {
+            return .notSignedIn
+        }
+        guard ArcaPairingVault.loadRecord().data != nil else {
+            return .notPaired
+        }
+
+        // Refresh live installed app list over local loopback first (verifies VPN/D13 is active).
+        if !isListingInstalledApps {
+            refreshInstalledApps(silent: false)
+        }
+        let listDeadline = Date().addingTimeInterval(35)
+        while isListingInstalledApps && Date() < listDeadline {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+
+        if !deviceState.isConnected && installedApps.isEmpty {
+            return .vpnNotConnected
+        }
+
+        // Order self-refresh LAST (matching SideStore) so renewing Arca itself does not exit mid-batch.
+        let selfID = Bundle.main.bundleIdentifier
+        let renewableIDs = installedApps
+            .map(\.id)
+            .filter { ArcaManagedAppStore.hasArchive(forBundleID: $0) }
+            .sorted { lhs, rhs in
+                if lhs == selfID { return false }
+                if rhs == selfID { return true }
+                return false
+            }
+
+        guard !renewableIDs.isEmpty else {
+            return .noRenewableApps
+        }
+
+        for id in renewableIDs {
+            renewApp(id: id)
+        }
+
+        let renewDeadline = Date().addingTimeInterval(180)
+        while Date() < renewDeadline {
+            let stillRunning = renewableIDs.contains { id in
+                trackedRenewals[id]?.isLoading == true
+            }
+            if !stillRunning { break }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+
+        var succeededCount = 0
+        var failures: [(name: String, reason: String)] = []
+        for id in renewableIDs {
+            guard let app = installedApps.first(where: { $0.id == id }) else { continue }
+            switch app.renewalState {
+            case .succeeded:
+                succeededCount += 1
+            case .failed(let reason):
+                failures.append((app.name, reason))
+            case .unavailable(let reason):
+                failures.append((app.name, reason))
+            case .renewing:
+                failures.append((app.name, "续签超时"))
+            case .idle:
+                if trackedRenewals[id]?.tone == .success {
+                    succeededCount += 1
+                } else {
+                    failures.append((app.name, "已取消"))
+                }
+            }
+        }
+
+        if failures.isEmpty && succeededCount > 0 {
+            return .succeeded(count: succeededCount)
+        }
+
+        let combinedReasons = failures.map { "\($0.name): \($0.reason)" }.joined(separator: "; ")
+        if succeededCount == 0 {
+            if combinedReasons.contains("401") || combinedReasons.contains("-80046") || combinedReasons.contains("会话") || combinedReasons.contains("重新登录") {
+                return .sessionExpired
+            }
+            if combinedReasons.contains("回环") || combinedReasons.contains("LocalDevVPN") || combinedReasons.contains("端口") {
+                return .vpnNotConnected
+            }
+            return .failed(detail: combinedReasons.isEmpty ? "续签未完成" : combinedReasons)
+        }
+        return .partialFailure(succeeded: succeededCount, failed: failures.count, detail: combinedReasons)
+    }
+
     private nonisolated func resolveEndpointSynchronously(host: String, port: String) throws -> RPEndpoint {
         let trimmedPort = port.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedPort.isEmpty, let ep = RPEndpoint(host, trimmedPort) {

@@ -138,6 +138,17 @@ struct ArcaSignedResultViewModel: Equatable, Sendable {
     let exportedIPAURL: URL?
 }
 
+enum ArcaShortcutRefreshOutcome: Sendable, Equatable {
+    case succeeded(count: Int)
+    case notSignedIn
+    case notPaired
+    case vpnNotConnected
+    case sessionExpired
+    case noRenewableApps
+    case partialFailure(succeeded: Int, failed: Int, detail: String)
+    case failed(detail: String)
+}
+
 /// Optional real-engine control seam implemented by `ArcaRealEngineStore` when built with `-D ARCA_REAL_ENGINE`.
 @MainActor
 protocol ArcaRealEngineControlling: AnyObject {
@@ -218,6 +229,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     )
     func uninstallInstalledApp(bundleID: String)
     func hasArchivedIPA(forBundleID bundleID: String) -> Bool
+    func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome
 }
 
 /// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, or renewals.
