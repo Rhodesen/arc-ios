@@ -1,3 +1,11 @@
+## PHASE0A-01 · Phase 0A+ 架构评审修订、反例加固、CI 门禁与实测（REVIEW，待审核）
+
+按用户 Phase 0A+ 裁决严格限定在测试、CI 与文档边界内完成修订（零生产代码修改、零改动 D13/P04 冻结核心、零混入未提交无关文件）：
+1. 修正参考契约三处真实安全缺口：① `plan_safe_profile_cleanup` 补齐目标 Bundle ID/Pattern、Team/Prefix、新 Profile 有效性/UDID/权限范围及写前 UUID 差集核验（消除 `com.a` 被 `com.b` 误删反例）；② 彻底分离 `IdentityTrustLevel`、`ProfileCompatibility` 与 `RenewalEligibility`，历史收据+单证 Profile 诚实定性为 `recordedConsistent`（高观测一致性，非密码学实时验证）；③ `BatchWriteResult` 按 `WriteStage` 与逐 App/逐 Profile 记录 5 态（确认成功/确认失败/结果未知/未尝试/清理失败），区分 `rc=17` 在连接前、首写、部分成功后的不同语义。
+2. Python 与 Swift 契约套件 1:1 同步补齐 15 类对抗反例，严格区分四类证据级别（生产源码基线检查 / 参考契约模型测试 / 真实生产离线测试 / 真实设备验收），Linux 本机 21/21 全通。
+3. 强化 CI 门禁：`Tests/Phase0A/run_phase0a_gate.sh --require-swift` 在 macOS 缺失 Swift 工具时硬失败不静默跳过；新增 `Tests/Phase0A/run_macos_rust_tests.sh` 同时验证冻结核心与 `patch_engine.py` 后的实际集成 P06 引擎（并如实记录 `patch_engine.py:98-107` 漏改 `bridge.rs:327` 导致补丁后根 crate `cargo test --lib` 暂不可编译的宿主原因与替代 `cargo check --lib` 路径）；同步对齐 `.github/workflows/ci-test-gate.yml` 与 `.github/workflows/arca-integrated.yml`。
+4. 修订 Phase 0B 最小方案：无明确归属证据时默认保留旧 Profile、允许提取必要纯策略模块保证可测性、明确 8 MiB/`Box::pin`/`catch_unwind` 证据与覆盖边界、明确 `git revert` 仅限源码回滚。
+
 ## L10N-01 · 应用标识符
 
 设置入口与标题接入中英文资源，统一额度、同步、续签及签名预检提示。

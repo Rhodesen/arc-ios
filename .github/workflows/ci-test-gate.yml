@@ -1,0 +1,57 @@
+name: Arca CI Test Gate (Phase 0A+ Offline Regression & Contracts)
+on:
+  push:
+    paths:
+      - 'ArcaApp/**'
+      - 'Research/**'
+      - 'Modules/**'
+      - 'Tests/**'
+      - '.github/workflows/ci-test-gate.yml'
+      - '.github/workflows/arca-integrated.yml'
+  pull_request:
+    paths:
+      - 'ArcaApp/**'
+      - 'Research/**'
+      - 'Modules/**'
+      - 'Tests/**'
+      - '.github/workflows/ci-test-gate.yml'
+      - '.github/workflows/arca-integrated.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arca-ci-test-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phase0a-linux-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Phase 0A+ Python + OpenSSL Offline Baseline & Reference Contract Suite
+        run: bash Tests/Phase0A/run_phase0a_gate.sh
+
+  macos-offline-tests:
+    needs: phase0a-linux-gate
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Mandatory Phase 0A+ Python + Swift Contracts & D13 TransportKit XCTest
+        run: bash Tests/Phase0A/run_phase0a_gate.sh --require-swift
+      - name: Fetch Pinned isideload & Run Frozen + Patched P06 Rust Offline Tests
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          git init --quiet "$RUNNER_TEMP/isideload-src"
+          git -C "$RUNNER_TEMP/isideload-src" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
+          bash Tests/Phase0A/run_macos_rust_tests.sh "$RUNNER_TEMP/isideload-src"

@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Run Mandatory Phase 0A+ Offline Test Gate (Python + Swift + D13 TransportKit)
+        run: bash Tests/Phase0A/run_phase0a_gate.sh --require-swift
       - name: Install pinned Rust toolchain (aarch64-apple-ios) & fetch pinned isideload
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
@@ -37,6 +39,10 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
           git init --quiet "$RUNNER_TEMP/isideload-src"
           git -C "$RUNNER_TEMP/isideload-src" fetch -q --depth=1 https://github.com/nab138/isideload.git aa13fece9b77eee5f16c682a1e36d3306a9befc9
+      - name: Run Frozen Core + Patched P06 Rust Offline Tests
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: bash Tests/Phase0A/run_macos_rust_tests.sh "$RUNNER_TEMP/isideload-src"
       - name: Build unsigned arm64 Arca Integrated IPA (Xcode 26+ SDK, min iOS 16.0)
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
