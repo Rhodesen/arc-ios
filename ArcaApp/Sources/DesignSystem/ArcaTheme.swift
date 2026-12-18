@@ -1,80 +1,67 @@
 import UIKit
 
-/// Arca Unified Design System — Graphite & Glacier Blue · Pure UIKit.
-/// Single centralized source of truth for all colors, surfaces, typography, and haptics.
-/// Zero purple accents, zero ambient glows, zero decorative gradients, zero heavy shadows.
+/// Arca Unified Design System — Pure Apple OLED Native · Pure UIKit.
+/// Single centralized source of truth for all semantic colors, surfaces, typography, and haptics.
+/// Built on Apple systemGroupedBackground / secondarySystemGroupedBackground and crisp systemBlue.
 @MainActor
 enum ArcaTheme {
 
-    // MARK: - Core Tokens (Graphite & Glacier Blue)
+    // MARK: - Core Tokens (Apple Native OLED & Crisp Light)
 
-    /// Primary canvas background: Deep Titanium Black (#080B0E) in Dark / crisp neutral in Light.
-    static let canvasBackground = dynamic(light: 0xF3F5F7, dark: 0x080B0E)
+    /// Primary canvas background: pure OLED black (#000000) in Dark / Apple grouped light (#F2F2F7) in Light.
+    static let canvasBackground = UIColor.systemGroupedBackground
 
-    /// Elevated glass surface: Graphite Gray (#20252B) in Dark / clean white in Light.
-    static let surfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x20252B)
+    /// Elevated card surface: crisp neutral dark (#1C1C1E) in Dark / pure white (#FFFFFF) in Light.
+    static let surfaceBackground = UIColor.secondarySystemGroupedBackground
 
-    /// Deeper, understated graphite card surface for native inset-grouped Settings & detail lists.
-    static let groupedSurfaceBackground = dynamic(light: 0xFFFFFF, dark: 0x15191E)
+    /// Native inset-grouped surface for Settings & detail lists (matches iOS first-party Settings).
+    static let groupedSurfaceBackground = UIColor.secondarySystemGroupedBackground
 
-    /// Restrained interactive accent: Glacier Blue (#8BBCEB) in Dark / accessible Glacier Blue in Light.
-    static let accent = dynamic(light: 0x2F6FAE, dark: 0x8BBCEB)
+    /// Primary interactive accent: crisp Apple systemBlue (#0A84FF Dark / #007AFF Light).
+    static let accent = UIColor.systemBlue
 
-    /// Low-contrast Glacier Blue fill for restrained glass buttons & chips.
+    /// Subtle semantic accent tint fill for restrained pills & badges.
     static let accentTintFill = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x8BBCEB).withAlphaComponent(0.14)
-            : colorFromHex(0x2F6FAE).withAlphaComponent(0.11)
+        UIColor.systemBlue.resolvedColor(with: traits)
+            .withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.16 : 0.11)
     }
 
-    /// Secondary neutral ink: Mist Silver Gray (#A5ADB6) in Dark / slate gray in Light.
-    static let secondaryText = dynamic(light: 0x5E6772, dark: 0xA5ADB6)
-
-    /// Primary ink: Soft White (#F2F4F7) in Dark / deep graphite in Light.
-    static let primaryText = dynamic(light: 0x11161C, dark: 0xF2F4F7)
-
-    /// Tertiary muted ink for subtle metadata and disabled states.
-    static let tertiaryText = dynamic(light: 0x8B949E, dark: 0x6E7781)
+    /// Primary, secondary, and tertiary system semantic ink.
+    static let primaryText = UIColor.label
+    static let secondaryText = UIColor.secondaryLabel
+    static let tertiaryText = UIColor.tertiaryLabel
 
     /// Subtle semantic fill for tracks, icon wells, and count badges.
-    static let subtleFill = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? colorFromHex(0xA5ADB6).withAlphaComponent(0.13)
-            : colorFromHex(0x20252B).withAlphaComponent(0.07)
-    }
+    static let subtleFill = UIColor.tertiarySystemFill
 
-    /// Subtle graphite tint passed to iOS 26 UIGlassEffect so surfaces stay cohesive across Dark/Light.
+    /// Clean neutral tint passed to iOS 26 UIGlassEffect so surfaces stay cohesive across Dark/Light.
     static let nativeGlassTint = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x20252B).withAlphaComponent(0.32)
-            : UIColor.white.withAlphaComponent(0.34)
+            ? UIColor(white: 0.14, alpha: 0.34)
+            : UIColor.white.withAlphaComponent(0.36)
     }
 
-    /// Slightly denser graphite tint for the top floating status capsule for clear contrast over nav bar.
+    /// Slightly denser neutral tint for the top floating status capsule for clear legibility over nav bar.
     static let capsuleGlassTint = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? colorFromHex(0x20252B).withAlphaComponent(0.56)
-            : UIColor.white.withAlphaComponent(0.68)
+            ? UIColor(white: 0.14, alpha: 0.62)
+            : UIColor.white.withAlphaComponent(0.74)
     }
 
-    /// Fine architectural hairline border for glass/graphite surfaces.
+    /// Hairline architectural border for dark cards (ultra-subtle in Dark, whisper-light in Light).
     static let hairlineBorder = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.10)
-            : UIColor.black.withAlphaComponent(0.08)
+            ? UIColor.white.withAlphaComponent(0.07)
+            : UIColor.black.withAlphaComponent(0.05)
     }
 
-    /// Semantic status colors (restrained & purposeful).
-    static let successStatus = dynamic(light: 0x2E8B57, dark: 0x5EC28B)
-    static let warningStatus = dynamic(light: 0xC47B1B, dark: 0xE0A254)
+    /// Semantic status colors (crisp Apple system dynamic palette).
+    static let successStatus = UIColor.systemGreen
+    static let warningStatus = UIColor.systemOrange
     static let errorStatus = UIColor.systemRed
 
     /// Semantic separator.
-    static let separator = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.12)
-            : UIColor.separator.resolvedColor(with: traits)
-    }
+    static let separator = UIColor.separator
 
     // MARK: - Metrics
 

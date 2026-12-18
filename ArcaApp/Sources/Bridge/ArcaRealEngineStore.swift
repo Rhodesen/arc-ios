@@ -134,6 +134,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
     private(set) var isRefreshingResources = false
     private(set) var lastResourceError: String? = nil
+    private var lastPortalVerifiedAt: Date? = nil
+    private var lastPortalStatusSummary: String? = nil
 
     // Active P05 local signing session state
     private var activePackage: Package?
@@ -1506,6 +1508,23 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
     private func updateInstalledRenewal(id: String, state: AppRenewalState, notify: Bool = true) {
         guard let idx = installedApps.firstIndex(where: { $0.id == id }) else { return }
+        switch state {
+        case .succeeded(let note):
+            ArcaDiagnosticLogStore.shared.record(
+                category: .renewal,
+                level: .success,
+                message: "\(installedApps[idx].name) · \(note)"
+            )
+            recordPortalVerified(summary: L("Online · Renewal verified"))
+        case .failed(let reason):
+            ArcaDiagnosticLogStore.shared.record(
+                category: .renewal,
+                level: .error,
+                message: "\(installedApps[idx].name) · \(reason)"
+            )
+        default:
+            break
+        }
         installedApps[idx].renewalState = state
         if notify { onChange?() }
     }
@@ -1656,6 +1675,23 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         onChange?()
     }
 
+    private func diagnosticCategory(for kind: ActiveCapsuleKind) -> ArcaDiagnosticCategory {
+        switch kind {
+        case .connectionCheck, .pairing: return .device
+        case .auth: return .account
+        case .resourceRefresh: return .portal
+        case .signing, .ipaDownload: return .signing
+        case .renewal: return .renewal
+        case .none: return .system
+        }
+    }
+
+    private func recordPortalVerified(summary: String) {
+        lastPortalVerifiedAt = Date()
+        lastPortalStatusSummary = summary
+        authState.developerPortal = .readable(certs: true, appIDs: true, profiles: true)
+    }
+
     private func finishCapsuleSuccess(
         title: String? = nil,
         message: String,
@@ -1667,6 +1703,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let prev = statusCapsule
         var logs = prev?.logs ?? []
         logs.append(ArcaTaskLogEntry(timestamp: now, message: log))
+        ArcaDiagnosticLogStore.shared.record(
+            category: diagnosticCategory(for: activeCapsuleKind),
+            level: .success,
+            message: "\(title ?? prev?.title ?? L("Completed")) · \(log)"
+        )
         statusCapsule = ArcaStatusCapsuleModel(
             id: UUID().uuidString,
             title: title ?? prev?.title ?? "已完成",
@@ -1698,6 +1739,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let prev = statusCapsule
         var logs = prev?.logs ?? []
         logs.append(ArcaTaskLogEntry(timestamp: now, message: log))
+        ArcaDiagnosticLogStore.shared.record(
+            category: diagnosticCategory(for: kind),
+            level: .error,
+            message: "\(title) · \(log)"
+        )
         activeCapsuleKind = kind
         statusCapsule = ArcaStatusCapsuleModel(
             id: UUID().uuidString,
@@ -1723,6 +1769,29 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let verified: Bool
         if case .verifiedOnline = authState.appleAuth { verified = true } else { verified = false }
         let resolvedOrigin = anisetteRegistry.resolvedOrigin(savedSessionOrigin: authState.keychain.savedOrigin)
+        let portalLabel: String = {
+            if case .authRequired(let code) = authState.developerPortal {
+                return L("Re-authorization required (%lld)", code)
+            }
+            if let err = lastResourceError, !err.isEmpty {
+                return err
+            }
+            if let verifiedAt = lastPortalVerifiedAt {
+                let time = DateFormatter.localizedString(from: verifiedAt, dateStyle: .none, timeStyle: .short)
+                if let summary = lastPortalStatusSummary, !summary.isEmpty {
+                    return "\(summary) · \(time)"
+                }
+                return L("Online · Verified at %@", time)
+            }
+            if case .readable = authState.developerPortal {
+                return L("Online · Ready")
+            }
+            if authState.keychain.hasSavedSession, (!certificates.isEmpty || appIDQuota.used != nil) {
+                let used = appIDQuota.used ?? 0
+                return L("Cached · %lld App IDs, %lld certs", used, certificates.count)
+            }
+            return authState.keychain.hasSavedSession ? L("Not checked online yet") : L("Not Signed In")
+        }()
         return ArcaAuthDetailSnapshot(
             defaultOrigin: resolvedOrigin,
             savedOrigin: authState.keychain.savedOrigin,
@@ -1735,7 +1804,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             keychainLabel: authState.keychain.label,
             appleAuthLabel: authState.appleAuth.label,
             anisetteLabel: authState.anisette.label,
-            developerPortalLabel: authState.developerPortal.label,
+            developerPortalLabel: portalLabel,
             lastNote: lastAuthNote
         )
     }
@@ -2039,6 +2108,23 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    func runFullDiagnostics() {
+        ArcaDiagnosticLogStore.shared.record(
+            category: .system,
+            level: .info,
+            message: L("Started full service diagnostics")
+        )
+        if hasRPPairingRecord && !pairingBusy {
+            verifyLoopbackConnection(host: hostIP, port: rpPort, forceD13: true, silentUnlessError: true)
+        }
+        if !probingAnisette {
+            probeAnisette(origin: anisetteDirectory.activeOrigin)
+        }
+        if authState.keychain.hasSavedSession && !isRefreshingResources {
+            refreshDeveloperResources(silent: true)
+        }
+    }
+
     func verifySavedSession() {
         guard !authBusy else { return }
         do {
@@ -2227,6 +2313,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             lastVerifiedTeamID = nil
             lastVerifiedEmail = nil
             lastVerifiedTier = .unknown
+            lastPortalVerifiedAt = nil
+            lastPortalStatusSummary = nil
+            lastResourceError = nil
             lastAuthNote = "本机钥匙串会话已清除（未撤销任何证书）"
             finishCapsuleSuccess(
                 title: "已退出登录",
@@ -2793,6 +2882,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     )
                     self.lastPairingStatus = "可信设备服务已验证在线（\(endpoint.host):\(endpoint.port)，UDID \(masked)）"
                     if silentUnlessError {
+                        ArcaDiagnosticLogStore.shared.record(
+                            category: .device,
+                            level: .success,
+                            message: L("Loopback connected (%@:%lld)", endpoint.host, Int(endpoint.port))
+                        )
                         if self.activeCapsuleKind == .connectionCheck && self.statusCapsule?.tone == .error {
                             self.statusCapsule = nil
                             self.activeCapsuleKind = .none
@@ -3021,7 +3115,13 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                         email: resolvedEmail,
                         tier: Self.mapTier(detectedTier)
                     )
-                    self.authState.developerPortal = .readable(certs: true, appIDs: true, profiles: true)
+                    let summaryText = L("Online · %lld App IDs, %lld certs", records.count, parsedCerts.count)
+                    self.recordPortalVerified(summary: summaryText)
+                    ArcaDiagnosticLogStore.shared.record(
+                        category: .portal,
+                        level: .success,
+                        message: summaryText
+                    )
                     if self.activeCapsuleKind == .resourceRefresh {
                         self.finishCapsuleSuccess(
                             title: "开发者资源已同步",
@@ -3038,6 +3138,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 DispatchQueue.main.async {
                     self.isRefreshingResources = false
                     self.lastResourceError = msg
+                    ArcaDiagnosticLogStore.shared.record(
+                        category: .portal,
+                        level: .error,
+                        message: msg
+                    )
                     if let portalErr = error as? PortalError, portalErr.isAuthExpired {
                         self.authState.developerPortal = .authRequired(code: portalErr.code)
                     }

@@ -192,6 +192,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     func sendTwoFactorSMS(numberID: Int) -> Bool
     func resendTwoFactorCode() -> Bool
     func verifySavedSession()
+    func runFullDiagnostics()
     func syncAccountProfileSilently()
     func cancelAuth()
     func signOut() -> Result<Void, Error>

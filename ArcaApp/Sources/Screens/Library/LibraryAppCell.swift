@@ -166,6 +166,7 @@ final class LibraryAppCell: UICollectionViewCell {
     func configure(
         with item: InstalledAppItem,
         canRenew: Bool,
+        isPaidAccount: Bool = false,
         onRenew: @escaping () -> Void,
         onCancelRenew: @escaping () -> Void
     ) {
@@ -193,25 +194,31 @@ final class LibraryAppCell: UICollectionViewCell {
             isCurrentlyRenewing = false
             expiryLabel.text = reason
             expiryLabel.textColor = ArcaTheme.errorStatus
-            renewButton.setState(.idle(title: L("Retry"), enabled: canRenew), animated: true)
+            renewButton.setState(.idle(title: L("Retry"), tone: .critical, enabled: canRenew), animated: true)
 
         case .idle, .unavailable:
             isCurrentlyRenewing = false
+            let buttonTone: GraphiteProgressRenewButton.IdleTone
             switch status {
             case .valid(let days):
                 expiryLabel.text = L("Expires in %lld days", days)
                 expiryLabel.textColor = ArcaTheme.secondaryText
+                let healthyThreshold = isPaidAccount ? 30 : 5
+                buttonTone = days >= healthyThreshold ? .healthy : .normal
             case .expiringSoon(let days):
                 expiryLabel.text = L("Expires in %lld days", days)
                 expiryLabel.textColor = ArcaTheme.warningStatus
+                buttonTone = .expiringSoon
             case .expired:
                 expiryLabel.text = L("Expired")
                 expiryLabel.textColor = ArcaTheme.errorStatus
+                buttonTone = .critical
             case .unknown:
                 expiryLabel.text = L("Expiry unknown")
                 expiryLabel.textColor = ArcaTheme.secondaryText
+                buttonTone = .muted
             }
-            renewButton.setState(.idle(title: L("Refresh"), enabled: canRenew), animated: false)
+            renewButton.setState(.idle(title: L("Refresh"), tone: canRenew ? buttonTone : .muted, enabled: canRenew), animated: true)
         }
 
         accessibilityIdentifier = "arca.library.card.\(item.id)"
@@ -220,25 +227,52 @@ final class LibraryAppCell: UICollectionViewCell {
     }
 }
 
-// MARK: - SideStore-Enhanced Horizontal Liquid Fill Progress Pill (Tactile & 120Hz)
+// MARK: - Weak CADisplayLink Proxy (Prevents Retain Cycles)
+
+@MainActor
+private final class DisplayLinkProxy: NSObject {
+    weak var target: GraphiteProgressRenewButton?
+    init(target: GraphiteProgressRenewButton) {
+        self.target = target
+    }
+    @objc func tick(_ link: CADisplayLink) {
+        target?.handleDisplayLinkTick(link)
+    }
+}
+
+// MARK: - 120Hz ProMotion GPU Fluid Fill Progress Pill + 2A Semantic Status Colors
 
 @MainActor
 private final class GraphiteProgressRenewButton: UIControl {
 
+    enum IdleTone: Equatable {
+        case healthy      // 5–7d (free) / >30d (paid): crisp Apple systemGreen
+        case normal       // 2–4d (free) / 8–30d (paid): crisp Apple systemBlue
+        case expiringSoon // <=1d: Apple systemOrange
+        case critical     // expired or failed: Apple systemRed
+        case muted        // unknown / unavailable: subtle secondary neutral
+    }
+
     enum DisplayState: Equatable {
-        case idle(title: String, enabled: Bool)
+        case idle(title: String, tone: IdleTone, enabled: Bool)
         case renewing(progress: Double?)
         case succeeded
     }
 
     private let capsuleView = UIView()
-    private let progressFillView = UIView()
+    private let progressLayer = CALayer()
+    private let shimmerLayer = CAGradientLayer()
     private let titleLabel = UILabel()
     private let checkmarkView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
 
-    private var currentState: DisplayState = .idle(title: L("Refresh"), enabled: false)
-    private var currentProgress: CGFloat = 0
+    private var currentState: DisplayState = .idle(title: L("Refresh"), tone: .muted, enabled: false)
+    private var targetProgress: CGFloat = 0
+    private var displayedProgress: CGFloat = 0
+    private var lastDisplayedPercent: Int = -1
+    private var lastTickTimestamp: CFTimeInterval = 0
+    private var shimmerPhase: CGFloat = 0
+    private var displayLink: CADisplayLink?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -247,6 +281,10 @@ private final class GraphiteProgressRenewButton: UIControl {
 
     required init?(coder: NSCoder) {
         fatalError("Programmatic UIKit only")
+    }
+
+    deinit {
+        displayLink?.invalidate()
     }
 
     private func setup() {
@@ -259,9 +297,20 @@ private final class GraphiteProgressRenewButton: UIControl {
         capsuleView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(capsuleView)
 
-        progressFillView.isUserInteractionEnabled = false
-        progressFillView.alpha = 0
-        capsuleView.addSubview(progressFillView)
+        progressLayer.anchorPoint = CGPoint(x: 0, y: 0.5)
+        progressLayer.opacity = 0
+        capsuleView.layer.addSublayer(progressLayer)
+
+        shimmerLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        shimmerLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        shimmerLayer.colors = [
+            UIColor.white.withAlphaComponent(0.0).cgColor,
+            UIColor.white.withAlphaComponent(0.16).cgColor,
+            UIColor.white.withAlphaComponent(0.0).cgColor,
+        ]
+        shimmerLayer.locations = [0.0, 0.5, 1.0]
+        shimmerLayer.opacity = 0
+        progressLayer.addSublayer(shimmerLayer)
 
         titleLabel.isUserInteractionEnabled = false
         titleLabel.textAlignment = .center
@@ -309,8 +358,18 @@ private final class GraphiteProgressRenewButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        capsuleView.layer.cornerRadius = bounds.height / 2
-        updateProgressFillFrame(animated: false)
+        let w = capsuleView.bounds.width
+        let h = capsuleView.bounds.height
+        capsuleView.layer.cornerRadius = h / 2
+        guard w > 0, h > 0 else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        progressLayer.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        progressLayer.position = CGPoint(x: 0, y: h / 2)
+        shimmerLayer.frame = CGRect(x: -w * 0.45, y: 0, width: w * 0.45, height: h)
+        applyProgressLayerTransform()
+        CATransaction.commit()
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -348,11 +407,99 @@ private final class GraphiteProgressRenewButton: UIControl {
     }
 
     func prepareForReuse() {
-        currentProgress = 0
+        stopDisplayLink()
+        targetProgress = 0
+        displayedProgress = 0
+        lastDisplayedPercent = -1
         capsuleView.transform = .identity
         spinner.stopAnimating()
-        progressFillView.alpha = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        progressLayer.opacity = 0
+        shimmerLayer.opacity = 0
+        applyProgressLayerTransform()
+        CATransaction.commit()
         checkmarkView.alpha = 0
+    }
+
+    private func startDisplayLinkIfNeeded() {
+        guard displayLink == nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        let proxy = DisplayLinkProxy(target: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        lastTickTimestamp = 0
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTickTimestamp = 0
+    }
+
+    /// Strict milestone ceiling: lets fluid damping glide gently while waiting on network/RSD
+    /// without ever fabricating completion or crossing the next real backend milestone.
+    private func milestoneCeiling(for target: CGFloat) -> CGFloat {
+        if target >= 0.96 { return 1.0 }
+        if target >= 0.82 { return 0.94 }
+        if target >= 0.40 { return 0.78 }
+        if target >= 0.28 { return 0.39 }
+        if target >= 0.06 { return 0.26 }
+        return target
+    }
+
+    fileprivate func handleDisplayLinkTick(_ link: CADisplayLink) {
+        guard case .renewing = currentState else {
+            stopDisplayLink()
+            return
+        }
+        let dt: CGFloat
+        if lastTickTimestamp == 0 {
+            dt = 1.0 / 120.0
+        } else {
+            dt = CGFloat(min(max(link.timestamp - lastTickTimestamp, 0.001), 0.05))
+        }
+        lastTickTimestamp = link.timestamp
+
+        let ceiling = milestoneCeiling(for: targetProgress)
+        if displayedProgress < targetProgress {
+            // Crisp 120Hz exponential catch-up toward real milestone
+            let factor = 1.0 - exp(-11.5 * dt)
+            displayedProgress += (targetProgress - displayedProgress) * factor
+            if targetProgress - displayedProgress < 0.002 {
+                displayedProgress = targetProgress
+            }
+        } else if displayedProgress < ceiling {
+            // Subtle, alive drift toward the current stage ceiling while network/RSD responds
+            let driftFactor = 1.0 - exp(-0.42 * dt)
+            displayedProgress += (ceiling - displayedProgress) * driftFactor
+        }
+
+        shimmerPhase += dt * 0.95
+        if shimmerPhase > 1.6 { shimmerPhase = -0.5 }
+
+        let w = capsuleView.bounds.width
+        let h = capsuleView.bounds.height
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        applyProgressLayerTransform()
+        if w > 0, h > 0 {
+            let shimmerW = w * 0.45
+            shimmerLayer.frame = CGRect(x: shimmerPhase * (w + shimmerW) - shimmerW, y: 0, width: shimmerW, height: h)
+        }
+        CATransaction.commit()
+
+        let pct = Int((displayedProgress * 100).rounded())
+        if pct != lastDisplayedPercent && displayedProgress >= 0.02 {
+            lastDisplayedPercent = pct
+            titleLabel.text = "\(pct)%"
+        }
+    }
+
+    private func applyProgressLayerTransform() {
+        let clamped = max(0.001, min(1.0, displayedProgress))
+        progressLayer.transform = CATransform3DMakeScale(clamped, 1.0, 1.0)
     }
 
     func setState(_ state: DisplayState, animated: Bool) {
@@ -361,19 +508,27 @@ private final class GraphiteProgressRenewButton: UIControl {
         let shouldAnimate = animated && !UIAccessibility.isReduceMotionEnabled
 
         switch state {
-        case .idle(let title, let enabled):
+        case .idle(let title, _, let enabled):
+            stopDisplayLink()
             isEnabled = enabled
-            currentProgress = 0
+            targetProgress = 0
+            displayedProgress = 0
+            lastDisplayedPercent = -1
             spinner.stopAnimating()
             titleLabel.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
             titleLabel.text = title
             let apply = {
                 self.titleLabel.alpha = 1
                 self.checkmarkView.alpha = 0
-                self.progressFillView.alpha = 0
-                self.capsuleView.alpha = enabled ? 1.0 : 0.48
+                self.capsuleView.alpha = enabled ? 1.0 : 0.55
                 self.applyColors()
             }
+            CATransaction.begin()
+            CATransaction.setDisableActions(!shouldAnimate)
+            progressLayer.opacity = 0
+            shimmerLayer.opacity = 0
+            applyProgressLayerTransform()
+            CATransaction.commit()
             if shouldAnimate && previous != state {
                 UIView.animate(withDuration: 0.22, animations: apply)
             } else {
@@ -383,107 +538,143 @@ private final class GraphiteProgressRenewButton: UIControl {
         case .renewing(let progress):
             isEnabled = true
             let clamped = CGFloat(min(max(progress ?? 0, 0), 1))
-            currentProgress = clamped
-            let showPercent = (progress != nil && clamped >= 0.02)
+            let wasRenewing: Bool
+            if case .renewing = previous { wasRenewing = true } else { wasRenewing = false }
+
+            // Never regress displayed progress backwards on a continuous renewal run
+            targetProgress = wasRenewing ? max(targetProgress, clamped) : clamped
+            if !wasRenewing {
+                displayedProgress = min(clamped, 0.04)
+                lastDisplayedPercent = -1
+            }
+            let showPercent = (progress != nil && max(targetProgress, displayedProgress) >= 0.02)
 
             if showPercent {
                 spinner.stopAnimating()
-                let pct = Int((clamped * 100).rounded())
                 titleLabel.font = ArcaTheme.monospacedDigitFont(for: .footnote, weight: .bold)
-                titleLabel.text = "\(pct)%"
+                if UIAccessibility.isReduceMotionEnabled {
+                    displayedProgress = targetProgress
+                    let pct = Int((displayedProgress * 100).rounded())
+                    lastDisplayedPercent = pct
+                    titleLabel.text = "\(pct)%"
+                } else {
+                    let pct = Int((max(displayedProgress, 0.02) * 100).rounded())
+                    if lastDisplayedPercent < 0 {
+                        lastDisplayedPercent = pct
+                        titleLabel.text = "\(pct)%"
+                    }
+                    startDisplayLinkIfNeeded()
+                }
             } else {
+                stopDisplayLink()
                 titleLabel.text = " "
                 spinner.startAnimating()
             }
 
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            progressLayer.opacity = showPercent ? 1 : 0
+            shimmerLayer.opacity = (showPercent && !UIAccessibility.isReduceMotionEnabled) ? 1 : 0
+            if UIAccessibility.isReduceMotionEnabled {
+                applyProgressLayerTransform()
+            }
+            CATransaction.commit()
+
             let apply = {
                 self.titleLabel.alpha = showPercent ? 1 : 0
                 self.checkmarkView.alpha = 0
-                self.progressFillView.alpha = showPercent ? 1 : 0
                 self.capsuleView.alpha = 1.0
                 self.applyColors()
             }
-            if shouldAnimate {
+            if shouldAnimate && !wasRenewing {
                 UIView.animate(withDuration: 0.20, animations: apply)
             } else {
                 apply()
             }
-            updateProgressFillFrame(animated: shouldAnimate)
 
         case .succeeded:
+            stopDisplayLink()
             isEnabled = false
-            currentProgress = 1.0
+            targetProgress = 1.0
+            displayedProgress = 1.0
+            lastDisplayedPercent = 100
             spinner.stopAnimating()
             titleLabel.text = " "
+
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(shouldAnimate ? 0.18 : 0)
+            progressLayer.opacity = 1
+            shimmerLayer.opacity = 0
+            applyProgressLayerTransform()
+            CATransaction.commit()
+
             let apply = {
                 self.titleLabel.alpha = 0
                 self.checkmarkView.alpha = 1
-                self.progressFillView.alpha = 1
                 self.capsuleView.alpha = 1.0
                 self.applyColors()
             }
             if shouldAnimate {
                 UIView.animate(withDuration: 0.22, animations: apply)
-                updateProgressFillFrame(animated: true)
-                checkmarkView.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+                checkmarkView.transform = CGAffineTransform(scaleX: 0.55, y: 0.55)
                 UIView.animate(
-                    withDuration: 0.34,
+                    withDuration: 0.36,
                     delay: 0.04,
                     usingSpringWithDamping: 0.62,
-                    initialSpringVelocity: 0.8,
+                    initialSpringVelocity: 0.85,
                     options: []
                 ) {
                     self.checkmarkView.transform = .identity
                 }
             } else {
                 apply()
-                updateProgressFillFrame(animated: false)
             }
         }
     }
 
-    private func updateProgressFillFrame(animated: Bool) {
-        let w = capsuleView.bounds.width
-        let h = capsuleView.bounds.height
-        guard w > 0, h > 0 else { return }
-        let targetWidth = max(0, min(w, w * currentProgress))
-        let targetFrame = CGRect(x: 0, y: 0, width: targetWidth, height: h)
-        if animated && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(
-                withDuration: 0.28,
-                delay: 0,
-                options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
-            ) {
-                self.progressFillView.frame = targetFrame
-            }
-        } else {
-            progressFillView.frame = targetFrame
+    private func tintColor(for tone: IdleTone) -> UIColor {
+        switch tone {
+        case .healthy: return ArcaTheme.successStatus
+        case .normal: return ArcaTheme.accent
+        case .expiringSoon: return ArcaTheme.warningStatus
+        case .critical: return ArcaTheme.errorStatus
+        case .muted: return ArcaTheme.secondaryText
         }
     }
 
     private func applyColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
         let scale = max(traitCollection.displayScale, 2.0)
         capsuleView.layer.borderWidth = 1.0 / scale
         spinner.color = ArcaTheme.accent
 
         switch currentState {
-        case .idle:
-            capsuleView.backgroundColor = ArcaTheme.accentTintFill
-            capsuleView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
-            titleLabel.textColor = ArcaTheme.accent
-            progressFillView.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.30)
+        case .idle(_, let tone, _):
+            let base = tintColor(for: tone).resolvedColor(with: traitCollection)
+            if tone == .muted {
+                capsuleView.backgroundColor = ArcaTheme.subtleFill
+                capsuleView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
+                titleLabel.textColor = ArcaTheme.secondaryText
+            } else {
+                capsuleView.backgroundColor = base.withAlphaComponent(isDark ? 0.17 : 0.12)
+                capsuleView.layer.borderColor = base.withAlphaComponent(isDark ? 0.34 : 0.24).cgColor
+                titleLabel.textColor = base
+            }
+            progressLayer.backgroundColor = base.withAlphaComponent(0.30).cgColor
 
         case .renewing:
-            capsuleView.backgroundColor = ArcaTheme.subtleFill
-            capsuleView.layer.borderColor = ArcaTheme.accent.withAlphaComponent(0.35).cgColor
-            progressFillView.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.32)
-            titleLabel.textColor = ArcaTheme.primaryText
+            let blue = ArcaTheme.accent.resolvedColor(with: traitCollection)
+            capsuleView.backgroundColor = blue.withAlphaComponent(isDark ? 0.14 : 0.10)
+            capsuleView.layer.borderColor = blue.withAlphaComponent(isDark ? 0.42 : 0.32).cgColor
+            progressLayer.backgroundColor = blue.withAlphaComponent(isDark ? 0.42 : 0.28).cgColor
+            titleLabel.textColor = isDark ? .white : blue
 
         case .succeeded:
-            capsuleView.backgroundColor = ArcaTheme.successStatus.withAlphaComponent(0.18)
-            capsuleView.layer.borderColor = ArcaTheme.successStatus.withAlphaComponent(0.45).cgColor
-            progressFillView.backgroundColor = ArcaTheme.successStatus.withAlphaComponent(0.24)
-            checkmarkView.tintColor = ArcaTheme.successStatus
+            let green = ArcaTheme.successStatus.resolvedColor(with: traitCollection)
+            capsuleView.backgroundColor = green.withAlphaComponent(isDark ? 0.20 : 0.14)
+            capsuleView.layer.borderColor = green.withAlphaComponent(isDark ? 0.46 : 0.34).cgColor
+            progressLayer.backgroundColor = green.withAlphaComponent(isDark ? 0.26 : 0.18).cgColor
+            checkmarkView.tintColor = green
         }
     }
 }

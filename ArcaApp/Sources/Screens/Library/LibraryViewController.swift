@@ -224,6 +224,7 @@ final class LibraryViewController: UIViewController {
             cell.configure(
                 with: app,
                 canRenew: self.environment.store.canRenew,
+                isPaidAccount: self.environment.store.account.tier == .paidDeveloper,
                 onRenew: { [weak self] in
                     self?.environment.store.renewApp(id: app.id)
                 },
@@ -293,22 +294,44 @@ final class LibraryViewController: UIViewController {
         lastRenderedSignedIn = isSignedIn
 
         let existing = dataSource.snapshot()
-        var snap = NSDiffableDataSourceSnapshot<Section, Item>()
-        snap.appendSections([.apps])
+        let nextItems: [Item] = apps.isEmpty ? [.emptyState] : apps.map { Item.app($0.id) }
+        let isPaid = (environment.store.account.tier == .paidDeveloper)
 
-        if apps.isEmpty {
-            snap.appendItems([.emptyState], toSection: .apps)
+        // Fast-path in-place update when row identities & ordering are unchanged:
+        // avoids `reconfigureItems` layout passes that interrupt 120Hz progress pill animations!
+        if existing.sectionIdentifiers == [.apps] && existing.itemIdentifiers == nextItems && !apps.isEmpty {
+            let appsByID = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+            for indexPath in collectionView.indexPathsForVisibleItems {
+                guard case .app(let id) = dataSource.itemIdentifier(for: indexPath),
+                      let app = appsByID[id],
+                      let cell = collectionView.cellForItem(at: indexPath) as? LibraryAppCell else {
+                    continue
+                }
+                cell.configure(
+                    with: app,
+                    canRenew: canRenew,
+                    isPaidAccount: isPaid,
+                    onRenew: { [weak self] in
+                        self?.environment.store.renewApp(id: app.id)
+                    },
+                    onCancelRenew: { [weak self] in
+                        self?.environment.store.cancelSubTask(id: app.id)
+                    }
+                )
+            }
         } else {
-            snap.appendItems(apps.map { Item.app($0.id) }, toSection: .apps)
-        }
+            var snap = NSDiffableDataSourceSnapshot<Section, Item>()
+            snap.appendSections([.apps])
+            snap.appendItems(nextItems, toSection: .apps)
 
-        let existingSet = Set(existing.itemIdentifiers)
-        let toReconfigure = snap.itemIdentifiers.filter { existingSet.contains($0) }
-        if !toReconfigure.isEmpty {
-            snap.reconfigureItems(toReconfigure)
-        }
+            let existingSet = Set(existing.itemIdentifiers)
+            let toReconfigure = snap.itemIdentifiers.filter { existingSet.contains($0) }
+            if !toReconfigure.isEmpty {
+                snap.reconfigureItems(toReconfigure)
+            }
 
-        dataSource.apply(snap, animatingDifferences: animating && !UIAccessibility.isReduceMotionEnabled)
+            dataSource.apply(snap, animatingDifferences: animating && !UIAccessibility.isReduceMotionEnabled)
+        }
 
         if let header = collectionView.supplementaryView(
             forElementKind: UICollectionView.elementKindSectionHeader,

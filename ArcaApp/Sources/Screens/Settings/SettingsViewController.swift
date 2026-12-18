@@ -24,7 +24,7 @@ final class SettingsViewController: UITableViewController {
             case .account: return nil
             case .deviceAndSigning: return L("Device & Signing")
             case .preferences: return L("App Settings")
-            case .securityAndOther: return L("Security & About")
+            case .securityAndOther: return L("Other")
             }
         }
     }
@@ -33,8 +33,7 @@ final class SettingsViewController: UITableViewController {
         let title: String
         let detail: String?
         let symbol: String
-        let iconTopHex: Int
-        let iconBottomHex: Int
+        let iconColor: UIColor
         let action: () -> Void
     }
 
@@ -170,8 +169,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Device Pairing"),
                     detail: store.deviceState.compactStatusText,
                     symbol: "iphone.gen3",
-                    iconTopHex: 0x589AF2,
-                    iconBottomHex: 0x3574D4,
+                    iconColor: .systemBlue,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showDevicePairing(from: self.navigationController)
@@ -181,8 +179,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("App IDs"),
                     detail: quotaText,
                     symbol: "app.badge.fill",
-                    iconTopHex: 0x7678EC,
-                    iconBottomHex: 0x5456CF,
+                    iconColor: .systemIndigo,
                     action: { [weak self] in
                         guard let self else { return }
                         self.coordinator?.showAppIDs(from: self.navigationController)
@@ -192,8 +189,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Certificates & Signing"),
                     detail: certText,
                     symbol: "checkmark.seal.fill",
-                    iconTopHex: 0xF2B94B,
-                    iconBottomHex: 0xD99626,
+                    iconColor: .systemOrange,
                     action: { [weak self] in
                         self?.pushCertificatesScreen()
                     }
@@ -202,8 +198,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Auto-Refresh"),
                     detail: ArcaAutoRefreshManager.shared.settingsBadgeText,
                     symbol: "arrow.triangle.2.circlepath",
-                    iconTopHex: 0x69C95B,
-                    iconBottomHex: 0x48A63B,
+                    iconColor: .systemGreen,
                     action: { [weak self] in
                         self?.pushAutoRefreshScreen()
                     }
@@ -216,8 +211,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("General"),
                     detail: nil,
                     symbol: "gearshape.fill",
-                    iconTopHex: 0x7E8794,
-                    iconBottomHex: 0x5E6672,
+                    iconColor: .systemGray,
                     action: { [weak self] in
                         guard let self else { return }
                         self.pushUtility(GeneralSettingsViewController(environment: self.environment, coordinator: self.coordinator))
@@ -227,8 +221,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Appearance"),
                     detail: environment.appearancePreference.title,
                     symbol: "circle.lefthalf.filled",
-                    iconTopHex: 0x8574EB,
-                    iconBottomHex: 0x6250D2,
+                    iconColor: .systemPurple,
                     action: { [weak self] in
                         self?.pushAppearanceScreen()
                     }
@@ -237,8 +230,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Notifications"),
                     detail: ArcaAutoRefreshManager.shared.notificationsBadgeText,
                     symbol: "bell.fill",
-                    iconTopHex: 0xE67E66,
-                    iconBottomHex: 0xCC5B43,
+                    iconColor: .systemRed,
                     action: { [weak self] in
                         self?.pushNotificationsScreen()
                     }
@@ -247,8 +239,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("Plugins"),
                     detail: L("Coming Soon"),
                     symbol: "puzzlepiece.extension.fill",
-                    iconTopHex: 0x4BB7C9,
-                    iconBottomHex: 0x2F93A6,
+                    iconColor: .systemTeal,
                     action: { [weak self] in
                         self?.pushInfoScreen(
                             title: L("Plugins"),
@@ -265,22 +256,10 @@ final class SettingsViewController: UITableViewController {
         case .securityAndOther:
             return [
                 RowSpec(
-                    title: L("Privacy & Security"),
-                    detail: nil,
-                    symbol: "hand.raised.fill",
-                    iconTopHex: 0x5B92E8,
-                    iconBottomHex: 0x3A6FC8,
-                    action: { [weak self] in
-                        guard let self else { return }
-                        self.pushUtility(SettingsPrivacyViewController(environment: self.environment))
-                    }
-                ),
-                RowSpec(
                     title: L("Diagnostics & Logs"),
-                    detail: environment.isPreviewModeAvailable ? store.mode.displayLabel : nil,
+                    detail: nil,
                     symbol: "waveform.path.ecg",
-                    iconTopHex: 0x738294,
-                    iconBottomHex: 0x556272,
+                    iconColor: .systemBlue,
                     action: { [weak self] in
                         guard let self else { return }
                         self.pushUtility(SettingsDiagnosticsViewController(environment: self.environment))
@@ -290,8 +269,7 @@ final class SettingsViewController: UITableViewController {
                     title: L("About Arca"),
                     detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                     symbol: "info.circle.fill",
-                    iconTopHex: 0x5BAAD9,
-                    iconBottomHex: 0x3988B8,
+                    iconColor: .systemGray,
                     action: { [weak self] in
                         self?.pushUtility(SettingsAboutViewController(style: .insetGrouped))
                     }
@@ -381,12 +359,12 @@ final class SettingsViewController: UITableViewController {
 
         cfg.image = Self.makeSettingsSquircleIcon(
             symbol: spec.symbol,
-            topHex: spec.iconTopHex,
-            bottomHex: spec.iconBottomHex
+            color: spec.iconColor,
+            traits: traitCollection
         )
-        cfg.imageProperties.reservedLayoutSize = CGSize(width: 30, height: 30)
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 29, height: 29)
         cfg.imageToTextPadding = 14
-        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 12)
+        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 12)
 
         cell.contentConfiguration = cfg
         var bg = cell.defaultBackgroundConfiguration()
@@ -398,23 +376,41 @@ final class SettingsViewController: UITableViewController {
 
     private static var iconCache: [String: UIImage] = [:]
 
-    private static func makeSettingsSquircleIcon(symbol: String, topHex: Int, bottomHex: Int) -> UIImage {
-        let key = "\(symbol)-\(topHex)-\(bottomHex)"
+    /// Apple iOS 26 first-party Settings squircle icon:
+    /// crisp dynamic system color + subtle top specular glaze + continuous squircle geometry.
+    private static func makeSettingsSquircleIcon(symbol: String, color: UIColor, traits: UITraitCollection) -> UIImage {
+        let styleKey = traits.userInterfaceStyle == .dark ? "d" : "l"
+        let resolved = color.resolvedColor(with: traits)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let key = "\(symbol)-\(styleKey)-\(Int(r * 255))-\(Int(g * 255))-\(Int(b * 255))"
         if let cached = iconCache[key] { return cached }
 
-        let size: CGFloat = 30
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        let size: CGFloat = 29
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(traits.displayScale, 3.0)
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
         let img = renderer.image { ctx in
             let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
-            let path = UIBezierPath(roundedRect: rect, cornerRadius: 8.5)
-            ctx.cgContext.addPath(path.cgPath)
+            let cgPath = CGPath(roundedRect: rect, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
+            ctx.cgContext.addPath(cgPath)
             ctx.cgContext.clip()
 
-            let colors = [
-                ArcaTheme.colorFromHex(topHex).cgColor,
-                ArcaTheme.colorFromHex(bottomHex).cgColor,
+            resolved.setFill()
+            ctx.fill(rect)
+
+            // Whisper-light top-down glass sheen matching iOS 26 system Settings badges
+            let sheenColors = [
+                UIColor.white.withAlphaComponent(0.22).cgColor,
+                UIColor.white.withAlphaComponent(0.0).cgColor,
+                UIColor.black.withAlphaComponent(0.08).cgColor,
             ] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: sheenColors,
+                locations: [0.0, 0.55, 1.0]
+            ) {
                 ctx.cgContext.drawLinearGradient(
                     gradient,
                     start: CGPoint(x: size / 2, y: 0),
@@ -423,7 +419,7 @@ final class SettingsViewController: UITableViewController {
                 )
             }
 
-            let symCfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            let symCfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
             if let sym = UIImage(systemName: symbol, withConfiguration: symCfg)?
                 .withTintColor(.white, renderingMode: .alwaysOriginal) {
                 let s = sym.size
@@ -605,109 +601,20 @@ private final class SettingsAppearanceViewController: UITableViewController {
     }
 }
 
-// MARK: - Privacy & Security
-
-@MainActor
-private final class SettingsPrivacyViewController: UITableViewController {
-    private let environment: ArcaEnvironment
-    private struct Item {
-        let symbol: String
-        let title: String
-        let explanation: String
-    }
-    private let sections: [(title: String, items: [Item])]
-
-    init(environment: ArcaEnvironment) {
-        self.environment = environment
-        sections = [
-            (L("On This iPhone"), [
-                Item(symbol: "lock.fill", title: L("Credential Storage"),
-                     explanation: environment.realEngine == nil ? L("Not Linked") : L("On-Device Keychain")),
-                Item(symbol: "key.fill", title: L("Signing Keys"), explanation: L("Never leave this device")),
-                Item(symbol: "iphone", title: L("Pairing File"), explanation: L("Keep exported pairing files private.")),
-            ]),
-            (L("Network Access"), [
-                Item(symbol: "person.crop.circle", title: L("Apple Account"), explanation: L("Arca uses Apple services to sign in.")),
-                Item(symbol: "server.rack", title: L("Anisette Service"),
-                     explanation: L("The server does not receive your Apple password or verification codes.")),
-                Item(symbol: "chart.bar", title: L("Telemetry"), explanation: L("None")),
-            ]),
-        ]
-        super.init(style: .insetGrouped)
-    }
-
-    required init?(coder: NSCoder) { fatalError("Programmatic UIKit only") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = L("Privacy & Security")
-        navigationItem.largeTitleDisplayMode = .never
-        tableView.backgroundColor = ArcaTheme.canvasBackground
-        tableView.separatorColor = ArcaTheme.separator
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Privacy")
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        tableView.reloadData()
-    }
-
-    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        sections[section].title
-    }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].items.count
-    }
-
-    private func managesPairing(_ path: IndexPath) -> Bool {
-        path.section == 0 && path.row == 2 && environment.realEngine != nil
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "Privacy", for: indexPath)
-        let item = sections[indexPath.section].items[indexPath.row]
-        var cfg = UIListContentConfiguration.subtitleCell()
-        cfg.image = UIImage(systemName: item.symbol)
-        cfg.imageProperties.tintColor = ArcaTheme.accent
-        cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
-        cfg.text = item.title
-        cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-        cfg.textProperties.numberOfLines = 0
-        if managesPairing(indexPath) {
-            cfg.secondaryText = environment.store.deviceState.compactStatusText + " · " + item.explanation
-        } else {
-            cfg.secondaryText = item.explanation
-        }
-        cfg.secondaryTextProperties.numberOfLines = 0
-        cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-        cfg.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
-        cell.contentConfiguration = cfg
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.selectionStyle = managesPairing(indexPath) ? .default : .none
-        cell.accessoryType = managesPairing(indexPath) ? .disclosureIndicator : .none
-        return cell
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 0 && environment.realEngine != nil ? L("You can remove the saved pairing record in Device Pairing.") : nil
-    }
-
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        guard managesPairing(indexPath) else { return }
-        navigationController?.pushViewController(DevicePairingViewController(environment: environment), animated: !UIAccessibility.isReduceMotionEnabled)
-    }
-}
-
-// MARK: - Diagnostics & Preview Mode Toggle
+// MARK: - Professional Diagnostics & Real Runtime Logs Screen
 
 @MainActor
 private final class SettingsDiagnosticsViewController: UITableViewController {
     private let environment: ArcaEnvironment
-    private var observerID: UUID?
+    private var envObserverID: UUID?
+    private var logObserverID: UUID?
+    private var logs: [ArcaDiagnosticLogEntry] = []
+
+    private static let timeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+        return df
+    }()
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -719,11 +626,12 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
     }
 
     deinit {
-        if let observerID {
+        if let envObserverID {
             let env = environment
-            Task { @MainActor in
-                env.removeObserver(observerID)
-            }
+            Task { @MainActor in env.removeObserver(envObserverID) }
+        }
+        if let logObserverID {
+            Task { @MainActor in ArcaDiagnosticLogStore.shared.removeObserver(logObserverID) }
         }
     }
 
@@ -733,70 +641,112 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = ArcaTheme.canvasBackground
         tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "DiagCell")
 
-        displayedDetail = environment.realEngine?.authDetail
-        observerID = environment.addObserver { [weak self] in
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "square.and.arrow.up"),
+            style: .plain,
+            target: self,
+            action: #selector(exportDiagnosticsTapped)
+        )
+        navigationItem.rightBarButtonItem?.accessibilityLabel = L("Export Diagnostics")
+
+        logs = ArcaDiagnosticLogStore.shared.entries
+        envObserverID = environment.addObserver { [weak self] in
+            self?.tableView.reloadData()
+        }
+        logObserverID = ArcaDiagnosticLogStore.shared.addObserver { [weak self] in
             guard let self else { return }
-            let detail = self.environment.realEngine?.authDetail
-            guard self.environment.isPreviewModeAvailable || detail != self.displayedDetail else { return }
-            self.displayedDetail = detail
+            self.logs = ArcaDiagnosticLogStore.shared.entries
             self.tableView.reloadData()
         }
     }
 
-    private var displayedDetail: ArcaAuthDetailSnapshot?
+    private enum Section: Int, CaseIterable {
+        case health
+        case actions
+        case recentLogs
+        case history
+    }
 
-    private var environmentRows: [(String, String)] {
-        let bundle = Bundle.main
+    private var healthRows: [(title: String, detail: String, color: UIColor)] {
+        let store = environment.store
+        let deviceText = store.deviceState.compactStatusText
+        let deviceColor: UIColor = store.deviceState.isConnected
+            ? ArcaTheme.successStatus
+            : (store.deviceState.hasSavedPairing ? ArcaTheme.warningStatus : ArcaTheme.secondaryText)
+
+        guard let detail = environment.realEngine?.authDetail else {
+            return [
+                (L("Loopback Connection"), deviceText, deviceColor),
+                (L("Apple Account"), store.account.isSignedIn ? (store.account.displayName ?? L("Signed In")) : L("Not Signed In"), store.account.isSignedIn ? ArcaTheme.successStatus : ArcaTheme.secondaryText),
+            ]
+        }
+
+        let accountColor: UIColor = detail.hasSavedSession
+            ? (detail.isVerifiedOnline ? ArcaTheme.successStatus : ArcaTheme.accent)
+            : ArcaTheme.secondaryText
+        let portalLower = detail.developerPortalLabel.lowercased()
+        let portalColor: UIColor = {
+            if !detail.hasSavedSession { return ArcaTheme.secondaryText }
+            if portalLower.contains("online") || portalLower.contains("在线") || portalLower.contains("已验证") || portalLower.contains("cached") || portalLower.contains("已缓存") {
+                return ArcaTheme.successStatus
+            }
+            if portalLower.contains("not checked") || portalLower.contains("未在线") {
+                return ArcaTheme.warningStatus
+            }
+            return ArcaTheme.errorStatus
+        }()
+        let anisetteColor: UIColor = {
+            let t = detail.anisetteLabel.lowercased()
+            if t.contains("正常") || t.contains("ok") || t.contains("ms") || t.contains("在线") { return ArcaTheme.successStatus }
+            if t.contains("失败") || t.contains("异常") || t.contains("离线") || t.contains("不可用") { return ArcaTheme.errorStatus }
+            return ArcaTheme.secondaryText
+        }()
+
         return [
-            (L("System Version"), UIDevice.current.systemVersion),
-            (L("Bundle ID"), bundle.bundleIdentifier ?? L("Unavailable")),
-            (L("Minimum iOS"), bundle.infoDictionary?["MinimumOSVersion"] as? String ?? L("Unavailable")),
-            (L("Data Source"), environment.store.mode.displayLabel),
-            (L("Liquid Glass Path"), glassRuntimeStatus()),
+            (L("Loopback Connection"), deviceText, deviceColor),
+            (L("Apple Session"), detail.hasSavedSession ? (detail.isVerifiedOnline ? L("Verified Online") : L("Saved in Keychain")) : L("Not Signed In"), accountColor),
+            (L("Developer Portal"), detail.developerPortalLabel, portalColor),
+            (L("Anisette Service"), detail.anisetteLabel, anisetteColor),
         ]
     }
 
-    private enum Group {
-        case preview, status, actions, logs, system
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        Section.allCases.count
     }
-
-    private var groups: [Group] {
-        if environment.isPreviewModeAvailable { return [.preview, .system] }
-        return environment.realEngine == nil ? [.system] : [.status, .actions, .logs, .system]
-    }
-
-    override func numberOfSections(in tableView: UITableView) -> Int { groups.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch groups[section] {
-        case .preview: return environment.store.mode == .debugPreview ? 3 : 2
-        case .status: return 4
-        case .actions: return 2
-        case .logs: return 1
-        case .system: return environmentRows.count
+        switch Section(rawValue: section) {
+        case .health: return healthRows.count
+        case .actions: return environment.realEngine == nil ? 0 : 1
+        case .recentLogs: return logs.isEmpty ? 1 : min(logs.count, 5) + 1
+        case .history: return 1
+        case nil: return 0
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch groups[section] {
-        case .preview: return L("Preview Mode")
-        case .status: return L("Account & Services")
-        case .actions: return L("Run a Check")
-        case .logs: return L("Run History")
-        case .system: return L("Environment")
+        switch Section(rawValue: section) {
+        case .health: return L("Service Health")
+        case .actions: return nil
+        case .recentLogs: return L("Runtime Logs")
+        case .history: return L("Automation")
+        case nil: return nil
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        switch groups[section] {
-        case .preview: return L("Preview data is separate from your real account.")
+        switch Section(rawValue: section) {
         case .actions:
-            guard let detail = displayedDetail else { return nil }
-            return detail.isBusy ? (detail.currentStageText ?? detail.lastNote) : detail.lastNote
-        case .logs: return L("Up to 30 recent checks are kept on this iPhone.")
-        default: return nil
+            guard let engine = environment.realEngine else { return nil }
+            let busy = engine.authDetail.isBusy || engine.authDetail.isProbingAnisette || engine.isRefreshingResources || engine.pairingDetail.isBusy
+            return busy ? L("Running diagnostic checks…") : L("Checks local loopback, Anisette node, and Apple Developer Portal reachability without modifying certificates or apps.")
+        case .recentLogs:
+            return L("Logs stay on this iPhone and never include passwords, verification codes, tokens, or private keys.")
+        default:
+            return nil
         }
     }
 
@@ -808,36 +758,71 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         cell.accessoryType = .none
         cell.selectionStyle = .none
 
-        if environment.isPreviewModeAvailable && indexPath.section == 0 {
-            if indexPath.row == 2 {
-                var cfg = UIListContentConfiguration.subtitleCell()
-                let isFault = (environment.store.statusCapsule?.tone == .error)
-                cfg.text = isFault ? "恢复预览连接" : "测试连接异常胶囊"
-                cfg.textProperties.color = isFault ? ArcaTheme.successStatus : ArcaTheme.accent
-                cfg.secondaryText = isFault
-                    ? "恢复后状态胶囊将显示绿色成功约 1.8 秒并淡出"
-                    : "触发红色常驻异常胶囊，验证持续显示与恢复过渡"
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-                cell.contentConfiguration = cfg
-                cell.accessoryType = .none
+        switch Section(rawValue: indexPath.section) {
+        case .health:
+            let row = healthRows[indexPath.row]
+            var cfg = UIListContentConfiguration.subtitleCell()
+            let dotCfg = UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+            cfg.image = UIImage(systemName: "circle.fill", withConfiguration: dotCfg)
+            cfg.imageProperties.tintColor = row.color
+            cfg.imageProperties.reservedLayoutSize = CGSize(width: 16, height: 16)
+            cfg.text = row.title
+            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+            cfg.textProperties.color = ArcaTheme.primaryText
+            cfg.secondaryText = row.detail
+            cfg.secondaryTextProperties.font = ArcaTheme.font(for: .footnote)
+            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+            cfg.secondaryTextProperties.numberOfLines = 0
+            cell.contentConfiguration = cfg
+            return cell
+
+        case .actions:
+            let engine = environment.realEngine
+            let busy = (engine?.authDetail.isBusy == true)
+                || (engine?.authDetail.isProbingAnisette == true)
+                || (engine?.isRefreshingResources == true)
+                || (engine?.pairingDetail.isBusy == true)
+            var cfg = UIListContentConfiguration.cell()
+            cfg.image = UIImage(systemName: "stethoscope")
+            cfg.imageProperties.tintColor = busy ? ArcaTheme.secondaryText : ArcaTheme.accent
+            cfg.text = busy ? L("Running Diagnostics…") : L("Run Full Diagnostics")
+            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+            cfg.textProperties.color = busy ? ArcaTheme.secondaryText : ArcaTheme.accent
+            if busy {
+                let spinner = UIActivityIndicatorView(style: .medium)
+                spinner.startAnimating()
+                cell.accessoryView = spinner
+            } else {
                 cell.selectionStyle = .default
+            }
+            cell.contentConfiguration = cfg
+            return cell
+
+        case .recentLogs:
+            if logs.isEmpty {
+                var cfg = UIListContentConfiguration.cell()
+                cfg.text = L("No runtime logs yet")
+                cfg.textProperties.color = ArcaTheme.secondaryText
+                cell.contentConfiguration = cfg
                 return cell
             }
-
-            let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
-            var cfg = UIListContentConfiguration.subtitleCell()
-            cfg.text = mode.displayLabel
-            cfg.secondaryText = (mode == .debugPreview)
-                ? "使用独立演示数据（Delta / YouTube / Arca）供视觉验收"
-                : "真实空状态（未登录、未配对、无虚假应用与额度）"
-            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-            cell.contentConfiguration = cfg
-            cell.accessoryType = (environment.store.mode == mode) ? .checkmark : .none
-            cell.selectionStyle = .default
+            let previewCount = min(logs.count, 5)
+            if indexPath.row == previewCount {
+                var cfg = UIListContentConfiguration.valueCell()
+                cfg.text = L("View All Logs")
+                cfg.textProperties.color = ArcaTheme.accent
+                cfg.secondaryText = "\(logs.count)"
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cell.accessoryType = .disclosureIndicator
+                cell.selectionStyle = .default
+                cell.contentConfiguration = cfg
+                return cell
+            }
+            let entry = logs[indexPath.row]
+            configureLogCell(cell, entry: entry)
             return cell
-        }
 
-        if case .logs = groups[indexPath.section] {
+        case .history:
             var cfg = UIListContentConfiguration.cell()
             cfg.image = UIImage(systemName: "clock.arrow.circlepath")
             cfg.imageProperties.tintColor = ArcaTheme.accent
@@ -846,96 +831,202 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             cell.selectionStyle = .default
             cell.contentConfiguration = cfg
             return cell
-        }
 
-        if let detail = displayedDetail {
-            switch groups[indexPath.section] {
-            case .status:
-                let rows = [
-                    ("lock.fill", L("Keychain Session"), detail.keychainLabel),
-                    ("person.crop.circle", L("Apple Auth"), detail.appleAuthLabel),
-                    ("server.rack", L("Anisette Service"), detail.anisetteLabel),
-                    ("hammer", L("Developer Portal"), detail.developerPortalLabel),
-                ]
-                let row = rows[indexPath.row]
-                var cfg = UIListContentConfiguration.subtitleCell()
-                cfg.image = UIImage(systemName: row.0)
-                cfg.imageProperties.tintColor = ArcaTheme.accent
-                cfg.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
-                cfg.text = row.1
-                cfg.secondaryText = row.2
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-                cfg.secondaryTextProperties.numberOfLines = 0
-                cell.contentConfiguration = cfg
-                return cell
-            case .actions:
-                let session = indexPath.row == 0
-                let busy = session ? detail.isBusy : detail.isProbingAnisette
-                let enabled = !detail.isBusy && !detail.isProbingAnisette && (!session || detail.hasSavedSession)
-                var cfg = UIListContentConfiguration.cell()
-                cfg.text = session ? L("Verify Saved Session Online") : L("Probe Current Anisette Server")
-                cfg.textProperties.color = enabled ? ArcaTheme.accent : ArcaTheme.secondaryText
-                if busy {
-                    let spinner = UIActivityIndicatorView(style: .medium)
-                    spinner.startAnimating()
-                    cell.accessoryView = spinner
-                    cfg.secondaryText = L("Checking…")
-                } else if session && !detail.hasSavedSession {
-                    cfg.secondaryText = L("Sign in first to check your session.")
-                }
-                cfg.secondaryTextProperties.numberOfLines = 0
-                cell.selectionStyle = enabled ? .default : .none
-                cell.contentConfiguration = cfg
-                return cell
-            default: break
-            }
+        case nil:
+            return cell
         }
+    }
 
-        let item = environmentRows[indexPath.row]
-        var cfg = UIListContentConfiguration.valueCell()
-        cfg.text = item.0
-        cfg.secondaryText = item.1
+    private func configureLogCell(_ cell: UITableViewCell, entry: ArcaDiagnosticLogEntry) {
+        var cfg = UIListContentConfiguration.subtitleCell()
+        let timeStr = Self.timeFormatter.string(from: entry.timestamp)
+        cfg.text = entry.message
+        cfg.textProperties.font = ArcaTheme.font(for: .footnote, weight: .regular)
+        cfg.textProperties.color = ArcaTheme.primaryText
+        cfg.textProperties.numberOfLines = 2
+        cfg.secondaryText = "\(timeStr) · \(entry.category.localizedTitle)"
+        cfg.secondaryTextProperties.font = ArcaTheme.monospacedDigitFont(for: .caption2)
+        cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+        let dotCfg = UIImage.SymbolConfiguration(pointSize: 7, weight: .bold)
+        cfg.image = UIImage(systemName: "circle.fill", withConfiguration: dotCfg)
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 12, height: 12)
+        switch entry.level {
+        case .success: cfg.imageProperties.tintColor = ArcaTheme.successStatus
+        case .warning: cfg.imageProperties.tintColor = ArcaTheme.warningStatus
+        case .error: cfg.imageProperties.tintColor = ArcaTheme.errorStatus
+        case .info: cfg.imageProperties.tintColor = ArcaTheme.accent
+        }
         cell.contentConfiguration = cfg
-        cell.accessoryType = .none
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        switch Section(rawValue: indexPath.section) {
+        case .actions:
+            guard let engine = environment.realEngine else { return }
+            ArcaTheme.lightImpactHaptic()
+            engine.runFullDiagnostics()
+        case .recentLogs:
+            let previewCount = min(logs.count, 5)
+            guard !logs.isEmpty, indexPath.row == previewCount else { return }
+            let viewer = RuntimeLogsViewController(statusSummary: healthRows.map { ($0.title, $0.detail) })
+            navigationController?.pushViewController(viewer, animated: !UIAccessibility.isReduceMotionEnabled)
+        case .history:
+            let vc = AutoRefreshSettingsViewController.runHistoryScreen(environment: environment)
+            navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+        default:
+            break
+        }
+    }
+
+    @objc private func exportDiagnosticsTapped() {
+        let report = ArcaDiagnosticLogStore.shared.exportPlainText(
+            statusSummary: healthRows.map { ($0.title, $0.detail) }
+        )
+        let activity = UIActivityViewController(activityItems: [report], applicationActivities: nil)
+        if let pop = activity.popoverPresentationController {
+            pop.barButtonItem = navigationItem.rightBarButtonItem
+        }
+        present(activity, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+// MARK: - Full Runtime Logs Viewer (Filter, Copy, Share, Clear)
+
+@MainActor
+private final class RuntimeLogsViewController: UITableViewController {
+    private let statusSummary: [(String, String)]
+    private var logObserverID: UUID?
+    private var selectedCategory: ArcaDiagnosticCategory? = nil
+    private var filteredEntries: [ArcaDiagnosticLogEntry] = []
+
+    private static let timeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "MM-dd HH:mm:ss"
+        return df
+    }()
+
+    init(statusSummary: [(String, String)]) {
+        self.statusSummary = statusSummary
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Programmatic UIKit only") }
+
+    deinit {
+        if let logObserverID {
+            Task { @MainActor in ArcaDiagnosticLogStore.shared.removeObserver(logObserverID) }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = L("Runtime Logs")
+        navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = ArcaTheme.canvasBackground
+        tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "LogRow")
+
+        let shareItem = UIBarButtonItem(
+            image: UIImage(systemName: "square.and.arrow.up"),
+            style: .plain,
+            target: self,
+            action: #selector(shareTapped)
+        )
+        let clearItem = UIBarButtonItem(
+            image: UIImage(systemName: "trash"),
+            style: .plain,
+            target: self,
+            action: #selector(clearTapped)
+        )
+        clearItem.tintColor = ArcaTheme.errorStatus
+        navigationItem.rightBarButtonItems = [shareItem, clearItem]
+
+        reloadLogs()
+        logObserverID = ArcaDiagnosticLogStore.shared.addObserver { [weak self] in
+            self?.reloadLogs()
+        }
+    }
+
+    private func reloadLogs() {
+        let all = ArcaDiagnosticLogStore.shared.entries
+        if let cat = selectedCategory {
+            filteredEntries = all.filter { $0.category == cat }
+        } else {
+            filteredEntries = all
+        }
+        tableView.reloadData()
+    }
+
+    @objc private func shareTapped() {
+        let text = ArcaDiagnosticLogStore.shared.exportPlainText(statusSummary: statusSummary)
+        let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        if let pop = activity.popoverPresentationController {
+            pop.barButtonItem = navigationItem.rightBarButtonItems?.first
+        }
+        present(activity, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    @objc private func clearTapped() {
+        let alert = UIAlertController(
+            title: L("Clear Runtime Logs?"),
+            message: L("Removes local diagnostic logs stored on this iPhone."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Clear"), style: .destructive) { _ in
+            ArcaDiagnosticLogStore.shared.clear()
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 1 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        max(filteredEntries.count, 1)
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "LogRow", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.selectionStyle = .none
+        if filteredEntries.isEmpty {
+            var cfg = UIListContentConfiguration.cell()
+            cfg.text = L("No runtime logs yet")
+            cfg.textProperties.color = ArcaTheme.secondaryText
+            cell.contentConfiguration = cfg
+            return cell
+        }
+        let entry = filteredEntries[indexPath.row]
+        var cfg = UIListContentConfiguration.subtitleCell()
+        cfg.text = entry.message
+        cfg.textProperties.font = ArcaTheme.font(for: .footnote)
+        cfg.textProperties.color = ArcaTheme.primaryText
+        cfg.textProperties.numberOfLines = 0
+        cfg.secondaryText = "\(Self.timeFormatter.string(from: entry.timestamp)) · \(entry.category.localizedTitle)"
+        cfg.secondaryTextProperties.font = ArcaTheme.monospacedDigitFont(for: .caption2)
+        cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+        let dotCfg = UIImage.SymbolConfiguration(pointSize: 7, weight: .bold)
+        cfg.image = UIImage(systemName: "circle.fill", withConfiguration: dotCfg)
+        cfg.imageProperties.reservedLayoutSize = CGSize(width: 12, height: 12)
+        switch entry.level {
+        case .success: cfg.imageProperties.tintColor = ArcaTheme.successStatus
+        case .warning: cfg.imageProperties.tintColor = ArcaTheme.warningStatus
+        case .error: cfg.imageProperties.tintColor = ArcaTheme.errorStatus
+        case .info: cfg.imageProperties.tintColor = ArcaTheme.accent
+        }
+        cell.selectionStyle = .default
+        cell.contentConfiguration = cfg
         return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if case .logs = groups[indexPath.section] {
-            let vc = AutoRefreshSettingsViewController.runHistoryScreen(environment: environment)
-            navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
-            return
-        }
-        if case .actions = groups[indexPath.section], let engine = environment.realEngine {
-            let detail = engine.authDetail
-            guard !detail.isBusy, !detail.isProbingAnisette else { return }
-            if indexPath.row == 0, detail.hasSavedSession {
-                engine.verifySavedSession()
-            } else if indexPath.row == 1 {
-                engine.probeAnisette(origin: engine.anisetteDirectory.activeOrigin)
-            }
-            return
-        }
-        guard environment.isPreviewModeAvailable, indexPath.section == 0 else { return }
-        if indexPath.row == 2 {
-            ArcaTheme.mediumImpactHaptic()
-            environment.store.toggleSimulatedConnectionFault()
-            return
-        }
-        let mode: ArcaDataMode = (indexPath.row == 0) ? .debugPreview : .live
-        ArcaTheme.selectionHaptic()
-        environment.setDataMode(mode)
-    }
-
-    private func glassRuntimeStatus() -> String {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            return UIAccessibility.isReduceTransparencyEnabled ? L("Reduce Transparency Fallback") : L("iOS 26 Native Liquid Glass")
-        }
-        #endif
-        return L("iOS 16–25 Native Surface")
+        guard !filteredEntries.isEmpty else { return }
+        let e = filteredEntries[indexPath.row]
+        UIPasteboard.general.string = "[\(Self.timeFormatter.string(from: e.timestamp))] [\(e.category.rawValue)] \(e.message)"
+        ArcaTheme.lightImpactHaptic()
     }
 }
 
