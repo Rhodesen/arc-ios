@@ -227,11 +227,17 @@ fi
 
 echo "=== Compile AppIcon Asset Catalog (sips + xcrun actool) & Assemble Info.plist + Notices.txt ==="
 ICON_PLIST="$WORK_DIR/icon-info.plist"
-if [[ -f "$ARCA_DIR/Resources/AppIconSource.jpg" ]]; then
+ICON_SRC=""
+if [[ -f "$ARCA_DIR/Resources/AppIconSource.png" ]]; then
+    ICON_SRC="$ARCA_DIR/Resources/AppIconSource.png"
+elif [[ -f "$ARCA_DIR/Resources/AppIconSource.jpg" ]]; then
+    ICON_SRC="$ARCA_DIR/Resources/AppIconSource.jpg"
+fi
+if [[ -n "$ICON_SRC" ]]; then
     XC_DIR="$WORK_DIR/Assets.xcassets"
     ICON_SET="$XC_DIR/AppIcon.appiconset"
     mkdir -p "$ICON_SET"
-    sips -s format png -z 1024 1024 "$ARCA_DIR/Resources/AppIconSource.jpg" --out "$ICON_SET/AppIcon-1024.png" >/dev/null
+    sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_SET/AppIcon-1024.png" >/dev/null
     cat > "$XC_DIR/Contents.json" <<'JSON'
 { "info": { "author": "xcode", "version": 1 } }
 JSON

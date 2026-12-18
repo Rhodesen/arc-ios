@@ -158,19 +158,40 @@ enum ArcaTheme {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
-    // MARK: - App Icon Resolution
+    // MARK: - App Icon Resolution (RAM-Cached, Pre-Decoded for 120Hz Scroll)
+
+    private static let iconCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 96
+        return cache
+    }()
 
     static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 48) -> UIImage? {
+        let px = Int(size.rounded())
         switch descriptor {
         case .iconFile(let path):
-            return UIImage(contentsOfFile: path)
+            let key = "file:\(path):\(px)" as NSString
+            if let cached = iconCache.object(forKey: key) {
+                return cached
+            }
+            guard let raw = UIImage(contentsOfFile: path) else { return nil }
+            let target = CGSize(width: size, height: size)
+            let decoded = raw.preparingThumbnail(of: target) ?? raw
+            iconCache.setObject(decoded, forKey: key)
+            return decoded
         case .previewGlyph(let name, let tintHex, let backdropHex):
-            return renderPreviewAppIcon(
+            let key = "glyph:\(name):\(tintHex):\(backdropHex):\(px)" as NSString
+            if let cached = iconCache.object(forKey: key) {
+                return cached
+            }
+            let rendered = renderPreviewAppIcon(
                 symbol: name,
                 tint: colorFromHex(tintHex),
                 backdrop: colorFromHex(backdropHex),
                 size: size
             )
+            iconCache.setObject(rendered, forKey: key)
+            return rendered
         }
     }
 

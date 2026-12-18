@@ -203,14 +203,79 @@ final class ArcaAnisetteRegistry {
 
     func snapshot(savedSessionOrigin: String?, isProbingAll: Bool) -> ArcaAnisetteDirectorySnapshot {
         let active = resolvedOrigin(savedSessionOrigin: savedSessionOrigin)
+        let now = Date()
+        let builtIn = Self.builtInRecommended + Self.builtInOthers
+
+        let isOfflineOrCooled: (ArcaAnisetteServer) -> Bool = { server in
+            if case .offline = self.probeStates[server.origin] { return true }
+            if case .online(_, let ok) = self.probeStates[server.origin], !ok { return true }
+            if self.healthRecords[server.origin]?.isCooledDown(now: now) == true { return true }
+            return false
+        }
+
+        let hasAnyOnline = builtIn.contains { probeStates[$0.origin]?.isUsable == true }
+        let sortedBuiltIn = builtIn.sorted { lhs, rhs in
+            let lUsable = probeStates[lhs.origin]?.isUsable ?? false
+            let rUsable = probeStates[rhs.origin]?.isUsable ?? false
+            if lUsable != rUsable { return lUsable }
+
+            let lBad = isOfflineOrCooled(lhs)
+            let rBad = isOfflineOrCooled(rhs)
+            if lBad != rBad { return !lBad }
+
+            let lOk = healthRecords[lhs.origin]?.lastLoginSuccessAt
+            let rOk = healthRecords[rhs.origin]?.lastLoginSuccessAt
+            if (lOk != nil) != (rOk != nil) { return lOk != nil }
+            if let ld = lOk, let rd = rOk, ld != rd { return ld > rd }
+
+            if lhs.tier.rawValue != rhs.tier.rawValue {
+                return lhs.tier.rawValue > rhs.tier.rawValue
+            }
+            if let lms = probeStates[lhs.origin]?.latencyMs,
+               let rms = probeStates[rhs.origin]?.latencyMs,
+               lms != rms {
+                return lms < rms
+            }
+            if lhs.isRecommended != rhs.isRecommended {
+                return lhs.isRecommended
+            }
+            return lhs.name < rhs.name
+        }
+
+        var dynamicRecommended: [ArcaAnisetteServer] = []
+        var dynamicOthers: [ArcaAnisetteServer] = []
+        let maxRecommended = 8
+
+        for server in sortedBuiltIn {
+            let bad = isOfflineOrCooled(server)
+            let eligible: Bool
+            if bad {
+                eligible = false
+            } else if hasAnyOnline {
+                // Once probing yields live results, promote ANY healthy online server (even from Others)
+                // and demote offline / slow-unprobed ones to Others.
+                let isOnline = probeStates[server.origin]?.isUsable == true
+                let isStillProbingSeed = (probeStates[server.origin] == .probing || probeStates[server.origin] == nil) && server.isRecommended
+                eligible = isOnline || isStillProbingSeed
+            } else {
+                eligible = server.isRecommended
+            }
+
+            if eligible && dynamicRecommended.count < maxRecommended {
+                dynamicRecommended.append(server)
+            } else {
+                dynamicOthers.append(server)
+            }
+        }
+
         return ArcaAnisetteDirectorySnapshot(
             selectionMode: selectionMode,
             activeOrigin: active,
             activeDisplayName: displayName(forOrigin: active),
             isLockedToSavedSession: false,
             isProbingAll: isProbingAll,
-            recommended: Self.builtInRecommended,
-            others: Self.builtInOthers,
+            recommended: dynamicRecommended,
+            others: dynamicOthers,
             custom: customServers,
             probeStates: probeStates,
             healthRecords: healthRecords

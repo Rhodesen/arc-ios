@@ -69,7 +69,7 @@ final class AnisetteSettingsViewController: UITableViewController {
             self.tableView.reloadData()
         }
 
-        environment.realEngine?.probeAnisetteDirectory(includeOthers: false, force: false)
+        environment.realEngine?.probeAnisetteDirectory(includeOthers: true, force: false)
     }
 
     @objc private func refreshAllTapped() {

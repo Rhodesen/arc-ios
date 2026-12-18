@@ -1,17 +1,17 @@
 import UIKit
 
-/// Unified Graphite & Glacier Blue Liquid Glass application card for `资源库`.
-/// - All cards share the exact same restrained Graphite Glass material (#20252B) — never per-card color chaos.
-/// - iOS 26+: native `UIGlassEffect(.regular)` + `UICornerConfiguration.uniformCorners(radius: .fixed(20))`.
-/// - iOS 16–25 / Reduce Transparency: clean Graphite Gray (#20252B) with fine architectural hairline.
-/// - Unified Glacier Blue (#8BBCEB) glass Renew button (zero glow, zero chevron arrow).
+/// Unified Graphite & Glacier Blue application card for `资源库` (120Hz ProMotion optimized).
+/// - Per Apple HIG Liquid Glass rules: Liquid Glass lives on floating navigation/control layers
+///   (tab bar, nav bar, status capsule), while scrolling content cards use a crisp opaque Graphite
+///   surface (#20252B) with fine architectural hairline to eliminate per-frame refraction jank.
+/// - Unified Glacier Blue (#8BBCEB) pill Renew button (memoized config, zero nested glass overhead).
 /// - Card tap does nothing; long-press opens native context menu.
 @MainActor
 final class LibraryAppCell: UICollectionViewCell {
 
-    var cardPreviewView: UIView { glassEffectView }
+    var cardPreviewView: UIView { cardSurfaceView }
 
-    private let glassEffectView = UIVisualEffectView(effect: nil)
+    private let cardSurfaceView = UIView()
     private let iconContainer = UIView()
     private let iconView = UIImageView()
     private let nameLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
@@ -23,22 +23,11 @@ final class LibraryAppCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         setupViews()
-        applyGlassSurface()
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleReduceTransparencyChanged),
-            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil
-        )
+        applyCardSurface()
     }
 
     required init?(coder: NSCoder) {
         fatalError("Programmatic UIKit only")
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
     }
 
     override func prepareForReuse() {
@@ -49,23 +38,20 @@ final class LibraryAppCell: UICollectionViewCell {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        applyGlassSurface()
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        applyCardSurface()
         updateIconHairline()
-    }
-
-    @objc private func handleReduceTransparencyChanged() {
-        applyGlassSurface()
-        renewButton.refreshSurface()
     }
 
     private func setupViews() {
         backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear
 
-        glassEffectView.translatesAutoresizingMaskIntoConstraints = false
-        glassEffectView.clipsToBounds = true
-        glassEffectView.layer.cornerCurve = .continuous
-        contentView.addSubview(glassEffectView)
+        cardSurfaceView.translatesAutoresizingMaskIntoConstraints = false
+        cardSurfaceView.clipsToBounds = true
+        cardSurfaceView.layer.cornerCurve = .continuous
+        cardSurfaceView.layer.cornerRadius = ArcaTheme.Radius.card
+        contentView.addSubview(cardSurfaceView)
 
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
         iconContainer.layer.cornerCurve = .continuous
@@ -90,18 +76,18 @@ final class LibraryAppCell: UICollectionViewCell {
             self?.onRenewTap?()
         }, for: .touchUpInside)
 
-        glassEffectView.contentView.addSubview(iconContainer)
-        glassEffectView.contentView.addSubview(textStack)
-        glassEffectView.contentView.addSubview(renewButton)
+        cardSurfaceView.addSubview(iconContainer)
+        cardSurfaceView.addSubview(textStack)
+        cardSurfaceView.addSubview(renewButton)
 
         NSLayoutConstraint.activate([
-            glassEffectView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            glassEffectView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            glassEffectView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            glassEffectView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            cardSurfaceView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            cardSurfaceView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            cardSurfaceView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            cardSurfaceView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-            iconContainer.leadingAnchor.constraint(equalTo: glassEffectView.contentView.leadingAnchor, constant: 15),
-            iconContainer.centerYAnchor.constraint(equalTo: glassEffectView.contentView.centerYAnchor),
+            iconContainer.leadingAnchor.constraint(equalTo: cardSurfaceView.leadingAnchor, constant: 15),
+            iconContainer.centerYAnchor.constraint(equalTo: cardSurfaceView.centerYAnchor),
             iconContainer.widthAnchor.constraint(equalToConstant: 48),
             iconContainer.heightAnchor.constraint(equalToConstant: 48),
 
@@ -111,12 +97,12 @@ final class LibraryAppCell: UICollectionViewCell {
             iconView.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor),
 
             textStack.leadingAnchor.constraint(equalTo: iconContainer.trailingAnchor, constant: 13),
-            textStack.topAnchor.constraint(equalTo: glassEffectView.contentView.topAnchor, constant: 15),
-            textStack.bottomAnchor.constraint(equalTo: glassEffectView.contentView.bottomAnchor, constant: -15),
+            textStack.topAnchor.constraint(equalTo: cardSurfaceView.topAnchor, constant: 15),
+            textStack.bottomAnchor.constraint(equalTo: cardSurfaceView.bottomAnchor, constant: -15),
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: renewButton.leadingAnchor, constant: -12),
 
-            renewButton.trailingAnchor.constraint(equalTo: glassEffectView.contentView.trailingAnchor, constant: -14),
-            renewButton.centerYAnchor.constraint(equalTo: glassEffectView.contentView.centerYAnchor),
+            renewButton.trailingAnchor.constraint(equalTo: cardSurfaceView.trailingAnchor, constant: -14),
+            renewButton.centerYAnchor.constraint(equalTo: cardSurfaceView.centerYAnchor),
         ])
     }
 
@@ -126,28 +112,11 @@ final class LibraryAppCell: UICollectionViewCell {
         iconContainer.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
     }
 
-    private func applyGlassSurface() {
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+    private func applyCardSurface() {
         let scale = max(traitCollection.displayScale, 2.0)
-
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !reduceTransparency {
-            let glass = UIGlassEffect(style: .regular)
-            glass.tintColor = ArcaTheme.nativeGlassTint
-            glassEffectView.effect = glass
-            glassEffectView.backgroundColor = nil
-            glassEffectView.cornerConfiguration = .uniformCorners(radius: .fixed(Double(ArcaTheme.Radius.card)))
-            glassEffectView.layer.borderWidth = 0
-            return
-        }
-        #endif
-
-        // Restrained Graphite Gray surface fallback on iOS 16–25 / Reduce Transparency
-        glassEffectView.effect = nil
-        glassEffectView.backgroundColor = ArcaTheme.surfaceBackground
-        glassEffectView.layer.cornerRadius = ArcaTheme.Radius.card
-        glassEffectView.layer.borderWidth = 1.0 / scale
-        glassEffectView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
+        cardSurfaceView.backgroundColor = ArcaTheme.surfaceBackground
+        cardSurfaceView.layer.borderWidth = 1.0 / scale
+        cardSurfaceView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
     }
 
     // MARK: - Configure
@@ -207,6 +176,7 @@ private final class GraphiteGlassRenewButton: UIButton {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var labelTitle: String = "续签"
     private var isLoadingState = false
+    private var lastAppliedKey: String = ""
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -241,6 +211,8 @@ private final class GraphiteGlassRenewButton: UIButton {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        lastAppliedKey = ""
         refreshSurface()
     }
 
@@ -254,6 +226,9 @@ private final class GraphiteGlassRenewButton: UIButton {
     }
 
     func configure(title: String, enabled: Bool, loading: Bool) {
+        let key = "\(title)|\(enabled)|\(loading)"
+        guard key != lastAppliedKey else { return }
+        lastAppliedKey = key
         labelTitle = title
         isEnabled = enabled
         setLoading(loading)
@@ -262,28 +237,8 @@ private final class GraphiteGlassRenewButton: UIButton {
 
     func refreshSurface() {
         spinner.color = ArcaTheme.accent
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let scale = max(traitCollection.displayScale, 2.0)
 
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !reduceTransparency {
-            var cfg = UIButton.Configuration.glass()
-            cfg.title = isLoadingState ? " " : labelTitle
-            cfg.baseForegroundColor = ArcaTheme.accent
-            cfg.baseBackgroundColor = ArcaTheme.accentTintFill
-            cfg.cornerStyle = .capsule
-            cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 15, bottom: 6, trailing: 15)
-            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var out = incoming
-                out.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
-                return out
-            }
-            configuration = cfg
-            return
-        }
-        #endif
-
-        // Restrained graphite glass pill fallback on iOS 16–25 / Reduce Transparency
         var cfg = UIButton.Configuration.filled()
         cfg.title = isLoadingState ? " " : labelTitle
         cfg.baseForegroundColor = ArcaTheme.accent

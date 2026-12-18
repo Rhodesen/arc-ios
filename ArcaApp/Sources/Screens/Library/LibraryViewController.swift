@@ -28,6 +28,10 @@ final class LibraryViewController: UIViewController {
     private var refreshBarItem: UIBarButtonItem!
     private var addBarItem: UIBarButtonItem!
     private var areActionButtonsHiddenForCapsule = false
+    private var lastRenderedApps: [InstalledAppItem] = []
+    private var lastRenderedCanRenew: Bool = false
+    private var lastRenderedSignedIn: Bool = false
+    private var hasAppliedInitialSnapshot = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -248,11 +252,24 @@ final class LibraryViewController: UIViewController {
             rc.endRefreshing()
         }
 
+        let apps = environment.store.installedApps
+        let canRenew = environment.store.canRenew
+        let isSignedIn = environment.store.account.isSignedIn
+        if hasAppliedInitialSnapshot,
+           apps == lastRenderedApps,
+           canRenew == lastRenderedCanRenew,
+           isSignedIn == lastRenderedSignedIn {
+            return
+        }
+        hasAppliedInitialSnapshot = true
+        lastRenderedApps = apps
+        lastRenderedCanRenew = canRenew
+        lastRenderedSignedIn = isSignedIn
+
         let existing = dataSource.snapshot()
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
         snap.appendSections([.apps])
 
-        let apps = environment.store.installedApps
         if apps.isEmpty {
             snap.appendItems([.emptyState], toSection: .apps)
         } else {
