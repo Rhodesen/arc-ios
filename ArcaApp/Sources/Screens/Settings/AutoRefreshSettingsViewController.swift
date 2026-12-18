@@ -10,23 +10,25 @@ final class AutoRefreshSettingsViewController: UITableViewController {
     private var managerObserverID: UUID?
 
     private enum Page: Equatable {
-        case main, timing, guide, history
+        case main, timing, history
     }
 
     private enum Row {
-        case timing, scope, wifi, retry, guide, lastRun, test
-        case threshold(Int), step, openShortcuts, entry(ArcaRunSummary), empty
+        case timing, scope, wifi, retry, lastRun, test
+        case threshold(Int), step(Int), openShortcuts, entry(ArcaRunSummary), empty
     }
 
     private let page: Page
     private var groups: [[Row]] {
         switch page {
         case .main:
-            return [[.timing, .scope, .wifi, .retry], [.guide], [.lastRun, .test]]
+            return [
+                [.timing, .scope, .wifi, .retry],
+                [.step(0), .step(1), .step(2), .openShortcuts],
+                [.lastRun, .test],
+            ]
         case .timing:
             return [(1...6).map { .threshold($0) }, [.threshold(0)]]
-        case .guide:
-            return [[.step, .step, .step, .openShortcuts]]
         case .history:
             return [manager.runHistory.isEmpty ? [.empty] : manager.runHistory.map { .entry($0) }]
         }
@@ -72,7 +74,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         switch page {
         case .main: title = L("Auto-Refresh")
         case .timing: title = L("Refresh Timing")
-        case .guide: title = L("Shortcuts Automation")
         case .history: title = L("Run History")
         }
         navigationItem.largeTitleDisplayMode = .never
@@ -81,6 +82,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
         tableView.sectionHeaderTopPadding = 10
+        tableView.estimatedRowHeight = 56
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AutoRefreshRow")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AutoRefreshSwitch")
         tableView.register(AutoRefreshGuideStepCell.self, forCellReuseIdentifier: AutoRefreshGuideStepCell.reuseID)
@@ -90,10 +92,8 @@ final class AutoRefreshSettingsViewController: UITableViewController {
                 self?.scheduleReload()
             }
         }
-        if page != .guide {
-            managerObserverID = manager.addObserver { [weak self] in
-                self?.scheduleReload()
-            }
+        managerObserverID = manager.addObserver { [weak self] in
+            self?.scheduleReload()
         }
     }
 
@@ -109,17 +109,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         }
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        // Never reloadData() inside a cancelled interactive swipe-back transition.
-        if let tc = transitionCoordinator {
-            tc.animate(alongsideTransition: nil) { [weak self] ctx in
-                guard let self, !ctx.isCancelled, self.viewIfLoaded?.window != nil else { return }
-                self.reloadTableSafelyAfterTransition()
-            }
-        }
-    }
-
     override func numberOfSections(in tableView: UITableView) -> Int { groups.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -131,7 +120,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         case (.main, 0): return L("Refresh Rules")
         case (.main, 1): return L("Shortcuts Automation")
         case (.main, 2): return L("Run History")
-        case (.guide, 0): return L("Daily Check (Recommended)")
         default: return nil
         }
     }
@@ -140,11 +128,12 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         switch (page, section) {
         case (.main, 0):
             return L("Shortcuts triggers the schedule; Arca applies these rules and retries deferred runs once Wi-Fi or unlock is ready.")
+        case (.main, 1):
+            return L("Optional triggers include joining Wi-Fi or connecting a charger. You only need one daily automation.")
         case (.main, 2):
             if manager.pendingRetry, let reason = manager.pendingRetryReason { return reason }
             return manager.lastRun?.summary
         case (.timing, 0): return L("Shortcuts decides when to check. Arca checks how many days are left.")
-        case (.guide, 0): return L("Optional triggers include joining Wi-Fi or connecting a charger. You only need one daily automation.")
         case (.history, 0): return L("Up to 30 recent checks are kept on this iPhone.")
         default: return nil
         }
@@ -154,7 +143,8 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         let row = groups[indexPath.section][indexPath.row]
         switch row {
         case .lastRun, .test: return statusCell(for: indexPath, row: row)
-        case .step, .openShortcuts: return guideCell(for: indexPath)
+        case .step(let idx): return guideStepCell(for: indexPath, stepIndex: idx)
+        case .openShortcuts: return openShortcutsCell(for: indexPath)
         default: break
         }
         let isSwitchRow: Bool
@@ -197,7 +187,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             let count = apps.filter { !excluded.contains($0.id) }.count
             link(L("Apps to Refresh"), apps.isEmpty ? L("All Apps") :
                 (count == apps.count ? L("All (%lld)", count) : "\(count)/\(apps.count)"))
-        case .guide: link(L("Configure Daily Automation"))
         case .wifi: toggle(L("Wi-Fi Only"), settings.wifiOnly, #selector(wifiOnlyChanged(_:)))
         case .retry: toggle(L("Auto-Retry When Ready"), settings.autoRetryOnFailure, #selector(autoRetryChanged(_:)))
         case .threshold(let days):
@@ -283,23 +272,23 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         return cell
     }
 
-    private func guideCell(for indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.row == 3 {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AutoRefreshRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-            cell.accessoryView = nil
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = L("Open Shortcuts App")
-            cfg.textProperties.color = ArcaTheme.accent
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-            cfg.image = UIImage(systemName: "arrow.up.forward.app")
-            cfg.imageProperties.tintColor = ArcaTheme.accent
-            cell.contentConfiguration = cfg
-            return cell
-        }
+    private func openShortcutsCell(for indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "AutoRefreshRow", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        cell.selectionStyle = .default
+        cell.accessoryType = .disclosureIndicator
+        cell.accessoryView = nil
+        var cfg = UIListContentConfiguration.cell()
+        cfg.text = L("Open Shortcuts App")
+        cfg.textProperties.color = ArcaTheme.accent
+        cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
+        cfg.image = UIImage(systemName: "arrow.up.forward.app")
+        cfg.imageProperties.tintColor = ArcaTheme.accent
+        cell.contentConfiguration = cfg
+        return cell
+    }
 
+    private func guideStepCell(for indexPath: IndexPath, stepIndex: Int) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AutoRefreshGuideStepCell.reuseID, for: indexPath) as! AutoRefreshGuideStepCell
         let steps: [(String, String, String)] = [
             (
@@ -318,7 +307,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
                 L("Choose Auto-Refresh Rules. Arca checks expiry and app selection, so no extra filters are needed.")
             ),
         ]
-        let step = steps[indexPath.row]
+        let step = steps[stepIndex]
         cell.configure(number: step.0, title: step.1, detail: step.2)
         return cell
     }
@@ -346,7 +335,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             return
         case .scope: destination = AutoRefreshAppScopeViewController(environment: environment)
         case .timing: destination = AutoRefreshSettingsViewController(environment: environment, page: .timing)
-        case .guide: destination = AutoRefreshSettingsViewController(environment: environment, page: .guide)
         case .lastRun: destination = Self.runHistoryScreen(environment: environment)
         case .openShortcuts:
             if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
@@ -516,6 +504,24 @@ private final class AutoRefreshGuideStepCell: UITableViewCell {
             textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 13),
             textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -13),
         ])
+
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+                self.updateBorderColor()
+            }
+        }
+    }
+
+    private func updateBorderColor() {
+        badgeView.layer.borderColor = ArcaTheme.accent.withAlphaComponent(0.5).cgColor
+    }
+
+    @available(iOS, deprecated: 17.0)
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #unavailable(iOS 17.0), previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            updateBorderColor()
+        }
     }
 
     required init?(coder: NSCoder) {
