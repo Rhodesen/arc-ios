@@ -2106,7 +2106,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             .appendingPathComponent("arca-pair-export-\(UUID().uuidString)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let dest = dir.appendingPathComponent("Arca.mobiledevicepairing")
+            let dest = dir.appendingPathComponent("Arca.plist")
             try bytes.write(to: dest, options: .atomic)
             return .success(dest)
         } catch {
