@@ -1,3 +1,7 @@
+## LIB-01 · 资源库下拉刷新
+
+改用 UIRefreshControl 的 valueChanged，列表读取中跳过重复震动与请求，防止旧回调收起新刷新。待真机验证。
+
 # P05 · Apple ID 登录 Stage 2「Apple 账户 · 未通过」专项修复与全链路诊断（TESTING，待真机验收）
 
 已完成 P05 构建号 6 多个 Apple ID 在 Stage 2 均报 `"Apple 账户 · 未通过"`（无错误码）的源码级根因定位与修复（构建号升至 7，沿用 `org.example.arca.authlab` 与既有钥匙串，冻结核心 `Research/AuthEngine` 与 `Research/TransportPrototype` 保持 0 diff）：

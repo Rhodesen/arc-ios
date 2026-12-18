@@ -180,7 +180,7 @@ final class LibraryViewController: UIViewController {
         if environment.realEngine != nil {
             let refresh = UIRefreshControl()
             refresh.tintColor = ArcaTheme.accent
-            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .primaryActionTriggered)
+            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
             cv.refreshControl = refresh
         }
         return cv
@@ -191,6 +191,8 @@ final class LibraryViewController: UIViewController {
             endRefreshControlSafely()
             return
         }
+        guard !engine.isListingApps else { return }
+        shouldEndRefreshAfterDrag = false
         ArcaTheme.lightImpactHaptic()
         engine.refreshInstalledApps(silent: false)
         if !engine.isListingApps {
@@ -211,6 +213,7 @@ final class LibraryViewController: UIViewController {
             return
         }
         shouldEndRefreshAfterDrag = false
+        guard environment.realEngine?.isListingApps != true else { return }
         rc.endRefreshing()
     }
 
