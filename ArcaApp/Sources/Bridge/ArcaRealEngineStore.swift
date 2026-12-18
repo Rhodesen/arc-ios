@@ -3418,6 +3418,33 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     }
 
     func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome {
+        let outcome = await refreshAppsForAutoRefresh(thresholdDays: nil, excludedBundleIDs: [])
+        switch outcome {
+        case .succeeded(let count, _):
+            return .succeeded(count: count)
+        case .notSignedIn:
+            return .notSignedIn
+        case .notPaired:
+            return .notPaired
+        case .vpnNotConnected:
+            return .vpnNotConnected
+        case .sessionExpired:
+            return .sessionExpired
+        case .noEligibleApps, .skippedFresh:
+            return .noRenewableApps
+        case .partialFailure(let s, let f, let d):
+            return .partialFailure(succeeded: s, failed: f, detail: d)
+        case .failed(let d):
+            return .failed(detail: d)
+        default:
+            return .failed(detail: L("Refresh deferred."))
+        }
+    }
+
+    func refreshAppsForAutoRefresh(
+        thresholdDays: Int?,
+        excludedBundleIDs: Set<String>
+    ) async -> ArcaAutoRefreshOutcome {
         guard authState.keychain.hasSavedSession, (try? ArcaCredentialStore.load()) != nil else {
             return .notSignedIn
         }
@@ -3438,20 +3465,44 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             return .vpnNotConnected
         }
 
+        let includedApps = installedApps.filter { !excludedBundleIDs.contains($0.id) }
+        guard !includedApps.isEmpty else {
+            return .noEligibleApps
+        }
+
+        var minDays: Int? = nil
+        var dueApps: [InstalledAppItem] = []
+        for app in includedApps {
+            switch app.validityStatus() {
+            case .expired:
+                minDays = 0
+                dueApps.append(app)
+            case .expiringSoon(let d), .valid(let d):
+                if minDays == nil || d < minDays! { minDays = d }
+                if let thresholdDays {
+                    if d <= thresholdDays { dueApps.append(app) }
+                } else {
+                    dueApps.append(app)
+                }
+            case .unknown:
+                dueApps.append(app)
+            }
+        }
+
+        let skippedCount = includedApps.count - dueApps.count
+        if dueApps.isEmpty {
+            return .skippedFresh(minDays: minDays)
+        }
+
         // Order self-refresh LAST (matching SideStore) so renewing Arca itself does not exit mid-batch.
-        // Includes both Arca-archived apps (full zsign) and external same-Apple-ID apps (fast misagent profile renewal).
         let selfID = Bundle.main.bundleIdentifier
-        let renewableIDs = installedApps
+        let renewableIDs = dueApps
             .map(\.id)
             .sorted { lhs, rhs in
                 if lhs == selfID { return false }
                 if rhs == selfID { return true }
                 return false
             }
-
-        guard !renewableIDs.isEmpty else {
-            return .noRenewableApps
-        }
 
         for id in renewableIDs {
             renewApp(id: id)
@@ -3478,18 +3529,18 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             case .unavailable(let reason):
                 failures.append((app.name, reason))
             case .renewing:
-                failures.append((app.name, "续签超时"))
+                failures.append((app.name, L("Refresh timed out")))
             case .idle:
                 if trackedRenewals[id]?.tone == .success {
                     succeededCount += 1
                 } else {
-                    failures.append((app.name, "已取消"))
+                    failures.append((app.name, L("Cancelled")))
                 }
             }
         }
 
         if failures.isEmpty && succeededCount > 0 {
-            return .succeeded(count: succeededCount)
+            return .succeeded(count: succeededCount, skipped: skippedCount)
         }
 
         let combinedReasons = failures.map { "\($0.name): \($0.reason)" }.joined(separator: "; ")
@@ -3500,7 +3551,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             if combinedReasons.contains("回环") || combinedReasons.contains("LocalDevVPN") || combinedReasons.contains("端口") {
                 return .vpnNotConnected
             }
-            return .failed(detail: combinedReasons.isEmpty ? "续签未完成" : combinedReasons)
+            return .failed(detail: combinedReasons.isEmpty ? L("Refresh did not complete") : combinedReasons)
         }
         return .partialFailure(succeeded: succeededCount, failed: failures.count, detail: combinedReasons)
     }

@@ -230,6 +230,10 @@ protocol ArcaRealEngineControlling: AnyObject {
     func uninstallInstalledApp(bundleID: String)
     func hasArchivedIPA(forBundleID bundleID: String) -> Bool
     func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome
+    func refreshAppsForAutoRefresh(
+        thresholdDays: Int?,
+        excludedBundleIDs: Set<String>
+    ) async -> ArcaAutoRefreshOutcome
     func downloadIPAFromURL(
         _ url: URL,
         onReady: @escaping @MainActor (URL) -> Void

@@ -8,6 +8,7 @@ final class SettingsViewController: UITableViewController {
     private let environment: ArcaEnvironment
     private weak var coordinator: ArcaCoordinator?
     private var observerID: UUID?
+    private var autoRefreshObserverID: UUID?
 
     private enum Section: Int, CaseIterable {
         case account
@@ -51,6 +52,11 @@ final class SettingsViewController: UITableViewController {
                 env.removeObserver(observerID)
             }
         }
+        if let autoRefreshObserverID {
+            Task { @MainActor in
+                ArcaAutoRefreshManager.shared.removeObserver(autoRefreshObserverID)
+            }
+        }
     }
 
     override func viewDidLoad() {
@@ -76,6 +82,9 @@ final class SettingsViewController: UITableViewController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingsNativeRow")
 
         observerID = environment.addObserver { [weak self] in
+            self?.tableView.reloadData()
+        }
+        autoRefreshObserverID = ArcaAutoRefreshManager.shared.addObserver { [weak self] in
             self?.tableView.reloadData()
         }
     }
@@ -207,36 +216,22 @@ final class SettingsViewController: UITableViewController {
                 ),
                 RowSpec(
                     title: L("Notifications"),
-                    detail: L("Coming Soon"),
+                    detail: ArcaAutoRefreshManager.shared.settings.notificationPolicy.localizedTitle,
                     symbol: "bell.fill",
                     iconTopHex: 0xE67E66,
                     iconBottomHex: 0xCC5B43,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
-                            title: L("Notifications"),
-                            rows: [
-                                (L("Expiry Reminders"), L("Coming Soon")),
-                                (L("Renewal Alerts"), L("Coming Soon")),
-                            ],
-                            footer: L("Notification permissions are not requested until reminders are enabled.")
-                        )
+                        self?.pushAutoRefreshScreen()
                     }
                 ),
                 RowSpec(
                     title: L("Auto-Refresh"),
-                    detail: L("Coming Soon"),
+                    detail: ArcaAutoRefreshManager.shared.settingsBadgeText,
                     symbol: "arrow.triangle.2.circlepath",
                     iconTopHex: 0x69C95B,
                     iconBottomHex: 0x48A63B,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
-                            title: L("Auto-Refresh"),
-                            rows: [
-                                (L("Status"), L("Coming Soon")),
-                                (L("Shortcuts Support"), L("Available in Apple Shortcuts")),
-                            ],
-                            footer: L("You can already automate app refresh with the Apple Shortcuts app.")
-                        )
+                        self?.pushAutoRefreshScreen()
                     }
                 ),
             ]
@@ -293,6 +288,12 @@ final class SettingsViewController: UITableViewController {
 
     private func pushAppearanceScreen() {
         let vc = SettingsAppearanceViewController(environment: environment)
+        vc.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func pushAutoRefreshScreen() {
+        let vc = AutoRefreshSettingsViewController(environment: environment)
         vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
     }

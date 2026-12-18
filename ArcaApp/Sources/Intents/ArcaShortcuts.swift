@@ -1,6 +1,20 @@
 import AppIntents
 import Foundation
 
+/// Natural-language mode selector exposed directly inside iOS Shortcuts (`parameterSummary`).
+@available(iOS 16.0, *)
+enum ArcaShortcutRefreshMode: String, AppEnum {
+    case autoRules
+    case forceAll
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Refresh Mode")
+
+    static var caseDisplayRepresentations: [ArcaShortcutRefreshMode: DisplayRepresentation] = [
+        .autoRules: DisplayRepresentation(title: "Auto-Refresh Rules"),
+        .forceAll: DisplayRepresentation(title: "Force Refresh All"),
+    ]
+}
+
 /// Structured, localized Shortcuts errors (mirrors SideStore's explicit automation failure reporting).
 @available(iOS 16.0, *)
 enum ArcaShortcutError: Error, CustomLocalizedStringResourceConvertible, LocalizedError {
@@ -42,32 +56,51 @@ enum ArcaShortcutError: Error, CustomLocalizedStringResourceConvertible, Localiz
 /// Native iOS 16+ in-process Shortcut (`AppIntents`) for Arca.
 /// - Zero extra Intents Extension, zero extra Bundle ID, zero extra App ID consumption.
 /// - Follows system language automatically (`刷新全部应用` in Chinese / `Refresh All Apps` in English).
-/// - Awaits real loopback connection + real renewal completion so iOS Automations
-///   (e.g., Turn on LocalDevVPN → Refresh All Apps → Turn off LocalDevVPN) finish reliably.
+/// - Runs silently in background (`openAppWhenRun = false`) and honors Arca's Auto-Refresh policy
+///   (remaining-days threshold, per-app whitelist, Wi-Fi/charging guards, and pending-retry queue).
 @available(iOS 16.0, *)
 struct RefreshAllAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "Refresh All Apps"
     static var description = IntentDescription("Refresh all sideloaded apps managed by Arca on this iPhone.")
-    static var openAppWhenRun: Bool = true
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Mode", default: .autoRules)
+    var mode: ArcaShortcutRefreshMode
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Refresh apps using \(\.$mode)")
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let env = ArcaEnvironment.shared
-        guard let engine = env.realEngine else {
-            throw ArcaShortcutError.engineUnavailable
-        }
-        guard env.store.account.isSignedIn else {
-            throw ArcaShortcutError.notSignedIn
-        }
-        guard env.store.deviceState.hasSavedPairing else {
-            throw ArcaShortcutError.notPaired
-        }
-
-        let outcome = await engine.refreshAllAppsForShortcut()
+        let outcome = await ArcaAutoRefreshManager.shared.runAutoRefresh(
+            trigger: .shortcut,
+            forceAll: mode == .forceAll
+        )
         switch outcome {
-        case .succeeded(let count):
+        case .succeeded(let count, let skipped):
+            if skipped > 0 {
+                let msg = LocalizedStringResource("Refreshed \(count) app(s), skipped \(skipped) still valid.")
+                return .result(dialog: IntentDialog(msg))
+            }
             let msg = LocalizedStringResource("Refreshed \(count) app(s) successfully.")
             return .result(dialog: IntentDialog(msg))
+        case .skippedFresh(let minDays):
+            if let d = minDays {
+                let msg = LocalizedStringResource("All apps still have plenty of time (shortest: \(d)d left). Skipped.")
+                return .result(dialog: IntentDialog(msg))
+            }
+            return .result(dialog: IntentDialog("All apps are still within validity. Skipped."))
+        case .deferredWaitingWiFi:
+            return .result(dialog: IntentDialog("Waiting for Wi-Fi. Will auto-retry once connected or on next trigger."))
+        case .deferredWaitingCharger:
+            return .result(dialog: IntentDialog("Device is not charging. Will auto-retry when plugged in."))
+        case .deferredDeviceLocked:
+            return .result(dialog: IntentDialog("Device is locked. Will auto-retry after unlock."))
+        case .disabled:
+            return .result(dialog: IntentDialog("Auto-Refresh is turned off in Arca Settings."))
+        case .engineUnavailable:
+            throw ArcaShortcutError.engineUnavailable
         case .notSignedIn:
             throw ArcaShortcutError.notSignedIn
         case .notPaired:
@@ -76,7 +109,7 @@ struct RefreshAllAppsIntent: AppIntent {
             throw ArcaShortcutError.vpnNotConnected
         case .sessionExpired:
             throw ArcaShortcutError.sessionExpired
-        case .noRenewableApps:
+        case .noEligibleApps:
             throw ArcaShortcutError.noRenewableApps
         case .partialFailure(let succeeded, let failed, let detail):
             throw ArcaShortcutError.partialFailure(succeeded: succeeded, failed: failed, detail: detail)
