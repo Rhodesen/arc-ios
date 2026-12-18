@@ -1,5 +1,6 @@
 #if ARCA_REAL_ENGINE
 import Foundation
+import CryptoKit
 
 /// Local archive of Arca-installed IPA sources (`Application Support/Arca/ManagedApps/`).
 /// Required for genuine 7-day in-place renewal because iOS sandboxes `/var/containers/Bundle`.
@@ -11,6 +12,8 @@ struct ArcaManagedAppArchive: Codable, Equatable, Sendable {
     let excludedExtensionFolders: [String]
     let allowDegradations: Bool
     let archivedAt: Date
+    var generation: UUID?
+    var sha256: String?
 }
 
 struct ArcaCachedInstalledAppRecord: Codable, Equatable, Sendable {
@@ -71,11 +74,20 @@ enum ArcaManagedAppStore {
         let safe = bundleID.map { ch -> Character in
             (ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "-" || ch == "_")) ? ch : "_"
         }
-        return rootDir.appendingPathComponent(String(safe), isDirectory: true)
+        let name = String(safe)
+        return rootDir.appendingPathComponent(["", ".", ".."].contains(name) ? "_invalid" : name, isDirectory: true)
     }
 
-    static func ipaURL(forBundleID bundleID: String) -> URL {
-        folder(forBundleID: bundleID).appendingPathComponent("source.ipa")
+    private static let writer = NSLock()
+
+    static func digest(_ url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let chunk = try handle.read(upToCount: 1048576), !chunk.isEmpty {
+            hash.update(data: chunk)
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private static func manifestURL(forBundleID bundleID: String) -> URL {
@@ -83,18 +95,16 @@ enum ArcaManagedAppStore {
     }
 
     static func hasArchive(forBundleID bundleID: String) -> Bool {
-        FileManager.default.fileExists(atPath: ipaURL(forBundleID: bundleID).path)
-            && FileManager.default.fileExists(atPath: manifestURL(forBundleID: bundleID).path)
+        loadArchive(forBundleID: bundleID) != nil
     }
 
     static func loadArchive(forBundleID bundleID: String) -> (manifest: ArcaManagedAppArchive, ipaURL: URL)? {
-        let mURL = manifestURL(forBundleID: bundleID)
-        let iURL = ipaURL(forBundleID: bundleID)
-        guard FileManager.default.fileExists(atPath: iURL.path),
-              let data = try? Data(contentsOf: mURL),
-              let manifest = try? JSONDecoder().decode(ArcaManagedAppArchive.self, from: data) else {
-            return nil
-        }
+        guard let data = try? Data(contentsOf: manifestURL(forBundleID: bundleID)),
+              let manifest = try? JSONDecoder().decode(ArcaManagedAppArchive.self, from: data),
+              manifest.mappedBundleID == bundleID else { return nil }
+        let file = (manifest.generation?.uuidString ?? "source") + ".ipa"
+        let iURL = folder(forBundleID: bundleID).appendingPathComponent(file)
+        guard FileManager.default.fileExists(atPath: iURL.path) else { return nil }
         return (manifest, iURL)
     }
 
@@ -104,8 +114,11 @@ enum ArcaManagedAppStore {
         originalBundleID: String,
         displayName: String,
         excludedExtensionFolders: Set<String>,
-        allowDegradations: Bool
+        allowDegradations: Bool,
+        expectedDigest: String
     ) throws {
+        writer.lock()
+        defer { writer.unlock() }
         let fm = FileManager.default
         let dir = folder(forBundleID: mappedBundleID)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -115,11 +128,13 @@ enum ArcaManagedAppStore {
         var mutableDir = dir
         try? mutableDir.setResourceValues(values)
 
-        let destIPA = ipaURL(forBundleID: mappedBundleID)
-        if fm.fileExists(atPath: destIPA.path) {
-            try fm.removeItem(at: destIPA)
-        }
+        let previous = loadArchive(forBundleID: mappedBundleID)
+        let generation = UUID()
+        let destIPA = dir.appendingPathComponent(generation.uuidString + ".ipa")
+        var published = false
+        defer { if !published { try? fm.removeItem(at: destIPA) } }
         try fm.copyItem(at: sourceIPA, to: destIPA)
+        guard try digest(destIPA) == expectedDigest else { throw Issue("存档校验失败，请重新导入 IPA") }
 
         let manifest = ArcaManagedAppArchive(
             mappedBundleID: mappedBundleID,
@@ -127,14 +142,23 @@ enum ArcaManagedAppStore {
             displayName: displayName,
             excludedExtensionFolders: Array(excludedExtensionFolders).sorted(),
             allowDegradations: allowDegradations,
-            archivedAt: Date()
+            archivedAt: Date(), generation: generation, sha256: expectedDigest
         )
         let data = try JSONEncoder().encode(manifest)
         try data.write(to: manifestURL(forBundleID: mappedBundleID), options: .atomic)
+        published = true
+        if let previous { try? fm.removeItem(at: previous.ipaURL) }
     }
 
-    static func removeArchive(forBundleID bundleID: String) {
-        try? FileManager.default.removeItem(at: folder(forBundleID: bundleID))
+    @discardableResult
+    static func removeArchive(forBundleID bundleID: String, expected: ArcaManagedAppArchive? = nil) -> Bool {
+        writer.lock()
+        defer { writer.unlock() }
+        if let expected, loadArchive(forBundleID: bundleID)?.manifest != expected { return false }
+        do {
+            try FileManager.default.removeItem(at: folder(forBundleID: bundleID))
+            return true
+        } catch { return false }
     }
 
     // MARK: - Cold-Start Real Installed Apps Cache (Never Fabricated)

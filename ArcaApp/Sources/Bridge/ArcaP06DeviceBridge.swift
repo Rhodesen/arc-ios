@@ -12,9 +12,10 @@ struct ArcaDeviceListedApp {
     let signer: String
     let teamID: String
     let iconPath: String?
+    var inferredTeam = false
 }
 
-struct ArcaDeviceProfileSummary: Sendable {
+struct ArcaDeviceProfileSummary: Codable, Sendable {
     let uuid: String
     let bundleID: String
     let teamID: String
@@ -127,7 +128,8 @@ enum ArcaP06DeviceBridge {
                 version: (row["version"] as? String) ?? "",
                 signer: (row["signer"] as? String) ?? "",
                 teamID: resolvedTeam,
-                iconPath: row["iconPath"] as? String
+                iconPath: row["iconPath"] as? String,
+                inferredTeam: rawTeam.isEmpty
             )
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
@@ -148,7 +150,7 @@ enum ArcaP06DeviceBridge {
               let dotIdx = appIdentifier.firstIndex(of: ".") else {
             return nil
         }
-        let teamID = String(appIdentifier[..<dotIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let teamID = (plist["TeamIdentifier"] as? [String])?.first ?? (ents["com.apple.developer.team-identifier"] as? String) ?? ""
         let bundleID = String(appIdentifier[appIdentifier.index(after: dotIdx)...])
         let uuid = (plist["UUID"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var hashes = Set<Data>()

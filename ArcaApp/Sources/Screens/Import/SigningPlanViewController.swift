@@ -9,6 +9,7 @@ import UIKit
 @MainActor
 final class SigningPlanViewController: UITableViewController, UIDocumentPickerDelegate {
 
+    var expectedUpdateID: String?
     private let environment: ArcaEnvironment
     private let ipaURL: URL
     private let fromPicker: Bool
@@ -130,9 +131,15 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     }
 
     private func confirmAndExecute(plan: ArcaSigningPlanViewModel, directInstall: Bool) {
+        if let expectedUpdateID, plan.mappedRootBundleID != expectedUpdateID {
+            let alert = UIAlertController(title: L("This IPA belongs to a different app or team."), message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("OK"), style: .default))
+            present(alert, animated: true)
+            return
+        }
         var replacing = environment.store.installedApps.contains { $0.id == plan.mappedRootBundleID }
         #if ARCA_REAL_ENGINE
-        replacing = replacing || ArcaManagedAppStore.hasArchive(forBundleID: plan.mappedRootBundleID)
+        replacing = replacing || RenewalReceipt.load(plan.mappedRootBundleID) != nil || ArcaManagedAppStore.hasArchive(forBundleID: plan.mappedRootBundleID)
         #endif
         if directInstall && replacing && GeneralPreferences.blockDuplicates {
             let alert = UIAlertController(title: L("Duplicate Installs"), message: L("This app is already installed or archived. Change Duplicate Installs in General to replace it."), preferredStyle: .alert)
@@ -166,6 +173,15 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         }
 
         var message = impactText
+        #if ARCA_REAL_ENGINE
+        if directInstall && replacing, let store = environment.realEngine as? ArcaRealEngineStore {
+            if let installed = environment.store.installedApps.first(where: { $0.id == plan.mappedRootBundleID }),
+               let incoming = plan.appVersion {
+                message += "\n\n" + installed.version + " → " + incoming
+            }
+            message += "\n\n" + store.permissionChanges(for: plan.planID)
+        }
+        #endif
         if directInstall && replacing { message += "\n\n" + L("This install can replace an existing app or renewal archive.") }
         if directInstall && !GeneralPreferences.archiveNewApps && !replacing {
             message += "\n\n" + L("The original IPA will not be kept for renewal.")
