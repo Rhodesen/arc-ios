@@ -692,7 +692,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             if authState.keychain.hasSavedSession {
                 verifySavedSession()
             }
-        case .signing, .none:
+        case .signing, .renewal, .none:
             break
         }
     }

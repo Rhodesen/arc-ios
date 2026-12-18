@@ -172,12 +172,47 @@ if codesign -d "$EXE" 2>/dev/null; then
     exit 1
 fi
 
-echo "=== Assemble Info.plist & Third-Party Notices.txt ==="
-python3 - "$ARCA_DIR/Info.plist" "$APP/Info.plist" "$ARCA_BUNDLE_ID" "$ENGINE_DIR" "$WORK_DIR/zsign" "$CRYPTO_DIR" "$APP/Notices.txt" <<'PY'
+echo "=== Compile AppIcon Asset Catalog (sips + xcrun actool) & Assemble Info.plist + Notices.txt ==="
+ICON_PLIST="$WORK_DIR/icon-info.plist"
+if [[ -f "$ARCA_DIR/Resources/AppIconSource.jpg" ]]; then
+    XC_DIR="$WORK_DIR/Assets.xcassets"
+    ICON_SET="$XC_DIR/AppIcon.appiconset"
+    mkdir -p "$ICON_SET"
+    sips -s format png -z 1024 1024 "$ARCA_DIR/Resources/AppIconSource.jpg" --out "$ICON_SET/AppIcon-1024.png" >/dev/null
+    cat > "$XC_DIR/Contents.json" <<'JSON'
+{ "info": { "author": "xcode", "version": 1 } }
+JSON
+    cat > "$ICON_SET/Contents.json" <<'JSON'
+{
+  "images": [
+    {
+      "filename": "AppIcon-1024.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+JSON
+    xcrun actool "$XC_DIR" \
+        --compile "$APP" \
+        --platform iphoneos \
+        --minimum-deployment-target 16.0 \
+        --app-icon AppIcon \
+        --output-partial-info-plist "$ICON_PLIST" \
+        > "$OUT_DIR/logs/actool.log" 2>&1
+    echo "AppIcon Assets.car + PNGs compiled PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
+fi
+
+python3 - "$ARCA_DIR/Info.plist" "$APP/Info.plist" "$ARCA_BUNDLE_ID" "$ENGINE_DIR" "$WORK_DIR/zsign" "$CRYPTO_DIR" "$APP/Notices.txt" "$ICON_PLIST" <<'PY'
 import json, plistlib, sys
 from pathlib import Path
 
-src_plist, dst_plist, bundle_id, engine_dir, zsign_dir, crypto_dir, notices_out = sys.argv[1:8]
+src_plist, dst_plist, bundle_id, engine_dir, zsign_dir, crypto_dir, notices_out, icon_plist = sys.argv[1:9]
 info = plistlib.loads(Path(src_plist).read_bytes())
 
 def substitute(obj):
@@ -199,6 +234,9 @@ info["CFBundleSupportedPlatforms"] = ["iPhoneOS"]
 info["UIDeviceFamily"] = [1]
 info["LSRequiresIPhoneOS"] = True
 info["MinimumOSVersion"] = "16.0"
+if Path(icon_plist).is_file():
+    icon_data = plistlib.loads(Path(icon_plist).read_bytes())
+    info.update(icon_data)
 assert info["CFBundleIdentifier"] == bundle_id, f"Unexpected bundle ID: {info['CFBundleIdentifier']}"
 assert not info.get("UIFileSharingEnabled"), "UIFileSharingEnabled must not be set"
 assert "_remotepairing._tcp" in info["NSBonjourServices"]
