@@ -23,7 +23,7 @@ final class SettingsViewController: UITableViewController {
             switch self {
             case .account: return nil
             case .deviceAndSigning: return L("Device & Signing")
-            case .preferences: return L("Preferences")
+            case .preferences: return L("App Settings")
             case .securityAndOther: return L("Security & About")
             }
         }
@@ -165,7 +165,7 @@ final class SettingsViewController: UITableViewController {
                 quotaText = L("Unavailable")
             }
             let certText = store.certificates.isEmpty ? L("Unavailable") : "\(store.certificates.count)"
-            var deviceRows: [RowSpec] = [
+            return [
                 RowSpec(
                     title: L("Device Pairing"),
                     detail: store.deviceState.compactStatusText,
@@ -198,43 +198,17 @@ final class SettingsViewController: UITableViewController {
                         self?.pushCertificatesScreen()
                     }
                 ),
-            ]
-            if let engine = environment.realEngine {
-                let anisetteDetail = engine.manualAnisetteServerName ?? L("Auto")
-                deviceRows.append(
-                    RowSpec(
-                        title: L("Anisette Server"),
-                        detail: anisetteDetail,
-                        symbol: "server.rack",
-                        iconTopHex: 0x4EC4A8,
-                        iconBottomHex: 0x2F9B82,
-                        action: { [weak self] in
-                            guard let self else { return }
-                            self.coordinator?.showAnisetteSettings(from: self.navigationController)
-                        }
-                    )
-                )
-            }
-            deviceRows.append(
                 RowSpec(
-                    title: L("Plugins"),
-                    detail: L("Coming Soon"),
-                    symbol: "puzzlepiece.extension.fill",
-                    iconTopHex: 0x4BB7C9,
-                    iconBottomHex: 0x2F93A6,
+                    title: L("Auto-Refresh"),
+                    detail: ArcaAutoRefreshManager.shared.settingsBadgeText,
+                    symbol: "arrow.triangle.2.circlepath",
+                    iconTopHex: 0x69C95B,
+                    iconBottomHex: 0x48A63B,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
-                            title: L("Plugins"),
-                            rows: [
-                                (L("Plugin Support"), L("Coming in a future update")),
-                                (L("Planned Formats"), "dylib / framework"),
-                            ],
-                            footer: L("Plugin injection will be added in a future release.")
-                        )
+                        self?.pushAutoRefreshScreen()
                     }
-                )
-            )
-            return deviceRows
+                ),
+            ]
 
         case .preferences:
             return [
@@ -245,15 +219,8 @@ final class SettingsViewController: UITableViewController {
                     iconTopHex: 0x7E8794,
                     iconBottomHex: 0x5E6672,
                     action: { [weak self] in
-                        self?.pushInfoScreen(
-                            title: L("General"),
-                            rows: [
-                                (L("Language"), L("System")),
-                                (L("Default Tab"), L("Library")),
-                                (L("Background Tasks"), L("Coming Soon")),
-                            ],
-                            footer: L("Language follows iOS Settings automatically.")
-                        )
+                        guard let self else { return }
+                        self.pushUtility(GeneralSettingsViewController(environment: self.environment, coordinator: self.coordinator))
                     }
                 ),
                 RowSpec(
@@ -277,13 +244,20 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
                 RowSpec(
-                    title: L("Auto-Refresh"),
-                    detail: ArcaAutoRefreshManager.shared.settingsBadgeText,
-                    symbol: "arrow.triangle.2.circlepath",
-                    iconTopHex: 0x69C95B,
-                    iconBottomHex: 0x48A63B,
+                    title: L("Plugins"),
+                    detail: L("Coming Soon"),
+                    symbol: "puzzlepiece.extension.fill",
+                    iconTopHex: 0x4BB7C9,
+                    iconBottomHex: 0x2F93A6,
                     action: { [weak self] in
-                        self?.pushAutoRefreshScreen()
+                        self?.pushInfoScreen(
+                            title: L("Plugins"),
+                            rows: [
+                                (L("Plugin Support"), L("Coming in a future update")),
+                                (L("Planned Formats"), "dylib / framework"),
+                            ],
+                            footer: L("Plugin injection will be added in a future release.")
+                        )
                     }
                 ),
             ]

@@ -56,7 +56,7 @@ final class ArcaURLIPADownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     func start() {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForRequest = TimeInterval(GeneralPreferences.downloadTimeout)
         cfg.timeoutIntervalForResource = 900
         cfg.waitsForConnectivity = false
         cfg.httpAdditionalHeaders = [
@@ -69,6 +69,7 @@ final class ArcaURLIPADownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: delegateQueue)
         var req = URLRequest(url: sourceURL)
+        req.timeoutInterval = cfg.timeoutIntervalForRequest
         req.httpMethod = "GET"
         let t = s.downloadTask(with: req)
 

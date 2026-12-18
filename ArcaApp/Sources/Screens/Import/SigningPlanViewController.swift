@@ -130,11 +130,27 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     }
 
     private func confirmAndExecute(plan: ArcaSigningPlanViewModel, directInstall: Bool) {
+        var replacing = environment.store.installedApps.contains { $0.id == plan.mappedRootBundleID }
+        #if ARCA_REAL_ENGINE
+        replacing = replacing || ArcaManagedAppStore.hasArchive(forBundleID: plan.mappedRootBundleID)
+        #endif
+        if directInstall && replacing && GeneralPreferences.blockDuplicates {
+            let alert = UIAlertController(title: L("Duplicate Installs"), message: L("This app is already installed or archived. Change Duplicate Installs in General to replace it."), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("OK"), style: .default))
+            present(alert, animated: true)
+            return
+        }
+        if directInstall, !GeneralPreferences.confirmInstall, !replacing,
+           !plan.willPerformAccountWrites, plan.writeImpactBullets.isEmpty,
+           !plan.requiresDegradationConsent, !plan.allowDegradations, plan.canProceed {
+            runSigning(plan: plan, directInstall: true)
+            return
+        }
+
         let impactText: String
         if plan.willPerformAccountWrites {
             impactText = L("The following changes will be made to your Apple Developer account:") + "\n• "
                 + plan.writeImpactBullets.joined(separator: "\n• ")
-                + (directInstall ? "\n\n" + L("After verification, the app will be installed directly and archived for 7-day refresh.") : "")
                 + "\n\n" + L("Existing certificates are never revoked automatically.")
         } else {
             impactText = directInstall
@@ -149,7 +165,12 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             titleText = plan.willPerformAccountWrites ? L("Confirm & Sign?") : L("Sign Locally?")
         }
 
-        let alert = UIAlertController(title: titleText, message: impactText, preferredStyle: .alert)
+        var message = impactText
+        if directInstall && replacing { message += "\n\n" + L("This install can replace an existing app or renewal archive.") }
+        if directInstall && !GeneralPreferences.archiveNewApps && !replacing {
+            message += "\n\n" + L("The original IPA will not be kept for renewal.")
+        }
+        let alert = UIAlertController(title: titleText, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: directInstall ? L("Install") : L("Sign"), style: .default) { [weak self] _ in
             self?.runSigning(plan: plan, directInstall: directInstall)
@@ -336,7 +357,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                     return "请先在上方「权限与降级审查」中确认权限降级开关，再执行签名。"
                 }
                 return environment.store.deviceState.hasSavedPairing
-                    ? "支持直接安装到本机桌面（自动存档原 IPA 供 7 天续签），也可仅导出已签名 IPA。"
+                    ? "支持直接安装到本机桌面，也可仅导出已签名 IPA。"
                     : "尚未配对本机时仅支持本地签名并导出 IPA；完成设备配对后可直接安装到桌面。"
             default:
                 return nil
@@ -344,7 +365,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         case .signed(_, let installed):
             if section == 1 {
                 return installed
-                    ? "应用已通过 installation_proxy 安装到桌面并存档到本地续签库。如有需要也可导出已签名 IPA 副本。"
+                    ? "应用已安装到桌面。如有需要也可导出已签名 IPA 副本。"
                     : "签名、安装、运行须分别验收。导出的 IPA 已通过 p5_pack_verified 流式 SHA-256 与 CRC 校验。"
             }
             return nil

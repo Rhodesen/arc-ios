@@ -83,6 +83,8 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
             return dest.navigationController
         }
 
+        _ = GeneralPreferences.sessionStart
+        selectedIndex = destinations.firstIndex { $0.id == GeneralPreferences.startTab } ?? 0
         mountStatusCapsuleOverlay()
     }
 

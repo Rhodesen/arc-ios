@@ -3415,7 +3415,13 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         let mappedRoot = plan.plans.first?.mapped ?? plan.rootBundleID
+        let managed = ArcaManagedAppStore.hasArchive(forBundleID: mappedRoot)
+        let keepArchive = GeneralPreferences.archiveNewApps || managed
         let alreadyInstalled = installedApps.contains { $0.id == mappedRoot }
+        if GeneralPreferences.blockDuplicates && (alreadyInstalled || managed) {
+            completion(.failure(Issue(L("This app is already installed or archived. Change Duplicate Installs in General to replace it."))))
+            return
+        }
         if !alreadyInstalled && plan.teamTier == .free && installedApps.count >= 3 {
             completion(.failure(Issue("免费个人 Apple 账户在本机最多同时激活 3 个侧载应用（当前已激活 \(installedApps.count) 个）。请先长按卸载 1 个不再需要的应用，或改用「仅签名并导出 IPA」。")))
             return
@@ -3486,18 +3492,6 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 // Zero-compression ZIP Store (level 0) slashes repack time for direct local installation!
                 let packedIPA = try bundle.exportIPA(compressionLevel: 0)
 
-                // Archive clean source IPA locally (excluded from iCloud backup) so 7-day renewal works in-place!
-                if FileManager.default.fileExists(atPath: sourceIPA.path) {
-                    try? ArcaManagedAppStore.saveArchive(
-                        fromIPA: sourceIPA,
-                        mappedBundleID: bundle.mappedRootBundleID,
-                        originalBundleID: plan.rootBundleID,
-                        displayName: plan.appDisplayName,
-                        excludedExtensionFolders: excludedNames,
-                        allowDegradations: allowDegradations
-                    )
-                }
-
                 DispatchQueue.main.async {
                     self.appendCapsuleProgress(
                         message: "上传到本机安装队列…",
@@ -3517,6 +3511,26 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 )
                 guard rc == 0 else {
                     throw Issue(ArcaP06DeviceBridge.errorMessage(for: rc))
+                }
+
+                // Do not replace a renewal source until the installation succeeds.
+                let archiveNote: String
+                if keepArchive {
+                    do {
+                        try ArcaManagedAppStore.saveArchive(
+                            fromIPA: sourceIPA,
+                            mappedBundleID: bundle.mappedRootBundleID,
+                            originalBundleID: plan.rootBundleID,
+                            displayName: plan.appDisplayName,
+                            excludedExtensionFolders: excludedNames,
+                            allowDegradations: allowDegradations
+                        )
+                        archiveNote = "已保存续签所需的原始 IPA"
+                    } catch {
+                        archiveNote = "安装成功，但续签存档未更新，请保留原始 IPA"
+                    }
+                } else {
+                    archiveNote = "已按通用设置跳过新应用存档"
                 }
 
                 let resultVM = ArcaSignedResultViewModel(
@@ -3545,7 +3559,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                         title: "安装完成",
                         message: "\(plan.appDisplayName) 已安装",
                         stageSummary: "已安装到桌面",
-                        log: "系统安装完成，已存档原 IPA 供 7 天续签使用",
+                        log: archiveNote,
                         autoDismissAfter: 2.2
                     )
                     self.refreshInstalledApps(silent: true)

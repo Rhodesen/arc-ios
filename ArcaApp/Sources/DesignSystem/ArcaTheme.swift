@@ -143,18 +143,22 @@ enum ArcaTheme {
     // MARK: - Haptics
 
     static func selectionHaptic() {
+        guard GeneralPreferences.haptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     static func lightImpactHaptic() {
+        guard GeneralPreferences.haptics else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     static func mediumImpactHaptic() {
+        guard GeneralPreferences.haptics else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     static func successNotificationHaptic() {
+        guard GeneralPreferences.haptics else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 

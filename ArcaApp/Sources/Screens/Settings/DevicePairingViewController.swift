@@ -127,7 +127,9 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             announcement = L("Connection Failed") + ". " + message
         }
         guard viewIfLoaded?.window != nil else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(passed ? .success : .error)
+        if GeneralPreferences.haptics {
+            UINotificationFeedbackGenerator().notificationOccurred(passed ? .success : .error)
+        }
         UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
