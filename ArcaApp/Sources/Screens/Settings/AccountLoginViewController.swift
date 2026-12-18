@@ -40,8 +40,13 @@ final class AccountLoginViewController: UIViewController {
     private let primaryButton = UIButton(type: .system)
     private let primarySpinner = UIActivityIndicatorView(style: .medium)
 
-    // Signed-in Minimal Detail Table
+    // Signed-in Native Apple Account Detail Table & Header
     private var signedInTableView: UITableView?
+    private let profileAvatarView = UIView()
+    private let profileAvatarLabel = UILabel()
+    private let profileNameLabel = ArcaTheme.label(style: .title2, weight: .bold, color: ArcaTheme.primaryText, lines: 1)
+    private let profileEmailLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 1)
+    private var copiedTeamIDFeedback = false
 
     init(environment: ArcaEnvironment, onSignInCompleted: (() -> Void)? = nil) {
         self.environment = environment
@@ -82,8 +87,14 @@ final class AccountLoginViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // Silent, zero-tap smart server check when unauthenticated (read-only /v3/client_info, zero credentials)
-        if !wasSignedInOnLoad, let engine = environment.realEngine, !engine.authDetail.hasSavedSession {
+        guard let engine = environment.realEngine else { return }
+        if wasSignedInOnLoad {
+            let acc = environment.store.account
+            if acc.teamID == nil || acc.tier == .unknown {
+                engine.syncAccountProfileSilently()
+            }
+        } else if !engine.authDetail.hasSavedSession {
+            // Silent, zero-tap smart server check when unauthenticated (read-only /v3/client_info, zero credentials)
             engine.probeAnisetteDirectory(includeOthers: false, force: false)
         }
     }
@@ -325,12 +336,65 @@ final class AccountLoginViewController: UIViewController {
             tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         self.signedInTableView = tv
+        tv.tableHeaderView = makeSignedInHeaderView(width: max(view.bounds.width, 320))
+        refreshSignedInHeader()
+    }
+
+    private func makeSignedInHeaderView(width: CGFloat) -> UIView {
+        let header = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 176))
+        header.autoresizingMask = [.flexibleWidth]
+        header.backgroundColor = .clear
+
+        profileAvatarView.translatesAutoresizingMaskIntoConstraints = false
+        profileAvatarView.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.24)
+        profileAvatarView.layer.cornerRadius = 40
+        profileAvatarView.layer.borderWidth = 1
+        profileAvatarView.layer.borderColor = ArcaTheme.accent.withAlphaComponent(0.45).cgColor
+
+        profileAvatarLabel.translatesAutoresizingMaskIntoConstraints = false
+        profileAvatarLabel.font = .systemFont(ofSize: 32, weight: .bold)
+        profileAvatarLabel.textColor = ArcaTheme.primaryText
+        profileAvatarLabel.textAlignment = .center
+        profileAvatarView.addSubview(profileAvatarLabel)
+
+        profileNameLabel.textAlignment = .center
+        profileEmailLabel.textAlignment = .center
+
+        let stack = UIStackView(arrangedSubviews: [profileAvatarView, profileNameLabel, profileEmailLabel])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 6
+        stack.setCustomSpacing(14, after: profileAvatarView)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            profileAvatarView.widthAnchor.constraint(equalToConstant: 80),
+            profileAvatarView.heightAnchor.constraint(equalToConstant: 80),
+            profileAvatarLabel.centerXAnchor.constraint(equalTo: profileAvatarView.centerXAnchor),
+            profileAvatarLabel.centerYAnchor.constraint(equalTo: profileAvatarView.centerYAnchor),
+
+            stack.topAnchor.constraint(equalTo: header.topAnchor, constant: 18),
+            stack.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -24),
+        ])
+        return header
+    }
+
+    private func refreshSignedInHeader() {
+        let acc = environment.store.account
+        profileAvatarLabel.text = acc.avatarMonogram ?? "A"
+        profileNameLabel.text = acc.teamName ?? acc.displayName ?? "Apple 账户"
+        let sub = acc.email ?? acc.maskedIdentifier ?? ""
+        profileEmailLabel.text = sub
+        profileEmailLabel.isHidden = sub.isEmpty
     }
 
     // MARK: - Reactive Updates
 
     private func handleStoreUpdate() {
         if wasSignedInOnLoad {
+            refreshSignedInHeader()
             signedInTableView?.reloadData()
             return
         }
@@ -540,11 +604,24 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 3 : 1
+        section == 0 ? 4 : 1
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? "开发者团队" : nil
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        guard section == 1 else { return nil }
+        if section == 0 {
+            switch environment.store.account.tier {
+            case .freePersonal:
+                return "使用免费 Apple 账户签名的 App 会在 7 天后过期，且最多可同时激活 3 个。"
+            case .paidDeveloper:
+                return "Apple Developer Program 签名有效期最长 1 年，且不受 3 个应用激活数量限制。"
+            case .unknown:
+                return "正在同步开发者团队信息，下拉或稍候自动更新。"
+            }
+        }
         return "退出登录仅清除本机钥匙串会话与本地认证材料，绝不撤销已有 Apple 开发证书。"
     }
 
@@ -555,15 +632,24 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
 
         if indexPath.section == 0 {
             var cfg = UIListContentConfiguration.valueCell()
+            cfg.textProperties.color = ArcaTheme.primaryText
+            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
             switch indexPath.row {
             case 0:
-                cfg.text = "开发者团队"
-                cfg.secondaryText = account.teamName ?? account.displayName ?? "个人团队"
+                cfg.text = "团队"
+                cfg.secondaryText = account.teamName ?? account.displayName ?? "获取中…"
                 cell.selectionStyle = .none
                 cell.accessoryType = .none
             case 1:
-                cfg.text = "账户类型"
-                cfg.secondaryText = account.tier.rawValue
+                cfg.text = "团队 ID"
+                cfg.secondaryText = copiedTeamIDFeedback ? "已复制" : (account.teamID ?? "获取中…")
+                cfg.secondaryTextProperties.font = ArcaTheme.monospacedDigitFont(for: .body)
+                cfg.secondaryTextProperties.color = copiedTeamIDFeedback ? ArcaTheme.accent : ArcaTheme.secondaryText
+                cell.selectionStyle = (account.teamID != nil) ? .default : .none
+                cell.accessoryType = .none
+            case 2:
+                cfg.text = "会员资格"
+                cfg.secondaryText = account.tier.shortLabel
                 cell.selectionStyle = .none
                 cell.accessoryType = .none
             default:
@@ -589,10 +675,23 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.section == 0 && indexPath.row == 2 {
-            let vc = AnisetteSettingsViewController(environment: environment)
-            vc.hidesBottomBarWhenPushed = true
-            navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+        if indexPath.section == 0 {
+            if indexPath.row == 1, let tid = environment.store.account.teamID, !tid.isEmpty {
+                UIPasteboard.general.string = tid
+                ArcaTheme.lightImpactHaptic()
+                copiedTeamIDFeedback = true
+                tableView.reloadRows(at: [indexPath], with: .none)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                    self?.copiedTeamIDFeedback = false
+                    self?.signedInTableView?.reloadData()
+                }
+                return
+            }
+            if indexPath.row == 3 {
+                let vc = AnisetteSettingsViewController(environment: environment)
+                vc.hidesBottomBarWhenPushed = true
+                navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
             return
         }
         guard indexPath.section == 1, let engine = environment.realEngine else { return }

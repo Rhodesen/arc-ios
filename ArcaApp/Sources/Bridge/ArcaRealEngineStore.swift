@@ -108,7 +108,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var currentAuthStageText: String? = nil
     private var lastAuthNote: String? = nil
     private var lastVerifiedTeamName: String? = nil
+    private var lastVerifiedTeamID: String? = nil
+    private var lastVerifiedEmail: String? = nil
     private var lastVerifiedTier: AccountTier = .unknown
+    private var isSyncingAccountProfile = false
 
     private static let savedHostIPKey = "arca.d13.hostIP.v1"
 
@@ -199,14 +202,20 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 let cachedTeam = resourceCache.loadTeam(accountFingerprint: fp, vault: signingVault)
                 let savedProfile = Self.loadAccountProfile(fingerprint: fp)
                 let tier = savedProfile?.tier ?? Self.mapTier(cachedTeam?.tier)
+                let resolvedTeamID = lastVerifiedTeamID ?? savedProfile?.teamID ?? cachedTeam?.teamID
                 let teamDisplay = lastVerifiedTeamName ?? savedProfile?.teamName ?? cachedTeam?.teamID
+                let resolvedEmail = lastVerifiedEmail ?? savedProfile?.email
                 lastVerifiedTeamName = teamDisplay
+                lastVerifiedTeamID = resolvedTeamID
+                lastVerifiedEmail = resolvedEmail
                 lastVerifiedTier = tier
                 account = AccountSnapshot(
                     isSignedIn: true,
                     displayName: teamDisplay ?? "Apple 开发者账户",
                     maskedIdentifier: Self.maskADSID(adsid),
                     teamName: teamDisplay,
+                    teamID: resolvedTeamID,
+                    email: resolvedEmail,
                     tier: tier
                 )
                 lastAuthNote = "本机会话已就绪（复用钥匙串令牌，冷启动免重登）"
@@ -292,12 +301,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private struct CachedAccountProfile: Codable {
         let fingerprint: String
         let teamName: String
+        let teamID: String?
+        let email: String?
         let tierRaw: String
         var tier: AccountTier { AccountTier(rawValue: tierRaw) ?? .unknown }
     }
 
-    private static func saveAccountProfile(fingerprint: String, teamName: String, tier: AccountTier) {
-        let entry = CachedAccountProfile(fingerprint: fingerprint, teamName: teamName, tierRaw: tier.rawValue)
+    private static func saveAccountProfile(
+        fingerprint: String,
+        teamName: String,
+        teamID: String?,
+        email: String?,
+        tier: AccountTier
+    ) {
+        let existing = loadAccountProfile(fingerprint: fingerprint)
+        let entry = CachedAccountProfile(
+            fingerprint: fingerprint,
+            teamName: teamName,
+            teamID: (teamID?.isEmpty == false) ? teamID : existing?.teamID,
+            email: (email?.isEmpty == false) ? email : existing?.email,
+            tierRaw: tier.rawValue
+        )
         if let data = try? JSONEncoder().encode(entry) {
             UserDefaults.standard.set(data, forKey: savedAccountProfileKey)
         }
@@ -348,6 +372,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         hasCheckedLaunch = true
         hydrateLocalPairingState()
         probeBoundAnisetteSilently()
+        if account.isSignedIn && (account.teamID == nil || account.tier == .unknown) {
+            syncAccountProfileSilently()
+        }
 
         if hasRPPairingRecord {
             verifyLoopbackConnection(host: hostIP, port: rpPort, forceD13: true)
@@ -1185,6 +1212,75 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         pendingLogin = nil
     }
 
+    func syncAccountProfileSilently() {
+        guard !isSyncingAccountProfile, !authBusy else { return }
+        guard let saved = try? ArcaCredentialStore.load(),
+              let origin = saved["origin"] as? String,
+              let adsid = saved["adsid"] as? String,
+              !origin.isEmpty, !adsid.isEmpty else {
+            return
+        }
+        isSyncingAccountProfile = true
+        let existingEmail = lastVerifiedEmail ?? account.email
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                let portal = Portal(saved: saved) { updated in
+                    _ = try? ArcaCredentialStore.save(updated)
+                }
+                let teamsRes = try portal.call("teams", "", [:], false)
+                let rawTeams = teamsRes["teams"] as? [Dict] ?? []
+                guard let first = rawTeams.first,
+                      let teamID = first["teamId"] as? String,
+                      !teamID.isEmpty else {
+                    DispatchQueue.main.async { self.isSyncingAccountProfile = false }
+                    return
+                }
+                let teamName = (first["name"] as? String) ?? teamID
+                let memberships = first["memberships"] as? [Dict] ?? []
+                let mNames = memberships.compactMap { ($0["name"] as? String)?.lowercased() }
+                let detectedTier: AccountTier
+                if mNames.contains(where: { $0.contains("free") }) {
+                    detectedTier = .freePersonal
+                } else if mNames.contains(where: { $0.contains("developer program") || $0.contains("enterprise") }) {
+                    detectedTier = .paidDeveloper
+                } else {
+                    detectedTier = .unknown
+                }
+                let fp = shortHash(origin + "|" + adsid)
+                DispatchQueue.main.async {
+                    self.isSyncingAccountProfile = false
+                    self.lastVerifiedTeamName = teamName
+                    self.lastVerifiedTeamID = teamID
+                    self.lastVerifiedTier = detectedTier
+                    Self.saveAccountProfile(
+                        fingerprint: fp,
+                        teamName: teamName,
+                        teamID: teamID,
+                        email: existingEmail,
+                        tier: detectedTier
+                    )
+                    self.account = AccountSnapshot(
+                        isSignedIn: true,
+                        displayName: teamName,
+                        maskedIdentifier: Self.maskADSID(adsid),
+                        teamName: teamName,
+                        teamID: teamID,
+                        email: existingEmail,
+                        tier: detectedTier
+                    )
+                    self.onChange?()
+                    if self.hasRPPairingRecord {
+                        self.refreshInstalledApps(silent: true)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isSyncingAccountProfile = false
+                }
+            }
+        }
+    }
+
     func verifySavedSession() {
         guard !authBusy else { return }
         do {
@@ -1358,11 +1454,16 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             arca_portal_invalidate()
             resourceCache.invalidate(vault: signingVault)
             Self.clearAccountProfile()
+            ArcaManagedAppStore.clearCachedInstalledApps()
             authState.applySessionCleared()
             account = .signedOut
             appIDQuota = .unavailable
             certificates = []
+            installedApps = []
+            activeSlots = .unavailable
             lastVerifiedTeamName = nil
+            lastVerifiedTeamID = nil
+            lastVerifiedEmail = nil
             lastVerifiedTier = .unknown
             lastAuthNote = "本机钥匙串会话已清除（未撤销任何证书）"
             finishCapsuleSuccess(
@@ -1558,6 +1659,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             return
         }
 
+        let loginEmail = pendingLogin?.email ?? lastVerifiedEmail ?? account.email
         authBusy = false
         currentAuthStageText = nil
         clearPendingLogin()
@@ -1587,6 +1689,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         let firstTeam = teams.first
+        let teamID = (firstTeam?["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? lastVerifiedTeamID
         let teamName = (firstTeam?["name"] as? String) ?? "个人团队"
         let rawType = (firstTeam?["type"] as? String ?? "").lowercased()
         let tier: AccountTier = rawType == "free" ? .freePersonal : (rawType == "paid" ? .paidDeveloper : .unknown)
@@ -1599,15 +1702,19 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             }.joined(separator: " / ")
 
         lastVerifiedTeamName = teamName
+        lastVerifiedTeamID = teamID
+        lastVerifiedEmail = loginEmail
         lastVerifiedTier = tier
         let adsid = saved["adsid"] as? String ?? ""
         let fp = shortHash(origin + "|" + adsid)
-        Self.saveAccountProfile(fingerprint: fp, teamName: teamName, tier: tier)
+        Self.saveAccountProfile(fingerprint: fp, teamName: teamName, teamID: teamID, email: loginEmail, tier: tier)
         account = AccountSnapshot(
             isSignedIn: true,
             displayName: teamName,
             maskedIdentifier: Self.maskADSID(adsid),
             teamName: teamName,
+            teamID: teamID,
+            email: loginEmail,
             tier: tier
         )
 
@@ -1627,6 +1734,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             stageSummary: teamName,
             log: "\(teamSummary)（节点：\(anisetteRegistry.displayName(forOrigin: origin))，\(savedOK ? "已写入钥匙串" : "钥匙串写入失败")）"
         )
+        if hasRPPairingRecord {
+            refreshInstalledApps(silent: true)
+        }
     }
 
     // MARK: - D13 Pairing & Loopback Verification API
@@ -2062,13 +2172,25 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     self.lastResourceError = nil
                     self.certificates = parsedCerts
                     self.appIDQuota = quota
+                    let fp = shortHash((saved["origin"] as? String ?? "") + "|" + adsid)
+                    let resolvedEmail = self.lastVerifiedEmail ?? self.account.email
                     self.lastVerifiedTeamName = teamName
+                    self.lastVerifiedTeamID = teamID
                     self.lastVerifiedTier = Self.mapTier(detectedTier)
+                    Self.saveAccountProfile(
+                        fingerprint: fp,
+                        teamName: teamName,
+                        teamID: teamID,
+                        email: resolvedEmail,
+                        tier: Self.mapTier(detectedTier)
+                    )
                     self.account = AccountSnapshot(
                         isSignedIn: true,
                         displayName: teamName,
                         maskedIdentifier: Self.maskADSID(adsid),
                         teamName: teamName,
+                        teamID: teamID,
+                        email: resolvedEmail,
                         tier: Self.mapTier(detectedTier)
                     )
                     self.authState.developerPortal = .readable(certs: true, appIDs: true, profiles: true)
@@ -2736,8 +2858,18 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
         let host = hostIP
         let port = rpPort
+        let isSignedIn = account.isSignedIn
+        let currentTeamID = (account.teamID ?? lastVerifiedTeamID)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
         let accountTier = account.tier
         let defaultTeamName = account.teamName ?? "开发者签名"
+
+        // If signed in without a cached Team ID yet (e.g. upgraded from an older build),
+        // fetch Team ID silently in parallel so the library immediately filters to this Apple ID.
+        if isSignedIn && (currentTeamID == nil || currentTeamID?.isEmpty == true) {
+            syncAccountProfileSilently()
+        }
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -2747,21 +2879,37 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     ip: endpoint.ip,
                     port: endpoint.port
                 )
-                let items: [InstalledAppItem] = listed.apps.map { app in
+                // Strictly filter to apps signed by the currently signed-in Apple ID's Team ID
+                // (or locally archived by Arca), avoiding clutter from unrelated sideloaded/enterprise apps.
+                let filteredApps = listed.apps.filter { app in
+                    let hasArchive = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
+                    guard isSignedIn else {
+                        return hasArchive
+                    }
+                    guard let targetTeam = currentTeamID, !targetTeam.isEmpty else {
+                        return hasArchive
+                    }
+                    let appTeam = app.teamID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    if !appTeam.isEmpty {
+                        return appTeam == targetTeam
+                    }
+                    return hasArchive
+                }
+                let items: [InstalledAppItem] = filteredApps.map { app in
                     let expiry = listed.expiryByBundleID[app.bundleID]
                     let validity: SigningValiditySource = expiry.map { .expirationDate($0) } ?? .unknown
                     let icon: AppIconDescriptor = app.iconPath.map { .iconFile(path: $0) }
                         ?? .previewGlyph(name: "app.fill", tintHex: 0xFFFFFF, backdropHex: 0x2C343D)
                     let hint = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
                         ? "Arca 托管 · 可续签"
-                        : "外部安装 · 导入 IPA 后可续签"
+                        : "本账户已装 · 导入 IPA 后可续签"
                     return InstalledAppItem(
                         id: app.bundleID,
                         name: app.name,
                         bundleIdentifier: app.bundleID,
                         version: app.version.isEmpty ? "—" : app.version,
                         validitySource: validity,
-                        teamName: app.teamID.isEmpty ? defaultTeamName : app.teamID,
+                        teamName: defaultTeamName,
                         signingAccountHint: hint,
                         icon: icon,
                         renewalState: .idle

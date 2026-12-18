@@ -213,10 +213,13 @@ final class LibraryViewController: UIViewController {
             guard let self else { return }
             let isLive = (self.environment.store.mode == .live)
             let isRealEngine = (self.environment.realEngine != nil)
+            let isSignedIn = self.environment.store.account.isSignedIn
             cell.configure(
-                title: "暂无已安装的应用",
+                title: isSignedIn ? "当前账户暂无已装应用" : "暂无已安装的应用",
                 subtitle: isRealEngine
-                    ? "下拉刷新同步本机已装侧载应用；点击右上角「+」导入 IPA 直接签名并安装。"
+                    ? (isSignedIn
+                        ? "仅展示当前 Apple 账户签名的应用；下拉刷新同步，或点击右上角「+」导入 IPA 安装。"
+                        : "请先前往「设置」登录 Apple 账户，仅展示当前账户下的自签应用。")
                     : (isLive
                         ? "点击右上角「+」导入 IPA，或前往「设置」管理账户与设备配对。"
                         : "当前列表为空。")

@@ -23,7 +23,6 @@ final class ArcaAppDelegate: UIResponder, UIApplicationDelegate {
 final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var coordinator: ArcaCoordinator?
-    private var privacyOverlay: UIView?
 
     func scene(
         _ scene: UIScene,
@@ -51,19 +50,5 @@ final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard !URLContexts.isEmpty else { return }
         coordinator?.enqueueExternalURLs(URLContexts)
-    }
-
-    func sceneWillResignActive(_ scene: UIScene) {
-        guard let window, coordinator?.isSensitiveScreenVisible == true, privacyOverlay == nil else { return }
-        let cover = UIView(frame: window.bounds)
-        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cover.backgroundColor = ArcaTheme.canvasBackground
-        window.addSubview(cover)
-        privacyOverlay = cover
-    }
-
-    func sceneDidBecomeActive(_ scene: UIScene) {
-        privacyOverlay?.removeFromSuperview()
-        privacyOverlay = nil
     }
 }

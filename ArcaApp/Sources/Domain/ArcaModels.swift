@@ -132,6 +132,14 @@ enum AccountTier: String, Sendable {
     case freePersonal = "免费个人开发者"
     case paidDeveloper = "Apple Developer Program"
     case unknown = "未获取团队类型"
+
+    var shortLabel: String {
+        switch self {
+        case .freePersonal: return "免费"
+        case .paidDeveloper: return "付费"
+        case .unknown: return "获取中…"
+        }
+    }
 }
 
 struct AccountSnapshot: Sendable, Equatable {
@@ -139,7 +147,27 @@ struct AccountSnapshot: Sendable, Equatable {
     let displayName: String?
     let maskedIdentifier: String?
     let teamName: String?
+    let teamID: String?
+    let email: String?
     let tier: AccountTier
+
+    init(
+        isSignedIn: Bool,
+        displayName: String?,
+        maskedIdentifier: String?,
+        teamName: String?,
+        teamID: String? = nil,
+        email: String? = nil,
+        tier: AccountTier
+    ) {
+        self.isSignedIn = isSignedIn
+        self.displayName = displayName
+        self.maskedIdentifier = maskedIdentifier
+        self.teamName = teamName
+        self.teamID = teamID
+        self.email = email
+        self.tier = tier
+    }
 
     var avatarInitial: String? {
         guard isSignedIn, let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines), let first = name.first else {
@@ -148,11 +176,24 @@ struct AccountSnapshot: Sendable, Equatable {
         return String(first).uppercased()
     }
 
+    var avatarMonogram: String? {
+        guard isSignedIn else { return nil }
+        let raw = (teamName ?? displayName ?? email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        let parts = raw.split(whereSeparator: { $0.isWhitespace })
+        if parts.count >= 2, let a = parts.first?.first, let b = parts.last?.first, a.isASCII, b.isASCII {
+            return "\(a)\(b)".uppercased()
+        }
+        return String(raw.prefix(1)).uppercased()
+    }
+
     static let signedOut = AccountSnapshot(
         isSignedIn: false,
         displayName: nil,
         maskedIdentifier: nil,
         teamName: nil,
+        teamID: nil,
+        email: nil,
         tier: .unknown
     )
 }

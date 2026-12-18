@@ -111,6 +111,11 @@ replace_exact(
     "    if let Some(first) = teams.first() {",
     "    if let Some(first) = (!input.skip_checks).then(|| teams.first()).flatten() {",
 )
+replace_exact(
+    bridge_rs,
+    '        .map(|t| serde_json::json!({"name":t.name,"type":membership(t),"status":t.status}))',
+    '        .map(|t| serde_json::json!({"id":t.team_id,"name":t.name,"type":membership(t),"status":t.status}))',
+)
 
 # 6. Add 2FA Trusted Device + SMS switching metadata & action FFI
 replace_exact(

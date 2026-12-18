@@ -82,6 +82,7 @@ enum ArcaP06DeviceBridge {
 
         // Parse real `.mobileprovision` profiles via verified `profile(_:)` (p5_profile CMS validator)
         var expiryByBundleID: [String: Date] = [:]
+        var teamIDByBundleID: [String: String] = [:]
         if let profileB64s = obj["profiles"] as? [String] {
             for b64 in profileB64s {
                 guard let rawProf = Data(base64Encoded: b64),
@@ -91,14 +92,19 @@ enum ArcaP06DeviceBridge {
                       let appIdentifier = ents["application-identifier"] as? String else {
                     continue
                 }
-                // Strip leading `<TEAMID>.` prefix to obtain bundle ID
+                // Split `<TEAMID>.<bundleID>` prefix to obtain both team ID and bundle ID
                 if let dotIdx = appIdentifier.firstIndex(of: ".") {
+                    let prefixTeam = String(appIdentifier[..<dotIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
                     let bid = String(appIdentifier[appIdentifier.index(after: dotIdx)...])
                     if bid != "*" {
                         if let existing = expiryByBundleID[bid] {
-                            expiryByBundleID[bid] = max(existing, exp)
+                            if exp >= existing {
+                                expiryByBundleID[bid] = exp
+                                if !prefixTeam.isEmpty { teamIDByBundleID[bid] = prefixTeam }
+                            }
                         } else {
                             expiryByBundleID[bid] = exp
+                            if !prefixTeam.isEmpty { teamIDByBundleID[bid] = prefixTeam }
                         }
                     }
                 }
@@ -108,12 +114,14 @@ enum ArcaP06DeviceBridge {
         let rawApps = obj["apps"] as? [Dict] ?? []
         let apps: [ArcaDeviceListedApp] = rawApps.compactMap { row in
             guard let bid = row["bundleId"] as? String, !bid.isEmpty else { return nil }
+            let rawTeam = (row["teamId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedTeam = !rawTeam.isEmpty ? rawTeam : (teamIDByBundleID[bid] ?? "")
             return ArcaDeviceListedApp(
                 bundleID: bid,
                 name: (row["name"] as? String) ?? bid,
                 version: (row["version"] as? String) ?? "",
                 signer: (row["signer"] as? String) ?? "",
-                teamID: (row["teamId"] as? String) ?? "",
+                teamID: resolvedTeam,
                 iconPath: row["iconPath"] as? String
             )
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
