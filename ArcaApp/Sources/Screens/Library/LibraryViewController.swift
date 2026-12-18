@@ -32,7 +32,6 @@ final class LibraryViewController: UIViewController {
     private var lastRenderedCanRenew: Bool = false
     private var lastRenderedSignedIn: Bool = false
     private var hasAppliedInitialSnapshot = false
-    private var pendingPullRefresh = false
     private var shouldEndRefreshAfterDrag = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
@@ -181,16 +180,6 @@ final class LibraryViewController: UIViewController {
     }
 
     @objc private func pullToRefreshTriggered() {
-        // Wait for user to release finger at full pull threshold (prevents hair-trigger refresh & UIRefreshControl wedging).
-        if collectionView.isDragging {
-            pendingPullRefresh = true
-            return
-        }
-        executePullRefreshIfReady()
-    }
-
-    private func executePullRefreshIfReady() {
-        pendingPullRefresh = false
         guard let engine = environment.realEngine else {
             endRefreshControlSafely()
             return
@@ -209,7 +198,7 @@ final class LibraryViewController: UIViewController {
             shouldEndRefreshAfterDrag = false
             return
         }
-        // Never call endRefreshing() while user's finger is still dragging — that wedges UIRefreshControl on iOS!
+        // Never call endRefreshing() while user's finger is still dragging — prevents UIRefreshControl wedging.
         if collectionView.isDragging {
             shouldEndRefreshAfterDrag = true
             return
@@ -272,8 +261,7 @@ final class LibraryViewController: UIViewController {
 
     private func refreshAll(animating: Bool) {
         syncBarButtonsWithCapsule(animated: animating)
-        if !pendingPullRefresh,
-           environment.realEngine?.isListingApps != true {
+        if environment.realEngine?.isListingApps != true {
             endRefreshControlSafely()
         }
 
@@ -322,17 +310,6 @@ final class LibraryViewController: UIViewController {
 
 extension LibraryViewController: UICollectionViewDelegate {
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if pendingPullRefresh {
-            let pullDistance = -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
-            if pullDistance >= 68 {
-                executePullRefreshIfReady()
-            } else {
-                // User slid back up without committing to an intentional pull -> cancel cleanly
-                pendingPullRefresh = false
-                collectionView.refreshControl?.endRefreshing()
-            }
-            return
-        }
         if shouldEndRefreshAfterDrag {
             endRefreshControlSafely()
         }

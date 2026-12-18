@@ -147,6 +147,7 @@ APP="$BUNDLE_ROOT/Payload/Arca.app"
 mkdir -p "$APP"
 EXE="$APP/Arca"
 CONST_VALS="$WORK_DIR/Arca.swiftconstvalues"
+CONST_MAP="$WORK_DIR/wmo-const-map.json"
 PROTO_JSON="$WORK_DIR/appintents-protocols.json"
 cat > "$PROTO_JSON" <<'JSON'
 [
@@ -162,6 +163,11 @@ cat > "$PROTO_JSON" <<'JSON'
   "SetValueIntent"
 ]
 JSON
+python3 - "$CONST_VALS" "$CONST_MAP" <<'PY'
+import json, sys
+Path = __import__("pathlib").Path
+Path(sys.argv[2]).write_text(json.dumps({"": {"const-values": sys.argv[1]}}))
+PY
 
 for lang_dir in "$ARCA_DIR/Resources"/*.lproj; do
     if [[ -d "$lang_dir" ]]; then
@@ -171,8 +177,9 @@ done
 
 xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O -wmo \
     -module-name Arca \
+    -emit-const-values \
+    -output-file-map "$CONST_MAP" \
     -Xfrontend -const-gather-protocols-file -Xfrontend "$PROTO_JSON" \
-    -Xfrontend -emit-const-values-path -Xfrontend "$CONST_VALS" \
     -file-prefix-map "$HOME=/build" -file-prefix-map "$WORK_DIR=/scratch" -file-prefix-map "$REPO_DIR=/src" \
     -import-objc-header "$ENGINE_DIR/Combined.h" \
     "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" \

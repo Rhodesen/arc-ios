@@ -185,6 +185,26 @@ enum ArcaP06DeviceBridge {
         }
     }
 
+    static func installProfile(
+        record: Data,
+        ip: UInt32,
+        port: UInt16,
+        profile: Data
+    ) -> Int32 {
+        record.withUnsafeBytes { recRaw in
+            profile.withUnsafeBytes { profRaw in
+                arca_p6_install_profile(
+                    recRaw.bindMemory(to: UInt8.self).baseAddress,
+                    recRaw.count,
+                    ip,
+                    port,
+                    profRaw.bindMemory(to: UInt8.self).baseAddress,
+                    profRaw.count
+                )
+            }
+        }
+    }
+
     static func errorMessage(for code: Int32) -> String {
         switch code {
         case 0: return "完成"
@@ -194,6 +214,7 @@ enum ArcaP06DeviceBridge {
         case 14: return "无法读取本地已签名 IPA 文件"
         case 15: return "AFC 文件传输到设备 PublicStaging 失败，请检查剩余空间与回环连接"
         case 16: return "系统 installd 拒绝安装（请检查是否已达免费账户 3 个激活应用上限、开发者模式是否开启或描述文件是否有效）"
+        case 17: return "系统 misagent 拒绝更新描述文件（可能原证书已失效或已彻底过期，建议导入原 IPA 重新签名安装）"
         default: return RPEndpoint.message(for: code, isPairing: false)
         }
     }

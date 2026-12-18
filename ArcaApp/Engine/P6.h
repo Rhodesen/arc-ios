@@ -45,3 +45,13 @@ int32_t arca_p6_uninstall(
     void *ctx,
     bool (*progress)(void *, int32_t, int32_t)
 );
+
+// Installs a fresh `.mobileprovision` via MisagentClient (fast profile-only renewal for same-Apple-ID apps).
+int32_t arca_p6_install_profile(
+    const uint8_t *record_bytes,
+    size_t record_len,
+    uint32_t ip,
+    uint16_t port,
+    const uint8_t *profile_bytes,
+    size_t profile_len
+);

@@ -29,14 +29,14 @@ final class AccountLoginViewController: UIViewController {
     private let cardDivider = UIView()
     private let passwordField = UITextField()
 
-    private let twoFactorCard = UIView()
-    private let twoFactorField = UITextField()
-    private let twoFactorHintLabel = ArcaTheme.label(style: .footnote, color: ArcaTheme.secondaryText, lines: 0)
+    private let twoFactorCodeView = ArcaSixDigitCodeView()
     private let smsSwitchButton = UIButton(type: .system)
     private let resendCodeButton = UIButton(type: .system)
 
     private let disclosureLabel = ArcaTheme.label(style: .caption1, color: ArcaTheme.tertiaryText, lines: 0)
     private let errorBannerLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.errorStatus, lines: 0)
+    private let bottomActionStack = UIStackView()
+    private let secondaryCancelButton = UIButton(type: .system)
     private let primaryButton = UIButton(type: .system)
     private let primarySpinner = UIActivityIndicatorView(style: .medium)
 
@@ -165,46 +165,36 @@ final class AccountLoginViewController: UIViewController {
         credentialsCard.addSubview(cardDivider)
         credentialsCard.addSubview(passwordField)
 
-        // Clean 6-digit 2FA card (shown seamlessly when Apple requests 2FA)
-        twoFactorCard.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        twoFactorCard.layer.cornerRadius = 16
-        twoFactorCard.layer.cornerCurve = .continuous
-        twoFactorCard.clipsToBounds = true
-        twoFactorCard.translatesAutoresizingMaskIntoConstraints = false
-        twoFactorCard.isHidden = true
-
-        configureTextField(twoFactorField, placeholder: "输入 6 位验证码", keyboard: .numberPad, contentType: .oneTimeCode, secure: false)
-        twoFactorField.textAlignment = .center
-        twoFactorField.font = ArcaTheme.monospacedDigitFont(for: .title2, weight: .semibold)
-        twoFactorField.addTarget(self, action: #selector(twoFactorTextChanged), for: .editingChanged)
-        twoFactorCard.addSubview(twoFactorField)
-
-        twoFactorHintLabel.textAlignment = .center
-        twoFactorHintLabel.isHidden = true
-
-        var smsCfg = UIButton.Configuration.plain()
-        smsCfg.title = "收不到验证码？改用短信验证"
-        smsCfg.baseForegroundColor = ArcaTheme.accent
-        smsCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = ArcaTheme.font(for: .footnote, weight: .medium)
-            return out
+        // Crisp 6-box 2FA code input ([ ] [ ] [ ] - [ ] [ ] [ ]) with SMS AutoFill
+        twoFactorCodeView.translatesAutoresizingMaskIntoConstraints = false
+        twoFactorCodeView.isHidden = true
+        twoFactorCodeView.onCodeChanged = { [weak self] digits in
+            self?.handleTwoFactorDigitsChanged(digits)
         }
-        smsSwitchButton.configuration = smsCfg
-        smsSwitchButton.isHidden = true
-        smsSwitchButton.addTarget(self, action: #selector(smsSwitchTapped), for: .touchUpInside)
 
         var resendCfg = UIButton.Configuration.plain()
-        resendCfg.title = "重新发送验证码"
-        resendCfg.baseForegroundColor = ArcaTheme.secondaryText
+        resendCfg.title = "发送新的验证码"
+        resendCfg.baseForegroundColor = ArcaTheme.accent
         resendCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var out = incoming
-            out.font = ArcaTheme.font(for: .footnote, weight: .regular)
+            out.font = ArcaTheme.font(for: .subheadline, weight: .medium)
             return out
         }
         resendCodeButton.configuration = resendCfg
         resendCodeButton.isHidden = true
         resendCodeButton.addTarget(self, action: #selector(resendCodeTapped), for: .touchUpInside)
+
+        var smsCfg = UIButton.Configuration.plain()
+        smsCfg.title = "改用短信验证"
+        smsCfg.baseForegroundColor = ArcaTheme.secondaryText
+        smsCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .footnote, weight: .regular)
+            return out
+        }
+        smsSwitchButton.configuration = smsCfg
+        smsSwitchButton.isHidden = true
+        smsSwitchButton.addTarget(self, action: #selector(smsSwitchTapped), for: .touchUpInside)
 
         disclosureLabel.text = "你的 Apple 账户和密码仅直接发送给 Apple。Apple 要求由 Anisette 服务器为此设备作担保，但服务器永远看不到你的账户、密码或验证码。"
         disclosureLabel.textAlignment = .center
@@ -212,10 +202,32 @@ final class AccountLoginViewController: UIViewController {
         errorBannerLabel.textAlignment = .center
         errorBannerLabel.isHidden = true
 
-        // Bottom full-width primary button pinned above keyboard
+        // Bottom pill action bar pinned above keyboard (single "登录" pill normally; dual "取消" + "验证" pills during 2FA)
+        bottomActionStack.axis = .horizontal
+        bottomActionStack.distribution = .fillEqually
+        bottomActionStack.spacing = 12
+        bottomActionStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomActionStack)
+
+        var cancelPill = UIButton.Configuration.filled()
+        cancelPill.title = "取消"
+        cancelPill.cornerStyle = .capsule
+        cancelPill.baseBackgroundColor = ArcaTheme.groupedSurfaceBackground
+        cancelPill.baseForegroundColor = ArcaTheme.primaryText
+        cancelPill.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .body, weight: .semibold)
+            return out
+        }
+        secondaryCancelButton.configuration = cancelPill
+        secondaryCancelButton.isHidden = true
+        secondaryCancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+
         primaryButton.translatesAutoresizingMaskIntoConstraints = false
         primaryButton.addTarget(self, action: #selector(primaryButtonTapped), for: .touchUpInside)
-        view.addSubview(primaryButton)
+
+        bottomActionStack.addArrangedSubview(secondaryCancelButton)
+        bottomActionStack.addArrangedSubview(primaryButton)
 
         primarySpinner.hidesWhenStopped = true
         primarySpinner.color = .black
@@ -226,10 +238,9 @@ final class AccountLoginViewController: UIViewController {
         formStack.addArrangedSubview(headingLabel)
         formStack.addArrangedSubview(subtitleLabel)
         formStack.addArrangedSubview(credentialsCard)
-        formStack.addArrangedSubview(twoFactorCard)
-        formStack.addArrangedSubview(twoFactorHintLabel)
-        formStack.addArrangedSubview(smsSwitchButton)
+        formStack.addArrangedSubview(twoFactorCodeView)
         formStack.addArrangedSubview(resendCodeButton)
+        formStack.addArrangedSubview(smsSwitchButton)
         formStack.addArrangedSubview(disclosureLabel)
         formStack.addArrangedSubview(errorBannerLabel)
 
@@ -237,17 +248,16 @@ final class AccountLoginViewController: UIViewController {
         formStack.setCustomSpacing(8, after: headingLabel)
         formStack.setCustomSpacing(24, after: subtitleLabel)
         formStack.setCustomSpacing(12, after: credentialsCard)
-        formStack.setCustomSpacing(10, after: twoFactorCard)
-        formStack.setCustomSpacing(6, after: twoFactorHintLabel)
-        formStack.setCustomSpacing(2, after: smsSwitchButton)
+        formStack.setCustomSpacing(16, after: twoFactorCodeView)
+        formStack.setCustomSpacing(2, after: resendCodeButton)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: primaryButton.topAnchor, constant: -12),
+            scrollView.bottomAnchor.constraint(equalTo: bottomActionStack.topAnchor, constant: -12),
 
-            formStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 28),
+            formStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 24),
             formStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 24),
             formStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -24),
             formStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -20),
@@ -275,15 +285,12 @@ final class AccountLoginViewController: UIViewController {
             passwordField.trailingAnchor.constraint(equalTo: credentialsCard.trailingAnchor, constant: -16),
             passwordField.bottomAnchor.constraint(equalTo: credentialsCard.bottomAnchor, constant: -15),
 
-            twoFactorField.topAnchor.constraint(equalTo: twoFactorCard.topAnchor, constant: 16),
-            twoFactorField.leadingAnchor.constraint(equalTo: twoFactorCard.leadingAnchor, constant: 16),
-            twoFactorField.trailingAnchor.constraint(equalTo: twoFactorCard.trailingAnchor, constant: -16),
-            twoFactorField.bottomAnchor.constraint(equalTo: twoFactorCard.bottomAnchor, constant: -16),
+            twoFactorCodeView.heightAnchor.constraint(equalToConstant: 56),
 
-            primaryButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            primaryButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            primaryButton.heightAnchor.constraint(equalToConstant: 52),
-            primaryButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -14),
+            bottomActionStack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            bottomActionStack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            bottomActionStack.heightAnchor.constraint(equalToConstant: 52),
+            bottomActionStack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -14),
 
             primarySpinner.centerXAnchor.constraint(equalTo: primaryButton.centerXAnchor),
             primarySpinner.centerYAnchor.constraint(equalTo: primaryButton.centerYAnchor),
@@ -420,24 +427,35 @@ final class AccountLoginViewController: UIViewController {
 
         credentialsCard.isHidden = is2FA
         disclosureLabel.isHidden = is2FA
-        twoFactorCard.isHidden = !is2FA
-        twoFactorHintLabel.isHidden = !is2FA
+        twoFactorCodeView.isHidden = !is2FA
         resendCodeButton.isHidden = !is2FA
+        secondaryCancelButton.isHidden = !is2FA
+        navigationItem.leftBarButtonItem?.isHidden = is2FA
 
+        let badgeCfg = UIImage.SymbolConfiguration(pointSize: is2FA ? 26 : 30, weight: .semibold)
         if is2FA {
-            headingLabel.text = "双重认证"
             let info = engine.twoFactorInfo
-            if info?.isSMS == true {
-                subtitleLabel.text = "验证码已通过短信发送，\n请在下方输入 6 位数字验证码。"
+            let isSMS = (info?.isSMS == true)
+            badgeIcon.image = UIImage(systemName: isSMS ? "iphone" : "iphone", withConfiguration: badgeCfg)
+            headingLabel.text = isSMS ? "查看你的短信" : "查看你的受信任设备"
+            if isSMS {
+                let selectedPhone = info?.numbers.first(where: { $0.id == info?.selectedNumberID })?.masked
+                    ?? info?.numbers.first?.masked
+                if let phone = selectedPhone, !phone.isEmpty {
+                    subtitleLabel.text = "Apple 已通过短信将验证码发送至 \(phone)。\n在此输入验证码即可完成登录。"
+                } else {
+                    subtitleLabel.text = "Apple 已通过短信发送验证码。\n在此输入验证码即可完成登录。"
+                }
             } else {
-                subtitleLabel.text = "验证码已发送到你的受信任设备，\n请在下方输入 6 位数字验证码。"
+                subtitleLabel.text = "Apple 已将验证码发送到你的受信任设备。\n在此输入验证码即可完成登录。"
             }
             let hasPhones = !(info?.numbers.isEmpty ?? true)
             smsSwitchButton.isHidden = !hasPhones
-            if !twoFactorField.isFirstResponder {
-                twoFactorField.becomeFirstResponder()
+            if !twoFactorCodeView.isEditing {
+                twoFactorCodeView.focus()
             }
         } else {
+            badgeIcon.image = UIImage(systemName: "apple.logo", withConfiguration: badgeCfg)
             headingLabel.text = "Apple 账户"
             subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
             smsSwitchButton.isHidden = true
@@ -465,8 +483,7 @@ final class AccountLoginViewController: UIViewController {
         let canTap: Bool
         let titleText: String
         if is2FA {
-            let digits = (twoFactorField.text ?? "").filter(\.isNumber)
-            canTap = digits.count == 6
+            canTap = twoFactorCodeView.code.count == 6
             titleText = "验证"
         } else if busy {
             canTap = false
@@ -523,16 +540,12 @@ final class AccountLoginViewController: UIViewController {
         passwordField.becomeFirstResponder()
     }
 
-    @objc private func twoFactorTextChanged() {
-        let digits = (twoFactorField.text ?? "").filter(\.isNumber)
-        if digits.count > 6 {
-            twoFactorField.text = String(digits.prefix(6))
-        }
+    private func handleTwoFactorDigitsChanged(_ digits: String) {
         updatePrimaryButtonStyle()
         if digits.count == 6, let engine = environment.realEngine {
             view.endEditing(true)
-            if engine.submitTwoFactorCode(String(digits.prefix(6))) {
-                twoFactorField.text = nil
+            if engine.submitTwoFactorCode(digits) {
+                twoFactorCodeView.clear()
             }
         }
     }
@@ -546,11 +559,11 @@ final class AccountLoginViewController: UIViewController {
         }
 
         if engine.authDetail.awaitingTwoFactor {
-            let code = (twoFactorField.text ?? "").filter(\.isNumber)
+            let code = twoFactorCodeView.code
             guard code.count == 6 else { return }
             view.endEditing(true)
             if engine.submitTwoFactorCode(code) {
-                twoFactorField.text = nil
+                twoFactorCodeView.clear()
             }
             return
         }
@@ -706,5 +719,175 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
             self?.navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+// MARK: - 6-Box Apple 2FA Code Input View ([ ] [ ] [ ] - [ ] [ ] [ ])
+
+@MainActor
+private final class ArcaSixDigitCodeView: UIControl {
+
+    var onCodeChanged: ((String) -> Void)?
+    private(set) var code: String = ""
+    var isEditing: Bool { hiddenField.isFirstResponder }
+
+    private let hiddenField = UITextField()
+    private var boxes: [UIView] = []
+    private var digitLabels: [UILabel] = []
+    private var caretViews: [UIView] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic UIKit only")
+    }
+
+    private func setup() {
+        hiddenField.keyboardType = .numberPad
+        hiddenField.textContentType = .oneTimeCode
+        hiddenField.autocorrectionType = .no
+        hiddenField.alpha = 0.01
+        hiddenField.tintColor = .clear
+        hiddenField.textColor = .clear
+        hiddenField.translatesAutoresizingMaskIntoConstraints = false
+        hiddenField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
+        hiddenField.addTarget(self, action: #selector(focusChanged), for: .editingDidBegin)
+        hiddenField.addTarget(self, action: #selector(focusChanged), for: .editingDidEnd)
+        addSubview(hiddenField)
+
+        let leftGroup = makeBoxGroup(count: 3)
+        let dash = ArcaTheme.label("-", style: .title3, weight: .medium, color: ArcaTheme.tertiaryText, lines: 1)
+        dash.textAlignment = .center
+        dash.setContentHuggingPriority(.required, for: .horizontal)
+        let rightGroup = makeBoxGroup(count: 3)
+
+        let row = UIStackView(arrangedSubviews: [leftGroup, dash, rightGroup])
+        row.axis = .horizontal
+        row.alignment = .fill
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.isUserInteractionEnabled = false
+        addSubview(row)
+
+        NSLayoutConstraint.activate([
+            hiddenField.topAnchor.constraint(equalTo: topAnchor),
+            hiddenField.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hiddenField.widthAnchor.constraint(equalToConstant: 1),
+            hiddenField.heightAnchor.constraint(equalToConstant: 1),
+
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            leftGroup.widthAnchor.constraint(equalTo: rightGroup.widthAnchor),
+        ])
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(focus))
+        addGestureRecognizer(tap)
+        refreshBoxes()
+    }
+
+    private func makeBoxGroup(count: Int) -> UIStackView {
+        let group = UIStackView()
+        group.axis = .horizontal
+        group.distribution = .fillEqually
+        group.spacing = 8
+        for _ in 0..<count {
+            let box = UIView()
+            box.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            box.layer.cornerRadius = 12
+            box.layer.cornerCurve = .continuous
+            box.layer.borderWidth = 1
+
+            let label = UILabel()
+            label.font = ArcaTheme.monospacedDigitFont(for: .title2, weight: .semibold)
+            label.textColor = ArcaTheme.primaryText
+            label.textAlignment = .center
+            label.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(label)
+
+            let caret = UIView()
+            caret.backgroundColor = ArcaTheme.accent
+            caret.layer.cornerRadius = 1
+            caret.translatesAutoresizingMaskIntoConstraints = false
+            caret.isHidden = true
+            box.addSubview(caret)
+
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                caret.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                caret.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                caret.widthAnchor.constraint(equalToConstant: 2),
+                caret.heightAnchor.constraint(equalToConstant: 24),
+            ])
+
+            boxes.append(box)
+            digitLabels.append(label)
+            caretViews.append(caret)
+            group.addArrangedSubview(box)
+        }
+        return group
+    }
+
+    @objc func focus() {
+        hiddenField.becomeFirstResponder()
+        refreshBoxes()
+    }
+
+    func clear() {
+        code = ""
+        hiddenField.text = ""
+        refreshBoxes()
+    }
+
+    @objc private func focusChanged() {
+        refreshBoxes()
+    }
+
+    @objc private func editingChanged() {
+        let filtered = String((hiddenField.text ?? "").filter(\.isNumber).prefix(6))
+        if hiddenField.text != filtered {
+            hiddenField.text = filtered
+        }
+        code = filtered
+        refreshBoxes()
+        onCodeChanged?(filtered)
+    }
+
+    private func refreshBoxes() {
+        let chars = Array(code)
+        let activeIdx = hiddenField.isFirstResponder ? min(chars.count, 5) : -1
+        let focused = hiddenField.isFirstResponder
+
+        for i in 0..<6 {
+            let hasChar = i < chars.count
+            digitLabels[i].text = hasChar ? String(chars[i]) : nil
+            let isActive = focused && (i == activeIdx) && !hasChar
+
+            boxes[i].layer.borderWidth = isActive ? 1.5 : 1.0
+            boxes[i].layer.borderColor = (isActive ? ArcaTheme.accent : ArcaTheme.hairlineBorder)
+                .resolvedColor(with: traitCollection).cgColor
+
+            let caret = caretViews[i]
+            if isActive {
+                caret.isHidden = false
+                if caret.layer.animation(forKey: "blink") == nil && !UIAccessibility.isReduceMotionEnabled {
+                    let anim = CABasicAnimation(keyPath: "opacity")
+                    anim.fromValue = 1.0
+                    anim.toValue = 0.0
+                    anim.duration = 0.55
+                    anim.autoreverses = true
+                    anim.repeatCount = .infinity
+                    caret.layer.add(anim, forKey: "blink")
+                }
+            } else {
+                caret.layer.removeAnimation(forKey: "blink")
+                caret.isHidden = true
+            }
+        }
     }
 }

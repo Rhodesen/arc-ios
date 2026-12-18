@@ -457,3 +457,56 @@ pub fn uninstall_app_blocking(
         Err(_) => 1,
     }
 }
+
+/// Installs a freshly downloaded `.mobileprovision` directly onto the iPhone via `misagent`,
+/// enabling fast profile-only 7-day renewal for apps signed under the same Apple ID (even if
+/// originally installed by SideStore / Zeus without a local IPA archive).
+pub fn install_profile_blocking(
+    record_bytes: &[u8],
+    ip_raw: u32,
+    port: u16,
+    profile_bytes: &[u8],
+) -> i32 {
+    let ip = Ipv4Addr::from(ip_raw);
+    if !valid_peer(ip, port) || profile_bytes.is_empty() {
+        return 4;
+    }
+    let key = match parse_record(record_bytes) {
+        Ok(k) => k,
+        Err(c) => return c,
+    };
+    let prof_vec = profile_bytes.to_vec();
+    let peer = SocketAddr::from((ip, port));
+
+    let joined = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(r) => r,
+                Err(_) => return 1,
+            };
+            rt.block_on(async move {
+                let res = timeout(Duration::from_secs(30), async {
+                    let (mut handle, mut services) = open_rsd_tunnel(peer, key).await?;
+                    let mut mis: MisagentClient =
+                        services.connect(&mut handle).await.map_err(|_| 17)?;
+                    mis.install(prof_vec).await.map_err(|_| 17)?;
+                    Ok::<(), i32>(())
+                })
+                .await;
+                match res {
+                    Ok(Ok(())) => 0,
+                    Ok(Err(code)) => code,
+                    Err(_) => 2,
+                }
+            })
+        });
+
+    match joined {
+        Ok(h) => h.join().unwrap_or(1),
+        Err(_) => 1,
+    }
+}

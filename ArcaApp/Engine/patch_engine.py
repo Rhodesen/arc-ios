@@ -463,6 +463,23 @@ pub unsafe extern "C" fn arca_p6_uninstall(
     };
     arca_rp::p06_install::uninstall_app_blocking(bytes, ip, port, bid, ctx as usize, progress)
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arca_p6_install_profile(
+    record_bytes: *const u8,
+    record_len: usize,
+    ip: u32,
+    port: u16,
+    profile_bytes: *const u8,
+    profile_len: usize,
+) -> i32 {
+    if record_bytes.is_null() || record_len == 0 || profile_bytes.is_null() || profile_len == 0 {
+        return 4;
+    }
+    let rec = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
+    let prof = unsafe { std::slice::from_raw_parts(profile_bytes, profile_len) };
+    arca_rp::p06_install::install_profile_blocking(rec, ip, port, prof)
+}
 """
     )
 
