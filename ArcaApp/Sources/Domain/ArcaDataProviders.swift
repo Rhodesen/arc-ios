@@ -230,6 +230,10 @@ protocol ArcaRealEngineControlling: AnyObject {
     func uninstallInstalledApp(bundleID: String)
     func hasArchivedIPA(forBundleID bundleID: String) -> Bool
     func refreshAllAppsForShortcut() async -> ArcaShortcutRefreshOutcome
+    func downloadIPAFromURL(
+        _ url: URL,
+        onReady: @escaping @MainActor (URL) -> Void
+    )
 }
 
 /// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, or renewals.

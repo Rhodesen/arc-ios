@@ -58,7 +58,8 @@ final class AppDetailViewController: UITableViewController {
         iconView.layer.cornerRadius = 15
         iconView.clipsToBounds = true
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.contentMode = .scaleAspectFit
+        iconView.contentMode = .scaleAspectFill
+        iconView.layer.minificationFilter = .trilinear
         iconView.image = ArcaTheme.resolveAppIcon(app.icon, size: 64)
 
         let nameLabel = ArcaTheme.label(app.name, style: .title2, weight: .bold)

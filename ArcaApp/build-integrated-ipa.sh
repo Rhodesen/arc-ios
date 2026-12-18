@@ -209,10 +209,8 @@ APPINTENTS_TOOL="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)
 if [[ -n "$APPINTENTS_TOOL" && -f "$CONST_VALS" ]]; then
     SRC_LIST="$WORK_DIR/swift-sources.txt"
     CONST_LIST="$WORK_DIR/swift-constvals.txt"
-    STRINGS_LIST="$WORK_DIR/strings-files.txt"
     printf '%s\n' "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" > "$SRC_LIST"
     printf '%s\n' "$CONST_VALS" > "$CONST_LIST"
-    find "$APP" -name '*.strings' > "$STRINGS_LIST"
     SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
     TOOLCHAIN_DIR="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
     XCODE_VER="$(xcodebuild -version | awk 'NR==1{print $2}')"
@@ -228,7 +226,6 @@ if [[ -n "$APPINTENTS_TOOL" && -f "$CONST_VALS" ]]; then
         --binary-file "$EXE" \
         --source-file-list "$SRC_LIST" \
         --swift-const-vals-list "$CONST_LIST" \
-        --strings-file-list "$STRINGS_LIST" \
         --compile-time-extraction \
         > "$OUT_DIR/logs/appintents.log" 2>&1; then
         echo "AppIntents Metadata.appintents extracted PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"

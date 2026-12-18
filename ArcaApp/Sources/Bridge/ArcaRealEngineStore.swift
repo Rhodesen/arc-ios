@@ -144,6 +144,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var activePreflightMs: Int = 0
     private var signingBusy = false
 
+    private var activeIPADownloader: ArcaURLIPADownloader?
+    private var lastDownloadIPAURL: URL?
+    private var lastDownloadIPACompletion: (@MainActor (URL) -> Void)?
+
     private var hasCheckedLaunch = false
 
     private enum ActiveCapsuleKind {
@@ -154,6 +158,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         case resourceRefresh
         case signing
         case renewal
+        case ipaDownload
     }
 
     // MARK: - Init (Local-First, Zero Network Calls)
@@ -171,7 +176,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         guard let entries = try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else {
             return
         }
-        for url in entries where url.lastPathComponent.hasPrefix("arca-sign-") {
+        for url in entries where url.lastPathComponent.hasPrefix("arca-sign-")
+            || url.lastPathComponent.hasPrefix("arca-url-ipa-")
+            || url.lastPathComponent.hasPrefix("arca-inbox-") {
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -956,6 +963,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 updateInstalledRenewal(id: id, state: .idle, notify: false)
             }
             rebuildRenewalCapsule()
+        case .ipaDownload:
+            activeIPADownloader?.cancel()
+            activeIPADownloader = nil
+            statusCapsule = nil
+            activeCapsuleKind = .none
+            onChange?()
         case .none:
             break
         }
@@ -988,6 +1001,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         case .auth:
             if authState.keychain.hasSavedSession {
                 verifySavedSession()
+            }
+        case .ipaDownload:
+            if let retryURL = lastDownloadIPAURL, let completion = lastDownloadIPACompletion {
+                downloadIPAFromURL(retryURL, onReady: completion)
             }
         case .signing, .renewal, .none:
             break
@@ -3486,6 +3503,112 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             return .failed(detail: combinedReasons.isEmpty ? "续签未完成" : combinedReasons)
         }
         return .partialFailure(succeeded: succeededCount, failed: failures.count, detail: combinedReasons)
+    }
+
+    // MARK: - Direct URL IPA Download (Import IPA from URL)
+
+    func downloadIPAFromURL(
+        _ url: URL,
+        onReady: @escaping @MainActor (URL) -> Void
+    ) {
+        activeIPADownloader?.cancel()
+        activeIPADownloader = nil
+
+        lastDownloadIPAURL = url
+        lastDownloadIPACompletion = onReady
+
+        let rawName = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = (!rawName.isEmpty && rawName != "/") ? rawName : (url.host ?? "IPA")
+        let hostText = url.host ?? url.absoluteString
+
+        beginCapsule(
+            kind: .ipaDownload,
+            title: "正在下载 IPA",
+            message: "下载 \(displayName)",
+            stageSummary: "正在连接...",
+            log: "开始从 \(hostText) 下载 \(displayName)",
+            progress: 0.0,
+            canCancel: true
+        )
+
+        let downloader = ArcaURLIPADownloader(
+            url: url,
+            onProgress: { [weak self] written, expected in
+                guard let self, self.activeCapsuleKind == .ipaDownload, let existing = self.statusCapsule else { return }
+                let writtenStr = ByteCountFormatter.string(fromByteCount: written, countStyle: .file)
+                let stageText: String
+                let msgText: String
+                let progressVal: Double?
+                if expected > 0 {
+                    let ratio = min(max(Double(written) / Double(expected), 0.0), 1.0)
+                    let pct = Int((ratio * 100).rounded())
+                    let totalStr = ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)
+                    msgText = "下载 \(displayName) \(pct)%"
+                    stageText = "\(writtenStr) / \(totalStr)"
+                    progressVal = ratio
+                } else {
+                    msgText = "下载 \(displayName)"
+                    stageText = "已下载 \(writtenStr)"
+                    progressVal = nil
+                }
+                self.statusCapsule = ArcaStatusCapsuleModel(
+                    id: existing.id,
+                    title: existing.title,
+                    message: msgText,
+                    stageSummary: stageText,
+                    tone: .active,
+                    isLoading: true,
+                    progress: progressVal,
+                    startedAt: existing.startedAt,
+                    endedAt: nil,
+                    logs: existing.logs,
+                    canCancel: true,
+                    canRetry: false,
+                    autoDismissAfter: nil
+                )
+                self.onChange?()
+            },
+            onCompletion: { [weak self] result in
+                guard let self else { return }
+                self.activeIPADownloader = nil
+                switch result {
+                case .success(let localIPAURL):
+                    let finalName = localIPAURL.lastPathComponent
+                    let sizeBytes = ((try? FileManager.default.attributesOfItem(atPath: localIPAURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+                    let sizeStr = ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
+                    ArcaTheme.successNotificationHaptic()
+                    self.finishCapsuleSuccess(
+                        title: "IPA 下载完成",
+                        message: "已就绪 · \(finalName)",
+                        stageSummary: sizeStr,
+                        log: "已校验 ZIP 结构并暂存 \(finalName)（\(sizeStr)），即将进入签名与安装",
+                        autoDismissAfter: 1.5
+                    )
+                    onReady(localIPAURL)
+
+                case .failure(let err):
+                    if case .cancelled = err {
+                        if self.activeCapsuleKind == .ipaDownload {
+                            self.statusCapsule = nil
+                            self.activeCapsuleKind = .none
+                            self.onChange?()
+                        }
+                        return
+                    }
+                    self.finishCapsuleError(
+                        kind: .ipaDownload,
+                        title: "IPA 下载失败",
+                        message: "下载失败",
+                        stageSummary: displayName,
+                        log: err.localizedDescription,
+                        canRetry: true
+                    )
+                }
+            }
+        )
+
+        activeIPADownloader = downloader
+        downloader.start()
     }
 
     private nonisolated func resolveEndpointSynchronously(host: String, port: String) throws -> RPEndpoint {

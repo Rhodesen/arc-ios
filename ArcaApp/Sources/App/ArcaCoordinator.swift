@@ -141,6 +141,75 @@ final class ArcaCoordinator {
         importer.start(from: presenter)
     }
 
+    func presentIPAImportFromURL() {
+        guard let presenter = topMostPresenter() else { return }
+        guard let engine = environment.realEngine else {
+            presentAlert(title: "从 URL 导入 IPA", message: "当前为离线界面模式，无法下载并签名远程 IPA。")
+            return
+        }
+
+        let alert = UIAlertController(
+            title: "从 URL 导入 IPA",
+            message: "输入 IPA 文件的 HTTPS 直链，下载完成后将自动进入签名与安装。",
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.placeholder = "https://example.com/App.ipa"
+            field.keyboardType = .URL
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.clearButtonMode = .whileEditing
+            field.returnKeyType = .done
+
+            // Zero-nag clipboard check: only read pasteboard if iOS detects a probable web URL.
+            UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { [weak field] result in
+                guard case .success(let patterns) = result, patterns.contains(.probableWebURL) else { return }
+                Task { @MainActor in
+                    guard let field,
+                          (field.text ?? "").isEmpty,
+                          let str = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          str.lowercased().hasPrefix("https://"),
+                          let candidate = URL(string: str),
+                          let host = candidate.host, !host.isEmpty else { return }
+                    field.text = str
+                }
+            }
+        }
+
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "下载并导入", style: .default) { [weak self, weak alert] _ in
+            guard let self else { return }
+            let raw = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !raw.isEmpty else { return }
+
+            if raw.lowercased().hasPrefix("http://") {
+                self.presentAlert(
+                    title: "链接不支持明文 HTTP",
+                    message: "为确保传输完整性与 TLS 安全校验，请使用 https:// 开头的 IPA 直链。"
+                )
+                return
+            }
+
+            let normalized = raw.contains("://") ? raw : "https://\(raw)"
+            guard let url = URL(string: normalized),
+                  url.scheme?.lowercased() == "https",
+                  let host = url.host, !host.isEmpty else {
+                self.presentAlert(
+                    title: "链接格式无效",
+                    message: "请输入有效的 https:// IPA 下载地址。"
+                )
+                return
+            }
+
+            self.rootTabController?.selectedIndex = 0
+            engine.downloadIPAFromURL(url) { [weak self] localIPAURL in
+                self?.presentSigningFlow(for: localIPAURL, fromPicker: true)
+            }
+        })
+
+        presenter.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
     func presentSigningFlow(for ipaURL: URL, fromPicker: Bool, onDismiss: (() -> Void)? = nil) {
         if environment.realEngine != nil && !environment.store.account.isSignedIn {
             // Smooth Zeus-like handoff: sign in first, then automatically open the IPA signing preflight!

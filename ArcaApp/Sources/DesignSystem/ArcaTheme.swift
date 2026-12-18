@@ -170,13 +170,23 @@ enum ArcaTheme {
         let px = Int(size.rounded())
         switch descriptor {
         case .iconFile(let path):
-            let key = "file:\(path):\(px)" as NSString
+            // `preparingThumbnail(of:)` expects PIXELS, not points.
+            // Preserve full @3x SpringBoard PNG resolution (min 180px) while still pre-decoding
+            // into GPU-ready RAM for 120Hz scrolling.
+            let maxPixels = max(size * 3.0, 180)
+            let key = "file:\(path):\(Int(maxPixels.rounded()))" as NSString
             if let cached = iconCache.object(forKey: key) {
                 return cached
             }
             guard let raw = UIImage(contentsOfFile: path) else { return nil }
-            let target = CGSize(width: size, height: size)
-            let decoded = raw.preparingThumbnail(of: target) ?? raw
+            let rawPx = max(raw.size.width * raw.scale, raw.size.height * raw.scale)
+            let decoded: UIImage
+            if rawPx > maxPixels * 1.5 {
+                let target = CGSize(width: maxPixels, height: maxPixels)
+                decoded = raw.preparingThumbnail(of: target) ?? raw.preparingForDisplay() ?? raw
+            } else {
+                decoded = raw.preparingForDisplay() ?? raw
+            }
             iconCache.setObject(decoded, forKey: key)
             return decoded
         case .previewGlyph(let name, let tintHex, let backdropHex):

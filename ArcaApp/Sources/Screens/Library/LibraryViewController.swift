@@ -91,7 +91,14 @@ final class LibraryViewController: UIViewController {
             ) { [weak self] _ in
                 ArcaTheme.lightImpactHaptic()
                 self?.coordinator?.presentIPAImport()
-            }
+            },
+            UIAction(
+                title: "从 URL 导入 IPA",
+                image: UIImage(systemName: "link.badge.plus")
+            ) { [weak self] _ in
+                ArcaTheme.lightImpactHaptic()
+                self?.coordinator?.presentIPAImportFromURL()
+            },
         ])
         let add = UIBarButtonItem(
             title: nil,

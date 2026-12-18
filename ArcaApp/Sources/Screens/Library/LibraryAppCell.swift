@@ -59,7 +59,8 @@ final class LibraryAppCell: UICollectionViewCell {
         iconContainer.clipsToBounds = true
         updateIconHairline()
 
-        iconView.contentMode = .scaleAspectFit
+        iconView.contentMode = .scaleAspectFill
+        iconView.layer.minificationFilter = .trilinear
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconContainer.addSubview(iconView)
 
