@@ -412,21 +412,49 @@ final class ArcaAutoRefreshManager {
 
     private func handleBackgroundTask(_ task: BGAppRefreshTask) async {
         scheduleBackgroundRefreshIfNeeded()
-        var expired = false
+        let completionLock = NSLock()
+        var completed = false
+
+        func finishOnce(success: Bool) {
+            completionLock.lock()
+            let shouldFinish = !completed
+            completed = true
+            completionLock.unlock()
+            if shouldFinish {
+                task.setTaskCompleted(success: success)
+            }
+        }
+
         task.expirationHandler = {
-            expired = true
+            Task { @MainActor in
+                ArcaEnvironment.shared.store.cancelActiveTask()
+            }
+            finishOnce(success: false)
         }
-        guard !expired else {
-            task.setTaskCompleted(success: false)
-            return
-        }
+
         let outcome = await runAutoRefresh(trigger: .backgroundTask, forceAll: false)
         switch outcome {
         case .succeeded, .skippedFresh, .noEligibleApps, .disabled:
-            task.setTaskCompleted(success: true)
+            finishOnce(success: true)
         default:
-            task.setTaskCompleted(success: false)
+            finishOnce(success: false)
         }
+    }
+
+    func clearAccountScopedState() {
+        clearPendingRetry()
+        updateSettings { s in
+            s.excludedBundleIDs = []
+        }
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix("arca.expiry.") }
+            if !ids.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+            }
+        }
+        scheduledExpiryReminderCount = 0
+        notifyChange()
     }
 
     func attemptPendingRetryIfEligible(trigger: ArcaAutoRefreshTrigger) {
@@ -501,7 +529,12 @@ final class ArcaAutoRefreshManager {
 
         let content = UNMutableNotificationContent()
         content.title = title
-        content.body = record.summary
+        // Never leak raw installd / device details onto the lock screen.
+        if record.status == .failed {
+            content.body = L("Some apps could not be refreshed automatically. Open Arca to review.")
+        } else {
+            content.body = ArcaDiagnosticRedactor.redact(record.summary)
+        }
         content.sound = (record.status == .failed || isUrgentExpiry) ? .default : nil
 
         let req = UNNotificationRequest(
@@ -685,8 +718,9 @@ final class ArcaAutoRefreshManager {
         }
 
         // 5. Execute real engine refresh with frequency threshold + per-app whitelist
+        // Always respect user-excluded apps even during manual/Shortcut "Refresh All" runs.
         let thresholdDays = forceAll ? nil : settings.effectiveThresholdDays
-        let excludedIDs = forceAll ? Set<String>() : settings.excludedSet
+        let excludedIDs = settings.excludedSet
 
         let outcome = await engine.refreshAppsForAutoRefresh(
             thresholdDays: thresholdDays,

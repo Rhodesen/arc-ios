@@ -246,6 +246,9 @@ protocol ArcaRealEngineControlling: AnyObject {
 
     // P06 Direct On-Device Installation, Installed Apps Inspection & Renewal
     var isListingApps: Bool { get }
+    var selfResignWarningReason: String? { get }
+    func resignSelfAppNow()
+    func dismissSelfResignWarning()
     func refreshInstalledApps(silent: Bool)
     func installSignedPlan(
         planID: UUID,

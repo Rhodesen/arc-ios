@@ -58,6 +58,46 @@ struct ArcaDiagnosticLogEntry: Codable, Equatable, Sendable {
     }
 }
 
+/// Redacts sensitive device, account, filesystem, and token strings before persisting or displaying logs.
+enum ArcaDiagnosticRedactor {
+    private static let patterns: [(NSRegularExpression, String)] = {
+        let specs: [(String, String)] = [
+            // PEM / private key headers
+            ("-----BEGIN [A-Z0-9 ]+-----[\\s\\S]*?-----END [A-Z0-9 ]+-----", "<pem-redacted>"),
+            // Email addresses
+            ("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}", "<email>"),
+            // Apple UDID (8-16 hex with dash or 40 hex)
+            ("\\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}\\b", "<udid>"),
+            ("\\b[0-9A-Fa-f]{40}\\b", "<udid>"),
+            // UUIDs (profile UUIDs, container UUIDs, session IDs)
+            ("\\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\b", "<uuid>"),
+            // Sandbox / filesystem paths
+            ("/(?:private/)?(?:var|Users)/[^\\s,;:\"')\\]]+", "<path>"),
+            // IPv4:port endpoints
+            ("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{2,5})?\\b", "<ip>"),
+            // Long opaque tokens / base64 blobs (>= 48 chars)
+            ("\\b[A-Za-z0-9+/=_-]{48,}\\b", "<token>")
+        ]
+        return specs.compactMap { pattern, replacement in
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+            return (regex, replacement)
+        }
+    }()
+
+    static func redact(_ raw: String) -> String {
+        var text = raw
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        for (regex, replacement) in patterns {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: replacement)
+        }
+        return text
+    }
+}
+
 /// On-device ring buffer of real, redacted runtime diagnostics (max 200 entries).
 /// Never stores passwords, 2FA codes, session tokens, private keys, or pairing material.
 @MainActor
@@ -96,9 +136,7 @@ final class ArcaDiagnosticLogStore {
         level: ArcaDiagnosticLevel = .info,
         message: String
     ) {
-        let cleaned = message
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = ArcaDiagnosticRedactor.redact(message)
         guard !cleaned.isEmpty else { return }
         let clipped = String(cleaned.prefix(280))
         let entry = ArcaDiagnosticLogEntry(category: category, level: level, message: clipped)
@@ -111,6 +149,8 @@ final class ArcaDiagnosticLogStore {
     }
 
     func clear() {
+        persistWorkItem?.cancel()
+        persistWorkItem = nil
         entries.removeAll()
         try? FileManager.default.removeItem(at: Self.fileURL)
         notifyObservers()
@@ -167,7 +207,7 @@ final class ArcaDiagnosticLogStore {
             var mutableDir = dir
             try? mutableDir.setResourceValues(values)
             if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
             }
         }
         persistWorkItem = item

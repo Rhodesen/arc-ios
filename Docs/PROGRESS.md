@@ -1,4 +1,16 @@
-## PHASE0A-01 · Phase 0A+ 架构评审修订、反例加固、CI 门禁与实测（REVIEW，待审核）
+## PHASE0B-01 · SideStore 对齐核心加固与自身无 IPA 重签（TESTING，待推送 CI 与真机验收）
+
+按用户批准清单完成全部 9 项生产核心加固（冻结核心 `Research/` 与 `Modules/TransportKit` 保持 0 diff，未触及无关未提交文件）：
+1. **彻底移除 `misagent` 写入/删除**：删除 `install_profile_blocking`、`replace_profiles_blocking`、`arca_p6_install_profile`、`arca_p6_replace_profiles`、`runBatchAtomicRenewal` 与 `runAtomicFastPathRenewal`；`misagent` 仅保留只读查询用于读取设备真实到期时间，全部续签统一走与 SideStore 一致的「校验本地 IPA 存档 → `zsign` 完整重签（主应用 + `.appex` + `embedded.mobileprovision`）→ `installation_proxy` 原地升级」闭环。
+2. **完整重签与安装安全加固**：新增存档 SHA-256 校验、侧车 `receipt.v2.json` 收据、版本降级/跨团队覆盖拦截、自动模式禁止静默写入 Apple 账户资源、取消 `rc == 2` 超时盲重试（仅允许零写入前置连接失败 `rc == 1/9` 重试一次）、新增诚实返回码 `18`（取消晚于 `installd` 提交）、移除自续签 180 秒提前终止门限、全部 P06 隧道操作经 `p06WorkSemaphore` 串行化、免费 3 应用守卫改用设备总侧载数并强制校验 `plan.allowDegradations == allowDegradations`。
+3. **自动续签、快捷指令与后台任务修复**：实时列表失败严格 Fail-Closed（不再被冷启动缓存绕过 `vpnNotConnected`）、修复 `BGAppRefreshTask` 到期回调并发/取消清理、`forceAll` 仍尊重用户排除项、失败锁屏通知脱敏。
+4. **Rust P06 引擎稳定性**：恢复 8 MiB 工作线程栈 + `Box::pin`、全部 `arca_auth_2fa_*`/`arca_p6_*` FFI 加 `std::panic::catch_unwind` 与防中毒锁、补齐 `patch_engine.py` 对 `bridge.rs:327` `skip_checks: false` 的修复以恢复补丁后完整 `cargo test --lib`、对齐 `MODERN_MAC_USER_AGENT`（`Darwin/25.6.0`）、清理读取失败时的远端 `PublicStaging` 临时文件、补齐 `profilesOk` 与通配符/SignerIdentity 回退及图标 8 秒预算 + 版本失效/卸载清理。
+5. **隐私、锁屏与并发修复**：`ArcaDiagnosticLogStore` 实现正则脱敏 + `.completeFileProtectionUnlessOpen` + `clear()` 取消延迟写盘；`cleanupStaleTempWorkspaces()` 同步清理 `arca-pair-export-` 与 `arca-renew-`；`DevicePairingViewController.deinit` 补齐清理；修复 `ArcaPairingVault.exists()` 锁屏误报；`signOut()` 清理设备 Profile 缓存与自动续签账户态；`ArcaManagedAppStore` 全路径加 `archiveLock` 与剩余空间预检；多团队优先复用 `lastVerifiedTeamID`。
+6. **Arca 自身证书核验与无 IPA 自重签（对齐 SideStore "Resign SideStore"）**：新增 `ArcaSelfResignInspector.swift`，直接读取运行中 `Bundle.main` 的 `embedded.mobileprovision` 与 Mach-O `LC_CODE_SIGNATURE` 叶证书 SHA-256 对比本地签名钥匙串，支持直接打包运行中的 `Arca.app` 完成无 IPA 自重签，并在资源库提供最小原生「立即重签 / 稍后再说」弹窗。
+
+当前本机 Linux 22/22 离线检查通过；尚未提交、推送、运行 macOS CI 编译或真机实测（均 `UNVERIFIED`），等待用户确认后推进。
+
+## PHASE0A-01 · Phase 0A+ 架构评审修订、反例加固、CI 门禁与实测（DONE）
 
 按用户 Phase 0A+ 裁决严格限定在测试、CI 与文档边界内完成修订（零生产代码修改、零改动 D13/P04 冻结核心、零混入未提交无关文件）：
 1. 修正参考契约三处真实安全缺口：① `plan_safe_profile_cleanup` 补齐目标 Bundle ID/Pattern、Team/Prefix、新 Profile 有效性/UDID/权限范围及写前 UUID 差集核验（消除 `com.a` 被 `com.b` 误删反例）；② 彻底分离 `IdentityTrustLevel`、`ProfileCompatibility` 与 `RenewalEligibility`，历史收据+单证 Profile 诚实定性为 `recordedConsistent`（高观测一致性，非密码学实时验证）；③ `BatchWriteResult` 按 `WriteStage` 与逐 App/逐 Profile 记录 5 态（确认成功/确认失败/结果未知/未尝试/清理失败），区分 `rc=17` 在连接前、首写、部分成功后的不同语义。

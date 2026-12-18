@@ -31,6 +31,7 @@ final class LibraryViewController: UITableViewController {
     private var hasAppliedInitialSnapshot = false
     private var pullRefreshStartedAt: Date?
     private var pendingEndRefreshWork: DispatchWorkItem?
+    private var isPresentingSelfResignAlert = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -275,6 +276,7 @@ final class LibraryViewController: UITableViewController {
         if environment.realEngine?.isListingApps != true {
             endRefreshControlSmoothly()
         }
+        presentSelfResignAlertIfNeeded()
 
         let apps = environment.store.installedApps
         let canRenew = environment.store.canRenew
@@ -331,6 +333,33 @@ final class LibraryViewController: UITableViewController {
 
             dataSource.apply(snap, animatingDifferences: animating && !UIAccessibility.isReduceMotionEnabled)
         }
+    }
+
+    private func presentSelfResignAlertIfNeeded() {
+        guard !isPresentingSelfResignAlert,
+              viewIfLoaded?.window != nil,
+              presentedViewController == nil,
+              let engine = environment.realEngine,
+              let reason = engine.selfResignWarningReason,
+              !reason.isEmpty else {
+            return
+        }
+        isPresentingSelfResignAlert = true
+        let alert = UIAlertController(
+            title: L("Resign Arca"),
+            message: L("To keep Arca working, it should be reinstalled using your active signing certificate. Arca will briefly close during the final step.\n\nReason: %@", reason),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: L("Resign Later"), style: .cancel) { [weak self] _ in
+            self?.isPresentingSelfResignAlert = false
+            self?.environment.realEngine?.dismissSelfResignWarning()
+        })
+        alert.addAction(UIAlertAction(title: L("Resign Now"), style: .default) { [weak self] _ in
+            self?.isPresentingSelfResignAlert = false
+            ArcaTheme.mediumImpactHaptic()
+            self?.environment.realEngine?.resignSelfAppNow()
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     // MARK: - Strict Interaction Rules (No tap navigation; Long-press context menu only)

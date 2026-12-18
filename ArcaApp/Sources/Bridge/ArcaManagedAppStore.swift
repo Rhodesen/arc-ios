@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 
 /// Local archive of Arca-installed IPA sources (`Application Support/Arca/ManagedApps/`).
-/// Required for genuine 7-day in-place renewal because iOS sandboxes `/var/containers/Bundle`.
+/// Required for genuine 7-day in-place full-resign renewal because iOS sandboxes `/var/containers/Bundle`.
 /// Marks all archived folders `isExcludedFromBackup = true` so iCloud backup is never bloated.
 struct ArcaManagedAppArchive: Codable, Equatable, Sendable {
     let mappedBundleID: String
@@ -14,6 +14,22 @@ struct ArcaManagedAppArchive: Codable, Equatable, Sendable {
     let archivedAt: Date
     var generation: UUID?
     var sha256: String?
+}
+
+/// Sidecar signing receipt (`receipt.v2.json`) stored beside `manifest.json` without breaking `1317a40` v1 compatibility.
+/// Records provenance, Team/Prefix, installed version/build, and signing leaf certificate SHA-256
+/// to prevent silent version downgrades or cross-account overwrites.
+struct ArcaSigningReceiptV2: Codable, Equatable, Sendable {
+    let schemaVersion: Int
+    let mappedBundleID: String
+    let teamID: String
+    let appIDPrefix: String
+    let accountFingerprint: String
+    let leafCertSHA256: String
+    let installedVersion: String
+    let installedBuild: String
+    let archiveSHA256: String?
+    let signedAt: Date
 }
 
 struct ArcaCachedInstalledAppRecord: Codable, Equatable, Sendable {
@@ -95,11 +111,11 @@ enum ArcaManagedAppStore {
         folder(forBundleID: bundleID).appendingPathComponent("manifest.json")
     }
 
-    static func hasArchive(forBundleID bundleID: String) -> Bool {
-        loadArchive(forBundleID: bundleID) != nil
+    private static func receiptURL(forBundleID bundleID: String) -> URL {
+        folder(forBundleID: bundleID).appendingPathComponent("receipt.v2.json")
     }
 
-    static func loadArchive(forBundleID bundleID: String) -> (manifest: ArcaManagedAppArchive, ipaURL: URL)? {
+    private static func loadArchiveUnlocked(forBundleID bundleID: String) -> (manifest: ArcaManagedAppArchive, ipaURL: URL)? {
         let mURL = manifestURL(forBundleID: bundleID)
         guard let data = try? Data(contentsOf: mURL),
               let manifest = try? JSONDecoder().decode(ArcaManagedAppArchive.self, from: data),
@@ -114,7 +130,56 @@ enum ArcaManagedAppStore {
         return (manifest, iURL)
     }
 
-    /// Atomically publishes a new IPA archive generation:
+    static func hasArchive(forBundleID bundleID: String) -> Bool {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        return loadArchiveUnlocked(forBundleID: bundleID) != nil
+    }
+
+    static func loadArchive(forBundleID bundleID: String) -> (manifest: ArcaManagedAppArchive, ipaURL: URL)? {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        return loadArchiveUnlocked(forBundleID: bundleID)
+    }
+
+    /// Verifies that the archived IPA still exists and matches its recorded SHA-256 digest (when present).
+    static func verifyArchiveIntegrity(
+        archive: (manifest: ArcaManagedAppArchive, ipaURL: URL)
+    ) throws -> String {
+        let actual = try sha256Hex(of: archive.ipaURL)
+        if let expected = archive.manifest.sha256, !expected.isEmpty, expected != actual {
+            throw Issue(L("Local renewal IPA archive failed integrity verification. Please re-import the original IPA."))
+        }
+        return actual
+    }
+
+    static func saveReceipt(_ receipt: ArcaSigningReceiptV2) {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        let fm = FileManager.default
+        let dir = folder(forBundleID: receipt.mappedBundleID)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableDir = dir
+        try? mutableDir.setResourceValues(values)
+        if let data = try? JSONEncoder().encode(receipt) {
+            try? data.write(to: receiptURL(forBundleID: receipt.mappedBundleID), options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+    }
+
+    static func loadReceipt(forBundleID bundleID: String) -> ArcaSigningReceiptV2? {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        guard let data = try? Data(contentsOf: receiptURL(forBundleID: bundleID)),
+              let receipt = try? JSONDecoder().decode(ArcaSigningReceiptV2.self, from: data),
+              receipt.mappedBundleID == bundleID else {
+            return nil
+        }
+        return receipt
+    }
+
+    /// Atomically publishes a new IPA archive generation with free-space preflight check:
     /// copies to `<generation>.ipa`, verifies streaming SHA-256 matches the source,
     /// atomically swaps `manifest.json`, and ONLY THEN deletes the previous IPA generation.
     static func saveArchive(
@@ -132,13 +197,23 @@ enum ArcaManagedAppStore {
         let dir = folder(forBundleID: mappedBundleID)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        if let attrs = try? fm.attributesOfItem(atPath: sourceIPA.path),
+           let fileSize = attrs[.size] as? UInt64,
+           let fsAttrs = try? fm.attributesOfFileSystem(forPath: dir.path),
+           let freeBytes = fsAttrs[.systemFreeSize] as? UInt64 {
+            let required = fileSize.saturatingMultiply(2).saturatingAdd(50 * 1024 * 1024)
+            if freeBytes < required {
+                throw Issue(L("Not enough free storage on this iPhone to save the renewal IPA archive."))
+            }
+        }
+
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var mutableDir = dir
         try? mutableDir.setResourceValues(values)
 
         let sourceDigest = try sha256Hex(of: sourceIPA)
-        let previous = loadArchive(forBundleID: mappedBundleID)
+        let previous = loadArchiveUnlocked(forBundleID: mappedBundleID)
         let generation = UUID()
         let destIPA = dir.appendingPathComponent("\(generation.uuidString).ipa")
 
@@ -166,7 +241,7 @@ enum ArcaManagedAppStore {
             sha256: copiedDigest
         )
         let data = try JSONEncoder().encode(manifest)
-        try data.write(to: manifestURL(forBundleID: mappedBundleID), options: .atomic)
+        try data.write(to: manifestURL(forBundleID: mappedBundleID), options: [.atomic, .completeFileProtectionUnlessOpen])
         published = true
 
         if let previous, previous.ipaURL != destIPA {
@@ -177,19 +252,32 @@ enum ArcaManagedAppStore {
     static func removeArchive(forBundleID bundleID: String) {
         archiveLock.lock()
         defer { archiveLock.unlock() }
-        try? FileManager.default.removeItem(at: folder(forBundleID: bundleID))
+        let dir = folder(forBundleID: bundleID)
+        if let existing = loadArchiveUnlocked(forBundleID: bundleID), existing.manifest.mappedBundleID != bundleID {
+            return
+        }
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    static func removeCachedIcon(for bundleID: String) {
+        let base = sanitizedIconBase(for: bundleID)
+        let png = ArcaP06DeviceBridge.iconCacheDirectory.appendingPathComponent("\(base).png")
+        let ver = ArcaP06DeviceBridge.iconCacheDirectory.appendingPathComponent("\(base).ver")
+        try? FileManager.default.removeItem(at: png)
+        try? FileManager.default.removeItem(at: ver)
+    }
+
+    private static func sanitizedIconBase(for bundleID: String) -> String {
+        String(bundleID.unicodeScalars.map { scalar -> Character in
+            let c = Character(scalar)
+            return scalar.isASCII && (c.isLetter || c.isNumber || "._-".contains(c)) ? c : "_"
+        })
     }
 
     // MARK: - Cold-Start Real Installed Apps Cache (Never Fabricated)
 
-    // Match p06_install.rs sanitize_icon_filename. Older snapshots may carry an
-    // absolute iconPath from a previous container. Codable ignores that field.
     static func cachedIcon(for bundleID: String) -> AppIconDescriptor {
-        let filename = String(bundleID.unicodeScalars.map { scalar -> Character in
-            let c = Character(scalar)
-            return scalar.isASCII && (c.isLetter || c.isNumber || "._-".contains(c)) ? c : "_"
-        }) + ".png"
-        let url = ArcaP06DeviceBridge.iconCacheDirectory.appendingPathComponent(filename)
+        let url = ArcaP06DeviceBridge.iconCacheDirectory.appendingPathComponent(sanitizedIconBase(for: bundleID) + ".png")
         if FileManager.default.fileExists(atPath: url.path) {
             return .iconFile(path: url.path)
         }
@@ -197,6 +285,8 @@ enum ArcaManagedAppStore {
     }
 
     static func saveCachedInstalledApps(_ items: [InstalledAppItem]) {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         let records: [ArcaCachedInstalledAppRecord] = items.map { item in
             let exp: Date? = {
                 if case .expirationDate(let d) = item.validitySource { return d }
@@ -218,11 +308,13 @@ enum ArcaManagedAppStore {
         var mutableDir = arcaSupportDir
         try? mutableDir.setResourceValues(values)
         if let data = try? JSONEncoder().encode(snapshot) {
-            try? data.write(to: installedCacheURL, options: .atomic)
+            try? data.write(to: installedCacheURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         }
     }
 
     static func loadCachedInstalledApps() -> ArcaCachedInstalledAppsSnapshot? {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         guard let data = try? Data(contentsOf: installedCacheURL),
               let snap = try? JSONDecoder().decode(ArcaCachedInstalledAppsSnapshot.self, from: data) else {
             return nil
@@ -231,6 +323,8 @@ enum ArcaManagedAppStore {
     }
 
     static func clearCachedInstalledApps() {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         try? FileManager.default.removeItem(at: installedCacheURL)
     }
 
@@ -241,6 +335,8 @@ enum ArcaManagedAppStore {
         quota: AppIDQuotaSnapshot,
         certificates: [CertificateSummary]
     ) {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         let snap = ArcaCachedDevResourcesSnapshot(
             adsidHash: adsidHash,
             syncedAt: Date(),
@@ -260,11 +356,13 @@ enum ArcaManagedAppStore {
         var mutableDir = arcaSupportDir
         try? mutableDir.setResourceValues(values)
         if let data = try? JSONEncoder().encode(snap) {
-            try? data.write(to: devResourcesCacheURL, options: .atomic)
+            try? data.write(to: devResourcesCacheURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         }
     }
 
     static func loadCachedDevResources(adsidHash: String) -> (quota: AppIDQuotaSnapshot, certificates: [CertificateSummary])? {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         guard let data = try? Data(contentsOf: devResourcesCacheURL),
               let snap = try? JSONDecoder().decode(ArcaCachedDevResourcesSnapshot.self, from: data),
               snap.adsidHash == adsidHash else {
@@ -281,7 +379,21 @@ enum ArcaManagedAppStore {
     }
 
     static func clearCachedDevResources() {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         try? FileManager.default.removeItem(at: devResourcesCacheURL)
+    }
+}
+
+private extension UInt64 {
+    func saturatingMultiply(_ rhs: UInt64) -> UInt64 {
+        let (val, overflow) = multipliedReportingOverflow(by: rhs)
+        return overflow ? UInt64.max : val
+    }
+
+    func saturatingAdd(_ rhs: UInt64) -> UInt64 {
+        let (val, overflow) = addingReportingOverflow(rhs)
+        return overflow ? UInt64.max : val
     }
 }
 #endif

@@ -4,10 +4,10 @@
 
 编号 | 状态 | 任务及验收标准
 ---|---|---
-PHASE0A-01 | REVIEW | Phase 0A+：修订架构评审报告与 8 项纠偏，修正参考模型跨应用误删/错误 Verified/rc=17 阶段语义缺口，补齐 Python+Swift 1:1 同步 15 类反例，建立强制 macOS Swift/D13/冻结+补丁 P06 Rust CI 门禁与修订版 Phase 0B 方案。
-PHASE0B-01 | TODO | Phase 0B（待批准）：写入结果结构化（逐 App/Profile + 5 态汇总）、同隧道写后回读、单应用隔离、未知结果禁盲重试、自续签末位保护、无归属证据默认保留旧 Profile、修复 patch_engine 根测试编译。
-PHASE0C-01 | TODO | Phase 0C（待批准）：落地签名收据（receipt.v2.json）、四级身份可信度（Verified/Recorded/Unknown/Conflicted）与唯一 SigningPolicyGate。
-PHASE0D-01 | TODO | Phase 0D（待批准）：修复后台自动续签断连绕过、快捷指令排除项、真实取消语义、配对导出异常清理、日志/锁屏脱敏及 T01–T08 真机回归验收。
+PHASE0A-01 | DONE | Phase 0A+：架构评审与 21/21 离线基线/契约 + GitHub Actions Run 50345228354 全绿通过（Linux + macOS Intel Swift/D13/Rust）。
+PHASE0B-01 | TESTING | SideStore 对齐核心加固（已移除全部 misagent 写入/删除，统一完整重签 + installation_proxy 原地升级；修复 8 项 P0/P1 安全与稳定性缺陷 + 新增 Arca 自身证书核验与无 IPA 自重签；待推送 CI 编译与真机验收）。
+PHASE0C-01 | TODO | Phase 0C（待批准）：多来源身份信任体系与唯一 SigningPolicyGate 深化（如需引入本地 P12 / 外部源前落地）。
+PHASE0D-01 | TODO | Phase 0D（待批准）：真机 T01–T08 全链路回归验收与正式发版前封版。
 L10N-01 | TESTING | 中文入口、标题、额度及续签提示统一使用应用标识符，保留英文原名。
 SET-04 | TESTING | 设置首页 4＋4＋3，通用管理基础、网络、导入、存储与重置。覆盖旧存档及账户写入保护。
 SET-03 | TESTING | 恢复隐私与安全性、诊断与日志原名和一级入口。验收配对管理、手动检测及真实自动续签记录。

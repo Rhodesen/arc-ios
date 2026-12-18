@@ -719,28 +719,96 @@ class TestPhase0APlusBaselineAndContracts(unittest.TestCase):
         cargo = (REPO_ROOT / "Research/TransportPrototype/RP/Cargo.toml").read_text()
         self.assertIn("3e55c8486b2057e40c1f74aaaa1155c82341cf76", cargo)
 
-    def test_a2_r04_corrected_pairing_export_audit_baseline(self) -> None:
+    def test_a2_r04_pairing_export_and_temp_workspace_cleanup_hardened(self) -> None:
         pairing_vc = (REPO_ROOT / "ArcaApp/Sources/Screens/Settings/DevicePairingViewController.swift").read_text()
         self.assertIn("private func cleanupPendingExport()", pairing_vc)
+        self.assertIn("deinit {", pairing_vc)
         self.assertGreaterEqual(pairing_vc.count("cleanupPendingExport()"), 4)
         store_src = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaRealEngineStore.swift").read_text()
         m = re.search(r"private func cleanupStaleTempWorkspaces\(\)\s*\{(.*?)\n    \}", store_src, re.S)
         self.assertIsNotNone(m)
         cleanup_body = m.group(1)
-        self.assertNotIn("arca-pair-export-", cleanup_body)
-        self.assertNotIn("arca-renew-", cleanup_body)
+        self.assertIn("arca-pair-export-", cleanup_body)
+        self.assertIn("arca-renew-", cleanup_body)
 
     def test_a3_archive_unpack_safety_limits_preserved(self) -> None:
         archive_cpp = (REPO_ROOT / "Research/SigningLab/Archive.cpp").read_text()
         for token in ("268435456", "12000", "134217728", "536870912", "uncompressed_size/256>e.compressed_size"):
             self.assertIn(token, archive_cpp)
 
-    def test_a4_p06_install_rc17_shared_by_connect_and_install_baseline(self) -> None:
-        """Documents exact 1317a40 fact: p06_install.rs returns 17 in BOTH misagent connect and mis.install."""
+    def test_a4_misagent_write_delete_removed_and_unified_with_sidestore_full_resign(self) -> None:
+        """Verifies all misagent profile-write/delete paths were removed; misagent is strictly read-only."""
         p06_rs = (REPO_ROOT / "ArcaApp/Engine/p06_install.rs").read_text()
-        self.assertIn('set_last_error(format!("misagent connect: {e}"));', p06_rs)
-        self.assertIn('set_last_error(format!("misagent install: {e}"));', p06_rs)
-        self.assertGreaterEqual(p06_rs.count("17"), 4)
+        p6_h = (REPO_ROOT / "ArcaApp/Engine/P6.h").read_text()
+        patch_py = (REPO_ROOT / "ArcaApp/Engine/patch_engine.py").read_text()
+        bridge_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaP06DeviceBridge.swift").read_text()
+        store_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaRealEngineStore.swift").read_text()
+
+        for forbidden in ("install_profile_blocking", "replace_profiles_blocking", "mis.install(", "mis.remove("):
+            self.assertNotIn(forbidden, p06_rs)
+        for forbidden in ("arca_p6_install_profile", "arca_p6_replace_profiles"):
+            self.assertNotIn(forbidden, p6_h)
+            self.assertNotIn(forbidden, patch_py)
+        for forbidden in ("func installProfile(", "func replaceProfiles("):
+            self.assertNotIn(forbidden, bridge_sw)
+        for forbidden in ("runBatchAtomicRenewal", "runAtomicFastPathRenewal", "replaceProfiles("):
+            self.assertNotIn(forbidden, store_sw)
+
+    def test_a5_sidestore_aligned_hardening_invariants(self) -> None:
+        """Production source regression checks for all 9 SideStore-aligned hardening fixes."""
+        p06_rs = (REPO_ROOT / "ArcaApp/Engine/p06_install.rs").read_text()
+        patch_py = (REPO_ROOT / "ArcaApp/Engine/patch_engine.py").read_text()
+        bridge_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaP06DeviceBridge.swift").read_text()
+        archive_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaManagedAppStore.swift").read_text()
+        self_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaSelfResignInspector.swift").read_text()
+        diag_sw = (REPO_ROOT / "ArcaApp/Sources/Domain/ArcaDiagnosticLogStore.swift").read_text()
+        vault_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaRealVaults.swift").read_text()
+        auto_sw = (REPO_ROOT / "ArcaApp/Sources/Domain/ArcaAutoRefreshStore.swift").read_text()
+        store_sw = (REPO_ROOT / "ArcaApp/Sources/Bridge/ArcaRealEngineStore.swift").read_text()
+        lib_vc = (REPO_ROOT / "ArcaApp/Sources/Screens/Library/LibraryViewController.swift").read_text()
+
+        # Rust P06 engine: 8 MiB stack, Box::pin, profiles_ok, honest code 18, FFI catch_unwind, bridge test fix
+        self.assertIn("8 * 1024 * 1024", p06_rs)
+        self.assertIn("Box::pin", p06_rs)
+        self.assertIn("pub profiles_ok: bool", p06_rs)
+        self.assertIn("return Err(18);", p06_rs)
+        self.assertIn("extract_team_id_from_signer", p06_rs)
+        self.assertIn("std::panic::catch_unwind", patch_py)
+        self.assertIn("skip_checks: false,", patch_py)
+        self.assertIn("Darwin/25.6.0", patch_py)
+
+        # Device bridge + archive store: profilesOK, totalSideloadedCount, receipt.v2.json, archiveLock, free-space guard
+        self.assertIn("let profilesOK: Bool", bridge_sw)
+        self.assertIn("let totalSideloadedCount: Int", bridge_sw)
+        self.assertIn("ArcaDiagnosticRedactor.redact", bridge_sw)
+        self.assertIn("struct ArcaSigningReceiptV2", archive_sw)
+        self.assertIn("receipt.v2.json", archive_sw)
+        self.assertIn("verifyArchiveIntegrity", archive_sw)
+        self.assertIn("completeFileProtectionUnlessOpen", archive_sw)
+        self.assertIn("removeCachedIcon", archive_sw)
+
+        # Self-resign inspector (SideStore "Resign SideStore" equivalent)
+        self.assertIn("extractOwnExecutableLeafCertSHA256", self_sw)
+        self.assertIn("packageSelfAppAsIPA", self_sw)
+        self.assertIn("presentSelfResignAlertIfNeeded", lib_vc)
+
+        # Diagnostics redaction, Keychain lockscreen, Auto-Refresh Fail-Closed & BGTask cleanup
+        self.assertIn("enum ArcaDiagnosticRedactor", diag_sw)
+        self.assertIn("persistWorkItem?.cancel()", diag_sw)
+        self.assertIn("completeFileProtectionUnlessOpen", diag_sw)
+        self.assertIn("errSecInteractionNotAllowed", vault_sw)
+        self.assertIn("clearAccountScopedState", auto_sw)
+        self.assertIn("let excludedIDs = settings.excludedSet", auto_sw)
+        self.assertIn("finishOnce(success: false)", auto_sw)
+
+        # RealEngineStore: Fail-Closed lastListAppsSucceeded, allowDegradations match, no rc==2 blind retry, self last
+        self.assertIn("if !lastListAppsSucceeded", store_sw)
+        self.assertIn("plan.allowDegradations == allowDegradations", store_sw)
+        self.assertIn("if (rc == 1 || rc == 9) && !bridge.reachedTransferOrInstall", store_sw)
+        self.assertNotIn("if (rc == 1 || rc == 2)", store_sw)
+        self.assertIn("ArcaAutoRefreshManager.shared.clearAccountScopedState()", store_sw)
+        self.assertIn("ArcaManagedAppStore.removeCachedIcon(for: bundleID)", store_sw)
+        self.assertIn("selectPreferredTeam", store_sw)
 
     def test_b1_adapt_py_line18_wildcard_blocking_reproducer(self) -> None:
         adapt_lines = (REPO_ROOT / "Research/SigningLab/adapt.py").read_text().splitlines()

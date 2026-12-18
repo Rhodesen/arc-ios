@@ -565,3 +565,33 @@
 "Started full service diagnostics" = "Started full service diagnostics";
 "Verified Online" = "Verified Online";
 "View All Logs" = "View All Logs";
+
+/* SideStore-Aligned Hardening & Self-Resign */
+"Arca's embedded provisioning profile has expired." = "Arca's embedded provisioning profile has expired.";
+"The signing certificate used to install Arca does not match your current active signing certificate." = "The signing certificate used to install Arca does not match your current active signing certificate.";
+"This iPhone does not hold the private key for the certificate that originally installed Arca." = "This iPhone does not hold the private key for the certificate that originally installed Arca.";
+"Arca's own provisioning profile expires in %lld day(s)." = "Arca's own provisioning profile expires in %lld day(s).";
+"Unable to locate Arca's own app bundle for self-resigning." = "Unable to locate Arca's own app bundle for self-resigning.";
+"Failed to package Arca for self-resigning." = "Failed to package Arca for self-resigning.";
+"Resign Arca" = "Resign Arca";
+"To keep Arca working, it should be reinstalled using your active signing certificate. Arca will briefly close during the final step.\n\nReason: %@" = "To keep Arca working, it should be reinstalled using your active signing certificate. Arca will briefly close during the final step.\n\nReason: %@";
+"Resign Now" = "Resign Now";
+"Resign Later" = "Resign Later";
+"Managed by Arca · Ready to Refresh" = "Managed by Arca · Ready to Refresh";
+"Arca · Self-Resign Supported" = "Arca · Self-Resign Supported";
+"External App · Import IPA to Refresh" = "External App · Import IPA to Refresh";
+"Starting full-resign batch renewal for %lld apps" = "Starting full-resign batch renewal for %lld apps";
+"No local IPA archive found. Import the original IPA to refresh this app." = "No local IPA archive found. Import the original IPA to refresh this app.";
+"Packaging running Arca bundle for IPA-less self-resign (zsign + in-place upgrade)" = "Packaging running Arca bundle for IPA-less self-resign (zsign + in-place upgrade)";
+"Starting local full resign (zsign + zero-compression install, preserving app data)" = "Starting local full resign (zsign + zero-compression install, preserving app data)";
+"Packaging Arca…" = "Packaging Arca…";
+"Local renewal IPA archive failed integrity verification. Please re-import the original IPA." = "Local renewal IPA archive failed integrity verification. Please re-import the original IPA.";
+"Not enough free storage on this iPhone to save the renewal IPA archive." = "Not enough free storage on this iPhone to save the renewal IPA archive.";
+"Archive integrity check failed after copy. Please keep the original IPA." = "Archive integrity check failed after copy. Please keep the original IPA.";
+"Installed version (%@) is newer than the archived IPA (%@). Re-import the newer IPA instead of downgrading." = "Installed version (%@) is newer than the archived IPA (%@). Re-import the newer IPA instead of downgrading.";
+"This app was signed with a different Apple Team (%@). Re-import the IPA manually to switch accounts safely." = "This app was signed with a different Apple Team (%@). Re-import the IPA manually to switch accounts safely.";
+"Automatic refresh paused because registering new Apple developer resources requires manual confirmation in Arca." = "Automatic refresh paused because registering new Apple developer resources requires manual confirmation in Arca.";
+"Signing plan requires manual review before continuing. Open Arca to inspect entitlements." = "Signing plan requires manual review before continuing. Open Arca to inspect entitlements.";
+"Installed by iOS before cancel took effect" = "Installed by iOS before cancel took effect";
+"Installed by iOS before cancel took effect. Renewal archive updated." = "Installed by iOS before cancel took effect. Renewal archive updated.";
+"Some apps could not be refreshed automatically. Open Arca to review." = "Some apps could not be refreshed automatically. Open Arca to review.";

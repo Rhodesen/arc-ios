@@ -1,3 +1,12 @@
+## PHASE0B-01 · 2026-12-18（SideStore 对齐核心加固本地离线验证）
+
+- 本机 Linux（x86_64，Python 3.13.5，OpenSSL）：
+  - `bash Tests/Phase0A/run_phase0a_gate.sh`：**22/22 PASS（1.086s）**，新增 `test_a4`（零 `misagent` 写入/删除残留核验）与 `test_a5`（全部 9 项 SideStore 对齐加固回归不变量核验）。
+  - `bash -n Tests/Phase0A/run_macos_rust_tests.sh`：**PASS**（Gate 2/2 已升级为对补丁后 P06 生产引擎运行完整 `cargo test --offline --lib` + 不受信任 localhost TLS 拒绝校验）。
+  - `python3 -m py_compile ArcaApp/Engine/patch_engine.py`：**PASS**。
+  - 冻结核心复核：`git diff --stat` 确认 `Research/` 与 `Modules/` 零改动。
+- macOS CI 编译 / Rust & Swift 测试 / IPA 打包 / 真机验收：**尚未执行（UNVERIFIED）**，等待用户确认推送与触发工作流。
+
 ## PHASE0A-01 · 2026-12-18（Phase 0A+ 离线测试与 CI 实测记录）
 
 - 本机 Linux（x86_64，Python 3.13.5，OpenSSL）：

@@ -4,13 +4,16 @@ keeping frozen Research/AuthEngine, Research/TransportPrototype, Research/Signin
 
 Adaptations applied:
 1. Renames D13 RemotePairing client & generated pairing label from "Arca Transport Lab" to "Arca".
-2. Fixes -22410 / 503 root cause: normalizes BOTH `<Mac OS X;10.` AND `<macOS;` to modern `Mac OS X;26.6;25F84`.
+2. Fixes -22410 / 503 root cause: normalizes BOTH `<Mac OS X;10.` AND `<macOS;` to modern `Mac OS X;26.6;25F84`
+   and aligns MODERN_MAC_USER_AGENT.
 3. Speeds up login:
    - Wraps login's MacProvider in existing 25s CachedMacProvider so a single login hits Anisette once instead of 5-7x.
-   - Supports optional `skip_checks: true` JSON field so product login returns right after `list_teams` (skipping 3 discarded P04 lab checks).
-4. Adds 2FA Trusted Device + SMS switching C FFI (`arca_auth_2fa_info` + `arca_auth_2fa_action`).
-5. Enables idevice P06 RSD features (`afc`, `installation_proxy`, `misagent`, `springboardservices`) and exports
-   `arca_p6_list_apps`, `arca_p6_install`, `arca_p6_uninstall` + appends `P6.h` into `Combined.h`.
+   - Supports optional `skip_checks: true` JSON field so product login returns right after `list_teams`
+     (and updates the `#[cfg(test)]` initializer in `bridge.rs` so patched root `cargo test --lib` compiles cleanly).
+4. Adds 2FA Trusted Device + SMS switching C FFI (`arca_auth_2fa_info` + `arca_auth_2fa_action`) with `catch_unwind`.
+5. Enables idevice P06 RSD features (`afc`, `installation_proxy`, `misagent` read-only, `springboardservices`) and exports
+   `arca_p6_list_apps`, `arca_p6_install`, `arca_p6_uninstall`, `arca_p6_last_error` with `catch_unwind`
+   (misagent write/delete removed in favor of SideStore-aligned full resign + installation_proxy upgrade).
 """
 import shutil
 import sys
@@ -45,11 +48,17 @@ with rp_lib.open("a") as f:
     f.write("\npub mod p06_install;\n")
 
 # 3. Fix -22410 / 503 permanently in portal.rs (normalize BOTH `Mac OS X;10.` AND `macOS;` -> modern `Mac OS X;26.6;25F84`)
+# and align MODERN_MAC_USER_AGENT so ClientInfo & User-Agent stay consistent.
 bridge_rs = engine_dir / "src/bridge.rs"
 replace_exact(
     bridge_rs,
     'pub(crate) const MODERN_MAC_CLIENT_INFO: &str =\n    "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";',
     'pub(crate) const MODERN_MAC_CLIENT_INFO: &str =\n    "<MacBookPro13,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";',
+)
+replace_exact(
+    bridge_rs,
+    'pub(crate) const MODERN_MAC_USER_AGENT: &str = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";',
+    'pub(crate) const MODERN_MAC_USER_AGENT: &str = "akd/1.0 CFNetwork/3826.600.41 Darwin/25.6.0";',
 )
 replace_exact(
     bridge_rs,
@@ -94,7 +103,7 @@ replace_exact(
         .anisette_provider(p)""",
 )
 
-# 5. Add optional `skip_checks` to Input so formal product login finishes right after `list_teams`
+# 5. Add optional `skip_checks` to Input and keep bridge.rs unit test initializer compiling cleanly
 replace_exact(
     bridge_rs,
     """    restore: bool,
@@ -108,6 +117,16 @@ replace_exact(
 )
 replace_exact(
     bridge_rs,
+    """            restore: true,
+            consent: true,
+        };""",
+    """            restore: true,
+            consent: true,
+            skip_checks: false,
+        };""",
+)
+replace_exact(
+    bridge_rs,
     "    if let Some(first) = teams.first() {",
     "    if let Some(first) = (!input.skip_checks).then(|| teams.first()).flatten() {",
 )
@@ -118,7 +137,7 @@ replace_exact(
 )
 
 # 5b. Allow portal.rs to auto-provision a fresh adi_pb when migrating an existing token+adsid
-# to a healthy Anisette V3 server (eliminates dead-server lockout without re-login / password / 2FA).
+# to a healthy Anisette V3 server.
 replace_exact(
     bridge_rs,
     """    if s.token.is_empty()
@@ -129,11 +148,7 @@ replace_exact(
     """    if s.token.is_empty() || s.adsid.is_empty() {""",
 )
 
-# 5c. Fix Anisette V3 compatibility & accurate latency probing:
-# - Accept ALL valid V3 servers (Mac ADI, Windows ADI, and community macOS V3) instead of falsely
-#   marking Windows ADI servers as "incompatible".
-# - Measure single-attempt round-trip latency cleanly (6s timeout, no 2s retry sleep inflation),
-#   and classify non-200 HTTP responses as offline/unavailable rather than "incompatible".
+# 5c. Fix Anisette V3 compatibility & accurate latency probing
 provider_rs = engine_dir / "src/provider.rs"
 replace_exact(
     provider_rs,
@@ -202,7 +217,7 @@ replace_exact(
                                     });""",
 )
 
-# 6. Add 2FA Trusted Device + SMS switching metadata & action FFI
+# 6. Add 2FA Trusted Device + SMS switching metadata & action FFI (guarded with catch_unwind)
 replace_exact(
     bridge_rs,
     "static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);",
@@ -226,34 +241,40 @@ fn mask_phone_display(raw: &str) -> String {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn arca_auth_2fa_info() -> *mut c_char {
-    let body = TWO_FA_INFO
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap_or_else(|| "{}".to_string());
-    CString::new(body).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+    std::panic::catch_unwind(|| {
+        let body = TWO_FA_INFO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| "{}".to_string());
+        CString::new(body).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arca_auth_2fa_action(ptr: *const c_char) -> i32 {
-    if ptr.is_null() {
-        return 0;
-    }
-    let Ok(text) = unsafe { CStr::from_ptr(ptr) }.to_str() else {
-        return 0;
-    };
-    let clean = text.trim();
-    let valid = clean == "device"
-        || clean == "resend"
-        || (clean.len() == 6 && clean.bytes().all(|b| b.is_ascii_digit()))
-        || clean.strip_prefix("sms:").is_some_and(|n| n.parse::<u32>().is_ok());
-    if !valid {
-        return 0;
-    }
-    if let Some(a) = ACTIVE.lock().unwrap().as_ref() {
-        return a.reply.try_send(clean.to_owned()).is_ok() as i32;
-    }
-    0
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if ptr.is_null() {
+            return 0;
+        }
+        let Ok(text) = unsafe { CStr::from_ptr(ptr) }.to_str() else {
+            return 0;
+        };
+        let clean = text.trim();
+        let valid = clean == "device"
+            || clean == "resend"
+            || (clean.len() == 6 && clean.bytes().all(|b| b.is_ascii_digit()))
+            || clean.strip_prefix("sms:").is_some_and(|n| n.parse::<u32>().is_ok());
+        if !valid {
+            return 0;
+        }
+        if let Some(a) = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return a.reply.try_send(clean.to_owned()).is_ok() as i32;
+        }
+        0
+    }))
+    .unwrap_or(0)
 }""",
 )
 
@@ -309,7 +330,7 @@ replace_exact(
                             })
                         })
                         .collect();
-                    *TWO_FA_INFO.lock().unwrap() = Some(
+                    *TWO_FA_INFO.lock().unwrap_or_else(|e| e.into_inner()) = Some(
                         serde_json::json!({
                             "sms": challenge.sms,
                             "numbers": nums,
@@ -357,12 +378,12 @@ replace_exact(
         }""",
     """        fn drop(&mut self) {
             crate::bridge::portal::end_auth_run();
-            *TWO_FA_INFO.lock().unwrap() = None;
-            *ACTIVE.lock().unwrap() = None
+            *TWO_FA_INFO.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = None
         }""",
 )
 
-# 7. Export P06 C FFI wrappers from root staticlib (engine/src/lib.rs)
+# 7. Export P06 C FFI wrappers from root staticlib (guarded with catch_unwind; misagent write/delete removed)
 with (engine_dir / "src/lib.rs").open("a") as f:
     f.write(
         """
@@ -374,45 +395,54 @@ pub unsafe extern "C" fn arca_p6_list_apps(
     port: u16,
     icon_cache_dir: *const std::ffi::c_char,
 ) -> *mut std::ffi::c_char {
-    use base64::Engine as _;
-    let bytes = if record_bytes.is_null() || record_len == 0 {
-        &[][..]
-    } else {
-        unsafe { std::slice::from_raw_parts(record_bytes, record_len) }
-    };
-    let dir_opt = if icon_cache_dir.is_null() {
-        None
-    } else {
-        unsafe { std::ffi::CStr::from_ptr(icon_cache_dir) }.to_str().ok()
-    };
-    let json_val = match arca_rp::p06_install::list_apps_blocking(bytes, ip, port, dir_opt) {
-        Ok(state) => {
-            let apps: Vec<serde_json::Value> = state
-                .apps
-                .into_iter()
-                .map(|a| {
-                    serde_json::json!({
-                        "bundleId": a.bundle_id,
-                        "name": a.name,
-                        "version": a.version,
-                        "signer": a.signer,
-                        "teamId": a.team_id,
-                        "iconPath": a.icon_path,
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        use base64::Engine as _;
+        let bytes = if record_bytes.is_null() || record_len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(record_bytes, record_len) }
+        };
+        let dir_opt = if icon_cache_dir.is_null() {
+            None
+        } else {
+            unsafe { std::ffi::CStr::from_ptr(icon_cache_dir) }.to_str().ok()
+        };
+        let json_val = match arca_rp::p06_install::list_apps_blocking(bytes, ip, port, dir_opt) {
+            Ok(state) => {
+                let apps: Vec<serde_json::Value> = state
+                    .apps
+                    .into_iter()
+                    .map(|a| {
+                        serde_json::json!({
+                            "bundleId": a.bundle_id,
+                            "name": a.name,
+                            "version": a.version,
+                            "build": a.build,
+                            "signer": a.signer,
+                            "teamId": a.team_id,
+                            "appIdPrefix": a.app_id_prefix,
+                            "iconPath": a.icon_path,
+                        })
                     })
+                    .collect();
+                let profiles: Vec<String> = state
+                    .profiles
+                    .into_iter()
+                    .map(|p| base64::engine::general_purpose::STANDARD.encode(p))
+                    .collect();
+                serde_json::json!({
+                    "apps": apps,
+                    "profiles": profiles,
+                    "profilesOk": state.profiles_ok
                 })
-                .collect();
-            let profiles: Vec<String> = state
-                .profiles
-                .into_iter()
-                .map(|p| base64::engine::general_purpose::STANDARD.encode(p))
-                .collect();
-            serde_json::json!({ "apps": apps, "profiles": profiles })
-        }
-        Err(code) => serde_json::json!({ "error": code }),
-    };
-    std::ffi::CString::new(json_val.to_string())
-        .map(std::ffi::CString::into_raw)
-        .unwrap_or(std::ptr::null_mut())
+            }
+            Err(code) => serde_json::json!({ "error": code }),
+        };
+        std::ffi::CString::new(json_val.to_string())
+            .map(std::ffi::CString::into_raw)
+            .unwrap_or(std::ptr::null_mut())
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -426,22 +456,25 @@ pub unsafe extern "C" fn arca_p6_install(
     ctx: *mut std::ffi::c_void,
     progress: extern "C" fn(*mut std::ffi::c_void, i32, i32) -> bool,
 ) -> i32 {
-    if record_bytes.is_null() || record_len == 0 || ipa_path.is_null() {
-        return 4;
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
-    let Ok(path_str) = unsafe { std::ffi::CStr::from_ptr(ipa_path) }.to_str() else {
-        return 14;
-    };
-    arca_rp::p06_install::install_ipa_blocking(
-        bytes,
-        ip,
-        port,
-        path_str,
-        is_upgrade != 0,
-        ctx as usize,
-        progress,
-    )
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if record_bytes.is_null() || record_len == 0 || ipa_path.is_null() {
+            return 4;
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
+        let Ok(path_str) = unsafe { std::ffi::CStr::from_ptr(ipa_path) }.to_str() else {
+            return 14;
+        };
+        arca_rp::p06_install::install_ipa_blocking(
+            bytes,
+            ip,
+            port,
+            path_str,
+            is_upgrade != 0,
+            ctx as usize,
+            progress,
+        )
+    }))
+    .unwrap_or(1)
 }
 
 #[unsafe(no_mangle)]
@@ -454,84 +487,28 @@ pub unsafe extern "C" fn arca_p6_uninstall(
     ctx: *mut std::ffi::c_void,
     progress: extern "C" fn(*mut std::ffi::c_void, i32, i32) -> bool,
 ) -> i32 {
-    if record_bytes.is_null() || record_len == 0 || bundle_id.is_null() {
-        return 4;
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
-    let Ok(bid) = unsafe { std::ffi::CStr::from_ptr(bundle_id) }.to_str() else {
-        return 4;
-    };
-    arca_rp::p06_install::uninstall_app_blocking(bytes, ip, port, bid, ctx as usize, progress)
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn arca_p6_install_profile(
-    record_bytes: *const u8,
-    record_len: usize,
-    ip: u32,
-    port: u16,
-    profile_bytes: *const u8,
-    profile_len: usize,
-) -> i32 {
-    if record_bytes.is_null() || record_len == 0 || profile_bytes.is_null() || profile_len == 0 {
-        return 4;
-    }
-    let rec = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
-    let prof = unsafe { std::slice::from_raw_parts(profile_bytes, profile_len) };
-    arca_rp::p06_install::install_profile_blocking(rec, ip, port, prof)
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn arca_p6_replace_profiles(
-    record_bytes: *const u8,
-    record_len: usize,
-    ip: u32,
-    port: u16,
-    payload_json: *const std::ffi::c_char,
-) -> i32 {
-    use base64::Engine as _;
-    if record_bytes.is_null() || record_len == 0 || payload_json.is_null() {
-        return 4;
-    }
-    let rec = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
-    let Ok(json_str) = unsafe { std::ffi::CStr::from_ptr(payload_json) }.to_str() else {
-        return 4;
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
-        return 4;
-    };
-    let mut profiles: Vec<Vec<u8>> = Vec::new();
-    if let Some(arr) = val.get("install").and_then(|v| v.as_array()) {
-        for item in arr {
-            let Some(b64) = item.as_str() else { return 4; };
-            let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) else { return 4; };
-            if raw.is_empty() { return 4; }
-            profiles.push(raw);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if record_bytes.is_null() || record_len == 0 || bundle_id.is_null() {
+            return 4;
         }
-    }
-    if profiles.is_empty() {
-        return 4;
-    }
-    let remove_uuids: Vec<String> = val
-        .get("remove")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(|s| s.to_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
-    arca_rp::p06_install::replace_profiles_blocking(rec, ip, port, profiles, remove_uuids)
+        let bytes = unsafe { std::slice::from_raw_parts(record_bytes, record_len) };
+        let Ok(bid) = unsafe { std::ffi::CStr::from_ptr(bundle_id) }.to_str() else {
+            return 4;
+        };
+        arca_rp::p06_install::uninstall_app_blocking(bytes, ip, port, bid, ctx as usize, progress)
+    }))
+    .unwrap_or(1)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn arca_p6_last_error() -> *mut std::ffi::c_char {
-    match arca_rp::p06_install::take_last_error() {
+    std::panic::catch_unwind(|| match arca_rp::p06_install::take_last_error() {
         Some(msg) => std::ffi::CString::new(msg)
             .map(std::ffi::CString::into_raw)
             .unwrap_or(std::ptr::null_mut()),
         None => std::ptr::null_mut(),
-    }
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 """
     )
@@ -540,4 +517,4 @@ pub extern "C" fn arca_p6_last_error() -> *mut std::ffi::c_char {
 with (engine_dir / "Combined.h").open("a") as f:
     f.write("\n" + (arca_engine_dir / "P6.h").read_text())
 
-print("Arca product engine patches + P06 RSD install/refresh FFI applied successfully.")
+print("Arca product engine patches + P06 SideStore-aligned install/read-only-profile FFI applied successfully.")

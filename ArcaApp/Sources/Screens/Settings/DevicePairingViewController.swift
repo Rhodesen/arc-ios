@@ -488,10 +488,22 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         }
     }
 
-    private func cleanupPendingExport() {
+    deinit {
         if let dir = pendingExportDir {
             try? FileManager.default.removeItem(at: dir)
-            pendingExportDir = nil
+        }
+    }
+
+    private func cleanupPendingExport() {
+        if let dir = pendingExportDir {
+            do {
+                if FileManager.default.fileExists(atPath: dir.path) {
+                    try FileManager.default.removeItem(at: dir)
+                }
+                pendingExportDir = nil
+            } catch {
+                // Keep reference so next lifecycle hook or cold-start sweep cleans it up.
+            }
         }
     }
 

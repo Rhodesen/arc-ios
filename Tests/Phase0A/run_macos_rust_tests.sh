@@ -5,10 +5,7 @@ set -euo pipefail
 #   1. Frozen Core Engine (generate.py only): full P04/P05/D13 unit tests incl. untrusted TLS rejection.
 #   2. Patched Production P06 Engine (generate.py + ArcaApp/Engine/patch_engine.py):
 #      - Compiles & runs `arca_rp` unit tests (includes `p06_install.rs` + idevice P06 features).
-#      - Compiles root patched staticlib via `cargo check --offline --lib` (verifies `arca_p6_*` FFI & patched bridge/provider).
-#      Note: Root `cargo test --lib` on the patched crate currently fails to compile because
-#      `ArcaApp/Engine/patch_engine.py:98-107` adds `skip_checks: bool` to `struct Input` without
-#      updating the `#[cfg(test)]` initializer at `Research/AuthEngine/bridge.rs:327` (tracked for Phase 0B).
+#      - Compiles & runs FULL root patched `cargo test --offline --lib` (including untrusted localhost TLS rejection).
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ISIDELOAD_DIR="${1:-${ISIDELOAD_SOURCE_DIR:-}}"
@@ -22,17 +19,23 @@ FROZEN_DIR="$WORK_BASE/engine-frozen"
 PATCHED_DIR="$WORK_BASE/engine-patched"
 rm -rf "$FROZEN_DIR" "$PATCHED_DIR"
 
-echo "=== [Rust Gate 1/2] Frozen Core Engine (generate.py): D13 RP + P05 UDID + P04/P05 Auth/Portal ==="
-python3 "$REPO_ROOT/Research/SigningLab/generate.py" "$ISIDELOAD_DIR" "$FROZEN_DIR"
-(
-    cd "$FROZEN_DIR"
-    cargo fetch --quiet
-    cargo test --locked --offline -p arca_rp --lib
-    python3 - <<'PY'
-import os, socket, ssl, subprocess, tempfile, threading
+run_root_lib_tests_with_tls() {
+    local engine_dir="$1"
+    local label="$2"
+    local lock_flag="${3:-}"
+    (
+        cd "$engine_dir"
+        python3 - "$label" "$lock_flag" <<'PY'
+import os, socket, ssl, subprocess, sys, tempfile, threading
 from pathlib import Path
 
-cmd = ["cargo", "test", "--locked", "--offline", "--lib"]
+label = sys.argv[1]
+lock_flag = sys.argv[2]
+cmd = ["cargo", "test"]
+if lock_flag:
+    cmd.append(lock_flag)
+cmd += ["--offline", "--lib"]
+
 subprocess.run(cmd + ["--no-run"], check=True)
 with tempfile.TemporaryDirectory() as scratch:
     root = Path(scratch)
@@ -71,10 +74,20 @@ with tempfile.TemporaryDirectory() as scratch:
         subprocess.run(cmd, env=env, check=True)
         t.join(timeout=5)
         if not rejected.is_set():
-            raise RuntimeError("No TLS rejection alert observed")
-        print("Frozen Core untrusted localhost TLS rejection: PASS")
+            raise RuntimeError(f"{label}: No TLS rejection alert observed")
+        print(f"{label} untrusted localhost TLS rejection: PASS")
 PY
+    )
+}
+
+echo "=== [Rust Gate 1/2] Frozen Core Engine (generate.py): D13 RP + P05 UDID + P04/P05 Auth/Portal ==="
+python3 "$REPO_ROOT/Research/SigningLab/generate.py" "$ISIDELOAD_DIR" "$FROZEN_DIR"
+(
+    cd "$FROZEN_DIR"
+    cargo fetch --quiet
+    cargo test --locked --offline -p arca_rp --lib
 )
+run_root_lib_tests_with_tls "$FROZEN_DIR" "Frozen Core" "--locked"
 
 echo "=== [Rust Gate 2/2] Patched Production P06 Engine (generate.py + patch_engine.py) ==="
 python3 "$REPO_ROOT/Research/SigningLab/generate.py" "$ISIDELOAD_DIR" "$PATCHED_DIR"
@@ -83,7 +96,7 @@ python3 "$REPO_ROOT/ArcaApp/Engine/patch_engine.py" "$PATCHED_DIR"
     cd "$PATCHED_DIR"
     cargo fetch --quiet
     cargo test --offline -p arca_rp --lib
-    cargo check --offline --lib
 )
+run_root_lib_tests_with_tls "$PATCHED_DIR" "Patched P06 Engine" ""
 
 echo "=== Rust Gate (Frozen + Patched P06 Engine) Complete ==="

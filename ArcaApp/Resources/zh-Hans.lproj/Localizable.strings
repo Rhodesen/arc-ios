@@ -565,3 +565,33 @@
 "Started full service diagnostics" = "已发起完整服务诊断";
 "Verified Online" = "已在线验证";
 "View All Logs" = "查看全部日志";
+
+/* SideStore-Aligned Hardening & Self-Resign */
+"Arca's embedded provisioning profile has expired." = "Arca 内置的描述文件已过期。";
+"The signing certificate used to install Arca does not match your current active signing certificate." = "安装 Arca 时使用的签名证书与当前激活的签名证书不一致。";
+"This iPhone does not hold the private key for the certificate that originally installed Arca." = "本机未持有最初安装 Arca 所用证书对应的私钥。";
+"Arca's own provisioning profile expires in %lld day(s)." = "Arca 自身的描述文件将在 %lld 天后过期。";
+"Unable to locate Arca's own app bundle for self-resigning." = "无法读取 Arca 自身应用包，无法执行自重签。";
+"Failed to package Arca for self-resigning." = "打包 Arca 自身应用失败，无法执行自重签。";
+"Resign Arca" = "重新签名 Arca";
+"To keep Arca working, it should be reinstalled using your active signing certificate. Arca will briefly close during the final step.\n\nReason: %@" = "为确保 Arca 持续正常启动与续签，建议使用当前有效证书重新签名安装。安装最后一步 Arca 会短暂关闭，重新打开即可。\n\n原因：%@";
+"Resign Now" = "立即重签";
+"Resign Later" = "稍后再说";
+"Managed by Arca · Ready to Refresh" = "Arca 托管 · 可续签";
+"Arca · Self-Resign Supported" = "Arca 自身 · 支持直接自续签";
+"External App · Import IPA to Refresh" = "外部安装 · 导入 IPA 后可续签";
+"Starting full-resign batch renewal for %lld apps" = "开始批量完整重签（共 %lld 个应用）";
+"No local IPA archive found. Import the original IPA to refresh this app." = "缺少本地 IPA 存档，请先点击右上角「+」导入原 IPA 后再续签。";
+"Packaging running Arca bundle for IPA-less self-resign (zsign + in-place upgrade)" = "正在打包运行中的 Arca 应用包以执行无 IPA 自重签（zsign + 原地升级）";
+"Starting local full resign (zsign + zero-compression install, preserving app data)" = "启动本地完整重签（zsign + 零压缩安装，保留应用数据）";
+"Packaging Arca…" = "打包 Arca 自身…";
+"Local renewal IPA archive failed integrity verification. Please re-import the original IPA." = "本地续签 IPA 存档完整性校验失败，请重新导入原 IPA。";
+"Not enough free storage on this iPhone to save the renewal IPA archive." = "设备剩余存储空间不足，无法安全保存续签 IPA 存档。";
+"Archive integrity check failed after copy. Please keep the original IPA." = "存档写入后校验不一致，请保留原始 IPA。";
+"Installed version (%@) is newer than the archived IPA (%@). Re-import the newer IPA instead of downgrading." = "设备已安装版本（%@）高于本地存档版本（%@），已阻止静默降级，请导入新版 IPA。";
+"This app was signed with a different Apple Team (%@). Re-import the IPA manually to switch accounts safely." = "该应用原由另一 Apple 团队（%@）签名，已阻止跨账号自动覆盖，请手动重新导入 IPA。";
+"Automatic refresh paused because registering new Apple developer resources requires manual confirmation in Arca." = "自动续签已暂停：该操作需要向 Apple 账户写入新资源，请打开 Arca 手动确认。";
+"Signing plan requires manual review before continuing. Open Arca to inspect entitlements." = "签名计划包含需要确认的权限变更，请打开 Arca 查看后再继续。";
+"Installed by iOS before cancel took effect" = "取消生效前 iOS 已完成安装";
+"Installed by iOS before cancel took effect. Renewal archive updated." = "取消生效前 iOS 已完成安装，已同步更新续签存档。";
+"Some apps could not be refreshed automatically. Open Arca to review." = "部分应用未能自动续签，请打开 Arca 查看详情。";

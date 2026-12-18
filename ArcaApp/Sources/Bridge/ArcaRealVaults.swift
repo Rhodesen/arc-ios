@@ -135,7 +135,12 @@ enum ArcaPairingVault {
     }
 
     static func exists() -> Bool {
-        SecItemCopyMatching(query as CFDictionary, nil) != errSecItemNotFound
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
+    }
+
+    static func isLocked() -> Bool {
+        SecItemCopyMatching(query as CFDictionary, nil) == errSecInteractionNotAllowed
     }
 
     static func saveImported(_ bytes: Data) throws {
