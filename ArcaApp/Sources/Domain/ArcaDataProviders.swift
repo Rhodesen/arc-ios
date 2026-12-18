@@ -174,6 +174,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     func importPairingFile(url: URL, fromPicker: Bool)
     func runSelfPairing(host: String, port: String)
     func verifyLoopbackConnection(host: String, port: String, forceD13: Bool)
+    func exportPairingRecordFile() -> Result<URL, Error>
     func deletePairingRecord()
 
     // P05 Read-Only Developer Portal Resources

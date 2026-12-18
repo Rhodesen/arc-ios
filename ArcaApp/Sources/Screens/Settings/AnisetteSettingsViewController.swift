@@ -119,9 +119,9 @@ final class AnisetteSettingsViewController: UITableViewController {
         case .autoMode:
             return nil
         case .recommended:
-            return "此设备登录 Apple 时，由 Anisette 服务器为它作担保。Mac 服务器排在前面，Apple 接受度最高；自动模式优先选用历史上成功登录且健康的节点，延迟仅作同级参考。"
+            return "自动模式将优先选择稳定健康的节点。"
         case .custom:
-            return "向左滑动可删除自定义服务器。仅接受标准 HTTPS V3 地址。"
+            return "左滑删除自定义服务器。"
         case .more:
             return "新服务器会将此设备视为新设备，因此切换后需要清除本机会话并使用验证码重新登录。已登录状态下不会自动静默换服。"
         }
@@ -382,7 +382,7 @@ private final class AnisetteOtherServersViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        "以下为社区维护的 HTTPS Anisette V3 节点（已过滤明文 HTTP 节点），可作为主力节点的补充备用。"
+        nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

@@ -146,8 +146,11 @@ BUNDLE_ROOT="$WORK_DIR/bundle"
 APP="$BUNDLE_ROOT/Payload/Arca.app"
 mkdir -p "$APP"
 EXE="$APP/Arca"
+CONST_VALS="$WORK_DIR/Arca.swiftconstvalues"
 
-xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O \
+xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O -wmo \
+    -module-name Arca \
+    -Xfrontend -emit-const-values-path -Xfrontend "$CONST_VALS" \
     -file-prefix-map "$HOME=/build" -file-prefix-map "$WORK_DIR=/scratch" -file-prefix-map "$REPO_DIR=/src" \
     -import-objc-header "$ENGINE_DIR/Combined.h" \
     "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" \
@@ -174,54 +177,31 @@ fi
 
 echo "=== Extract AppIntents Metadata (Shortcuts: 刷新全部应用) ==="
 APPINTENTS_TOOL="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
-if [[ -n "$APPINTENTS_TOOL" ]]; then
-    CONST_DIR="$WORK_DIR/constvals"
-    mkdir -p "$CONST_DIR"
+if [[ -n "$APPINTENTS_TOOL" && -f "$CONST_VALS" ]]; then
     SRC_LIST="$WORK_DIR/swift-sources.txt"
     CONST_LIST="$WORK_DIR/swift-constvals.txt"
     printf '%s\n' "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" > "$SRC_LIST"
-    python3 - "$SRC_LIST" "$CONST_DIR" "$WORK_DIR/const-map.json" "$CONST_LIST" <<'PY'
-import json, sys
-from pathlib import Path
-src_list = [l.strip() for l in Path(sys.argv[1]).read_text().splitlines() if l.strip()]
-const_dir = Path(sys.argv[2])
-out_map = {}
-const_files = []
-for idx, src in enumerate(src_list):
-    cv = str(const_dir / f"f{idx}.swiftconstvalues")
-    out_map[src] = {"const-values": cv}
-    const_files.append(cv)
-Path(sys.argv[3]).write_text(json.dumps(out_map))
-Path(sys.argv[4]).write_text("\n".join(const_files) + "\n")
-PY
-    if xcrun --sdk iphoneos swiftc -typecheck -module-name Arca "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE \
-        -emit-const-values -output-file-map "$WORK_DIR/const-map.json" \
-        -import-objc-header "$ENGINE_DIR/Combined.h" \
-        "${ARCA_SWIFT_FILES[@]}" "${SHARED_SWIFT_FILES[@]}" \
+    printf '%s\n' "$CONST_VALS" > "$CONST_LIST"
+    SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+    TOOLCHAIN_DIR="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
+    XCODE_VER="$(xcodebuild -version | awk 'NR==1{print $2}')"
+    if "$APPINTENTS_TOOL" \
+        --output "$APP" \
+        --toolchain-dir "$TOOLCHAIN_DIR" \
+        --module-name Arca \
+        --sdk-root "$SDK_ROOT" \
+        --xcode-version "${XCODE_VER:-26.0}" \
+        --platform-family iOS \
+        --deployment-target 16.0 \
+        --target-triple arm64-apple-ios16.0 \
+        --binary-file "$EXE" \
+        --source-file-list "$SRC_LIST" \
+        --swift-const-vals-list "$CONST_LIST" \
+        --compile-time-extraction \
         > "$OUT_DIR/logs/appintents.log" 2>&1; then
-        SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
-        TOOLCHAIN_DIR="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
-        XCODE_VER="$(xcodebuild -version | awk 'NR==1{print $2}')"
-        if "$APPINTENTS_TOOL" \
-            --output "$APP" \
-            --toolchain-dir "$TOOLCHAIN_DIR" \
-            --module-name Arca \
-            --sdk-root "$SDK_ROOT" \
-            --xcode-version "${XCODE_VER:-26.0}" \
-            --platform-family iOS \
-            --deployment-target 16.0 \
-            --target-triple arm64-apple-ios16.0 \
-            --binary-file "$EXE" \
-            --source-file-list "$SRC_LIST" \
-            --swift-const-vals-list "$CONST_LIST" \
-            --compile-time-extraction \
-            >> "$OUT_DIR/logs/appintents.log" 2>&1; then
-            echo "AppIntents Metadata.appintents extracted PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
-        else
-            echo "AppIntents metadata extraction WARNING (see logs/appintents.log)" | tee -a "$OUT_DIR/logs/toolchain.txt"
-        fi
+        echo "AppIntents Metadata.appintents extracted PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
     else
-        echo "AppIntents const-values emission WARNING (see logs/appintents.log)" | tee -a "$OUT_DIR/logs/toolchain.txt"
+        echo "AppIntents metadata extraction WARNING (see logs/appintents.log)" | tee -a "$OUT_DIR/logs/toolchain.txt"
     fi
 fi
 

@@ -619,10 +619,10 @@ extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate
             case .paidDeveloper:
                 return "Apple Developer Program 签名有效期最长 1 年，且不受 3 个应用激活数量限制。"
             case .unknown:
-                return "正在同步开发者团队信息，下拉或稍候自动更新。"
+                return nil
             }
         }
-        return "退出登录仅清除本机钥匙串会话与本地认证材料，绝不撤销已有 Apple 开发证书。"
+        return nil
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

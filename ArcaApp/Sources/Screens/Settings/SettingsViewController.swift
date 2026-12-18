@@ -575,7 +575,7 @@ private final class SettingsAppearanceViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        "切换浅色或深色模式以检查色彩对比、分层表面与 Liquid Glass 自适应效果。"
+        nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -918,10 +918,7 @@ private final class SettingsCertificatesViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if let err = environment.realEngine?.lastResourceError {
-            return "最近一次只读查询失败：\(err)"
-        }
-        return "账户证书列表不证明本机持有对应私钥；仅标示「本机私钥已匹配」的证书可直接用于本地重签名。Arca 绝不撤销已有证书。"
+        environment.realEngine?.lastResourceError
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

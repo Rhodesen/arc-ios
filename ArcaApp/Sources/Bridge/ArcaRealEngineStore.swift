@@ -2097,6 +2097,23 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         )
     }
 
+    func exportPairingRecordFile() -> Result<URL, Error> {
+        let loaded = ArcaPairingVault.loadRecord()
+        guard let bytes = loaded.data, !bytes.isEmpty else {
+            return .failure(Issue("本机尚未保存可导出的 RPPairing 配对记录"))
+        }
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("arca-pair-export-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent("Arca.mobiledevicepairing")
+            try bytes.write(to: dest, options: .atomic)
+            return .success(dest)
+        } catch {
+            return .failure(Issue("配对文件导出失败"))
+        }
+    }
+
     func deletePairingRecord() {
         guard !pairingBusy else { return }
         _ = ArcaPairingVault.delete()

@@ -13,6 +13,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     private let hostField = UITextField()
     private let portField = UITextField()
     private var showAdvancedEndpoint = false
+    private var pendingExportDir: URL?
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -86,9 +87,12 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if let engine = environment.realEngine {
+            let detail = engine.pairingDetail
             switch section {
             case 0: return 3
-            case 1: return engine.pairingDetail.hasAnyRecord ? 4 : 3
+            case 1:
+                if detail.hasRPPairingRecord { return 5 }
+                return detail.hasAnyRecord ? 4 : 3
             default: return showAdvancedEndpoint ? 3 : 1
             }
         }
@@ -108,16 +112,12 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if let detail = environment.realEngine?.pairingDetail {
-            switch section {
-            case 0:
-                return detail.lastStatusText ?? "请开启 LocalDevVPN 或 Surge 本机回环后再检测连接。"
-            case 2 where showAdvancedEndpoint:
-                return "常规情况下保持 10.7.0.1 且端口留空即可自动发现本机服务（不可使用 62078）。"
-            default:
-                return nil
+            if section == 0, !environment.store.deviceState.isConnected {
+                return detail.lastStatusText
             }
+            return nil
         }
-        return section == 0 ? environment.store.deviceState.detailDescription : nil
+        return nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -157,25 +157,31 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = detail.isBusy ? .none : .default
-            cell.accessoryType = (indexPath.row == 3) ? .none : .disclosureIndicator
+            let action = pairingActions(for: detail)[indexPath.row]
+            cell.accessoryType = (action == .delete) ? .none : .disclosureIndicator
             var cfg = UIListContentConfiguration.cell()
-            switch indexPath.row {
-            case 0:
+            switch action {
+            case .importFile:
                 cfg.text = "导入配对文件"
                 cfg.image = UIImage(systemName: "doc.badge.plus")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
-            case 1:
+            case .exportFile:
+                cfg.text = "导出配对文件"
+                cfg.image = UIImage(systemName: "square.and.arrow.up")
+                cfg.imageProperties.tintColor = ArcaTheme.accent
+                cfg.textProperties.color = ArcaTheme.primaryText
+            case .verify:
                 cfg.text = detail.isBusy ? "正在检测连接…" : "检测本机回环连接"
                 cfg.image = UIImage(systemName: "antenna.radiowaves.left.and.right")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
-            case 2:
+            case .selfPair:
                 cfg.text = "本机自配对"
                 cfg.image = UIImage(systemName: "iphone.radiowaves.left.and.right")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
-            default:
+            case .delete:
                 cfg.text = "删除配对记录"
                 cfg.image = UIImage(systemName: "trash")
                 cfg.imageProperties.tintColor = ArcaTheme.errorStatus
@@ -237,15 +243,19 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         let port = portField.text ?? ""
         engine.updatePairingEndpoint(host: host, port: port)
 
-        switch indexPath.row {
-        case 0:
+        let actions = pairingActions(for: engine.pairingDetail)
+        guard actions.indices.contains(indexPath.row) else { return }
+        switch actions[indexPath.row] {
+        case .importFile:
             presentPairingDocumentPicker()
-        case 1:
+        case .exportFile:
+            presentPairingExport(engine: engine)
+        case .verify:
             engine.verifyLoopbackConnection(host: host, port: port, forceD13: true)
-        case 2:
+        case .selfPair:
             let alert = UIAlertController(
                 title: "执行本机自配对？",
-                message: "将通过本机回环发起配对并触发系统信任弹窗，配对记录仅保存在本机钥匙串。",
+                message: "将通过本机回环发起配对并触发系统信任弹窗。",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
@@ -253,7 +263,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 engine.runSelfPairing(host: host, port: port)
             })
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        case 3:
+        case .delete:
             let alert = UIAlertController(
                 title: "删除本机配对记录？",
                 message: "将清除本机钥匙串中的配对记录与 UDID 缓存，不影响 Apple 账户和证书。",
@@ -264,12 +274,47 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 engine.deletePairingRecord()
             })
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-        default:
-            break
+        }
+    }
+
+    private enum PairingActionRow {
+        case importFile, exportFile, verify, selfPair, delete
+    }
+
+    private func pairingActions(for detail: ArcaPairingDetailSnapshot) -> [PairingActionRow] {
+        var rows: [PairingActionRow] = [.importFile]
+        if detail.hasRPPairingRecord { rows.append(.exportFile) }
+        rows.append(.verify)
+        rows.append(.selfPair)
+        if detail.hasAnyRecord { rows.append(.delete) }
+        return rows
+    }
+
+    private func presentPairingExport(engine: ArcaRealEngineControlling) {
+        cleanupPendingExport()
+        switch engine.exportPairingRecordFile() {
+        case .success(let fileURL):
+            pendingExportDir = fileURL.deletingLastPathComponent()
+            ArcaTheme.lightImpactHaptic()
+            let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
+            picker.delegate = self
+            present(picker, animated: !UIAccessibility.isReduceMotionEnabled)
+        case .failure(let error):
+            let alert = UIAlertController(title: "无法导出", message: error.localizedDescription, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+
+    private func cleanupPendingExport() {
+        if let dir = pendingExportDir {
+            try? FileManager.default.removeItem(at: dir)
+            pendingExportDir = nil
         }
     }
 
     private func presentPairingDocumentPicker() {
+        cleanupPendingExport()
         var types: [UTType] = [.propertyList, .xml]
         if let custom = UTType("org.example.arca.mobiledevicepairing") { types.append(custom) }
         if let ext1 = UTType(filenameExtension: "mobiledevicepairing") { types.append(ext1) }
@@ -281,9 +326,20 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     }
 
     nonisolated func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
         Task { @MainActor in
+            if self.pendingExportDir != nil {
+                self.cleanupPendingExport()
+                ArcaTheme.successNotificationHaptic()
+                return
+            }
+            guard let url = urls.first else { return }
             self.environment.realEngine?.importPairingFile(url: url, fromPicker: true)
+        }
+    }
+
+    nonisolated func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        Task { @MainActor in
+            self.cleanupPendingExport()
         }
     }
 }

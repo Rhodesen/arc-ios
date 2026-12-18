@@ -94,15 +94,9 @@ final class AppIDsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         guard section == 1 else { return nil }
         if let err = environment.realEngine?.lastResourceError {
-            return "最近一次只读查询失败：\(err)"
+            return err
         }
-        if environment.realEngine != nil {
-            return "列表来自 Apple 开发者门户实时只读查询（下拉或点击右上角刷新）。不会擅自创建或删除 App ID。"
-        }
-        if environment.store.mode == .debugPreview {
-            return "当前列表为独立界面预览数据。"
-        }
-        return "尚未连接 P05 开发者资源服务。"
+        return nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
