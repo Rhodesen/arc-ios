@@ -399,3 +399,12 @@
 "≤ %lldd" = "≤ %lldd";
 "≤ 4d" = "≤ 4d";
 "≤ 6d" = "≤ 6d";
+
+"Connection verified at %@" = "Connection verified at %@";
+"Pairing Options" = "Pairing Options";
+"Connection & Records" = "Connection & Records";
+"Checking this iPhone…" = "Checking this iPhone…";
+"Test Again" = "Test Again";
+"Address updated. Test the new connection." = "Address updated. Test the new connection.";
+"Device operation in progress…" = "Device operation in progress…";
+"Pair this iPhone below or import a pairing file." = "Pair this iPhone below or import a pairing file.";

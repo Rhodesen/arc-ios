@@ -399,3 +399,12 @@
 "≤ %lldd" = "≤ %lld 天";
 "≤ 4d" = "≤ 4 天";
 "≤ 6d" = "≤ 6 天";
+
+"Connection verified at %@" = "连接测试通过 · %@";
+"Pairing Options" = "配对方式与文件";
+"Connection & Records" = "连接与记录";
+"Checking this iPhone…" = "正在验证本机连接…";
+"Test Again" = "再次测试";
+"Address updated. Test the new connection." = "地址已更新，请重新测试连接。";
+"Device operation in progress…" = "正在处理设备操作…";
+"Pair this iPhone below or import a pairing file." = "请在下方选择「本机配对」或导入配对文件。";
