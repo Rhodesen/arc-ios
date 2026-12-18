@@ -341,6 +341,8 @@ enum AppRenewalState: Equatable, Sendable {
 /// Real app icon seam: preserves original extracted bundle icons unmodified;
 /// preview symbols are strictly isolated to preview mode when no real app bundle exists.
 enum AppIconDescriptor: Equatable, Sendable {
+    static let unavailable = AppIconDescriptor.previewGlyph(name: "app", tintHex: 0x87919C, backdropHex: 0x2C343D)
+
     case iconFile(path: String)
     case previewGlyph(name: String, tintHex: Int, backdropHex: Int)
 }

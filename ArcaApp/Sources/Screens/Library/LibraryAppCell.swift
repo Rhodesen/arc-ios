@@ -16,6 +16,8 @@ final class LibraryAppCell: UICollectionViewCell {
     private let cardSurfaceView = UIView()
     private let iconContainer = UIView()
     private let iconView = UIImageView()
+    private var iconTask: Task<Void, Never>?
+    private var iconOwner: String?
     private let nameLabel = ArcaTheme.label(style: .headline, weight: .semibold, color: ArcaTheme.primaryText, lines: 1)
     private let expiryLabel = ArcaTheme.label(style: .subheadline, weight: .regular, color: ArcaTheme.secondaryText, lines: 1)
     private let renewButton = GraphiteProgressRenewButton()
@@ -36,6 +38,10 @@ final class LibraryAppCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        iconTask?.cancel()
+        iconTask = nil
+        iconOwner = nil
+        iconView.image = nil
         onRenewTap = nil
         onCancelRenewTap = nil
         isCurrentlyRenewing = false
@@ -133,6 +139,28 @@ final class LibraryAppCell: UICollectionViewCell {
         cardSurfaceView.layer.borderColor = ArcaTheme.hairlineBorder.resolvedColor(with: traitCollection).cgColor
     }
 
+    private func displayIcon(for item: InstalledAppItem) {
+        iconTask?.cancel()
+        iconTask = nil
+        let sameApp = iconOwner == item.id
+        iconOwner = item.id
+        if !sameApp { iconView.image = nil }
+        if sameApp, iconView.image != nil, case .previewGlyph = item.icon { return }
+        if let image = ArcaTheme.cachedLibraryIcon(item.icon) {
+            iconView.image = image
+        } else if let load = ArcaTheme.prewarmLibraryIcon(item.icon) {
+            iconTask = Task { [weak self] in
+                let image = await load.value
+                guard !Task.isCancelled, let self else { return }
+                if let image {
+                    self.iconView.image = image
+                } else if self.iconView.image == nil {
+                    self.iconView.image = ArcaTheme.cachedLibraryIcon(.unavailable)
+                }
+            }
+        }
+    }
+
     // MARK: - Configure
 
     func configure(
@@ -144,7 +172,7 @@ final class LibraryAppCell: UICollectionViewCell {
         self.onRenewTap = onRenew
         self.onCancelRenewTap = onCancelRenew
         nameLabel.text = item.name
-        iconView.image = ArcaTheme.resolveAppIcon(item.icon, size: 48)
+        displayIcon(for: item)
 
         let status = item.validityStatus()
 

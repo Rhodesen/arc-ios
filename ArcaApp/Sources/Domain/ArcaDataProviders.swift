@@ -155,6 +155,7 @@ protocol ArcaRealEngineControlling: AnyObject {
     // P04 Auth
     var authDetail: ArcaAuthDetailSnapshot { get }
     var twoFactorInfo: ArcaTwoFactorChallengeInfo? { get }
+    var manualAnisetteServerName: String? { get }
     var anisetteDirectory: ArcaAnisetteDirectorySnapshot { get }
     var suggestedFallbackServer: ArcaAnisetteServer? { get }
     func checkOriginBindingConflict(for origin: String) -> Bool

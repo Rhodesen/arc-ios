@@ -286,12 +286,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
         let items: [InstalledAppItem] = cached.apps.map { app in
             let validity: SigningValiditySource = app.expirationDate.map { .expirationDate($0) } ?? .unknown
-            let icon: AppIconDescriptor = {
-                if let p = app.iconPath, FileManager.default.fileExists(atPath: p) {
-                    return .iconFile(path: p)
-                }
-                return .previewGlyph(name: "app.fill", tintHex: 0xFFFFFF, backdropHex: 0x2C343D)
-            }()
+            let icon = ArcaManagedAppStore.cachedIcon(for: app.bundleID)
             let hint = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
                 ? "Arca 托管 · 可续签"
                 : "外部安装 · 导入 IPA 后可续签"
@@ -308,6 +303,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             )
         }
         installedApps = items
+        for app in items.prefix(8) { ArcaTheme.prewarmLibraryIcon(app.icon) }
         let activeLimit: Int? = (account.tier == .freePersonal) ? 3 : nil
         activeSlots = ActiveSlotQuota(activeCount: items.count, limitCount: activeLimit)
     }
@@ -1339,6 +1335,12 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             developerPortalLabel: authState.developerPortal.label,
             lastNote: lastAuthNote
         )
+    }
+
+    var manualAnisetteServerName: String? {
+        guard anisetteRegistry.selectionMode == .manual else { return nil }
+        let origin = anisetteRegistry.resolvedOrigin(savedSessionOrigin: authState.keychain.savedOrigin)
+        return anisetteRegistry.displayName(forOrigin: origin)
     }
 
     var anisetteDirectory: ArcaAnisetteDirectorySnapshot {
@@ -3308,7 +3310,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     let expiry = listed.expiryByBundleID[app.bundleID]
                     let validity: SigningValiditySource = expiry.map { .expirationDate($0) } ?? .unknown
                     let icon: AppIconDescriptor = app.iconPath.map { .iconFile(path: $0) }
-                        ?? .previewGlyph(name: "app.fill", tintHex: 0xFFFFFF, backdropHex: 0x2C343D)
+                        ?? ArcaManagedAppStore.cachedIcon(for: app.bundleID)
                     let hint = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
                         ? "Arca 托管 · 可续签"
                         : "本账户已装 · 导入 IPA 后可续签"

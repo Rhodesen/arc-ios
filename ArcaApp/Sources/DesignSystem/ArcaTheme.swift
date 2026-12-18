@@ -166,6 +166,42 @@ enum ArcaTheme {
         return cache
     }()
 
+    private static var pendingIcons: [String: Task<UIImage?, Never>] = [:]
+
+    private nonisolated static func decodeIcon(path: String, maxPixels: CGFloat) -> UIImage? {
+        guard let raw = UIImage(contentsOfFile: path) else { return nil }
+        if max(raw.size.width, raw.size.height) * raw.scale > maxPixels * 1.5,
+           let thumbnail = raw.preparingThumbnail(of: CGSize(width: maxPixels, height: maxPixels)) {
+            return thumbnail
+        }
+        return raw.preparingForDisplay() ?? raw
+    }
+
+    static func cachedLibraryIcon(_ descriptor: AppIconDescriptor) -> UIImage? {
+        guard case .iconFile(let path) = descriptor else { return resolveAppIcon(descriptor) }
+        return iconCache.object(forKey: "file:\(path):180" as NSString)
+    }
+
+    // Share the same background decode between startup and visible cells.
+    @discardableResult
+    static func prewarmLibraryIcon(_ descriptor: AppIconDescriptor) -> Task<UIImage?, Never>? {
+        guard case .iconFile(let path) = descriptor else { return nil }
+        if let task = pendingIcons[path] { return task }
+        let key = "file:\(path):180" as NSString
+        guard iconCache.object(forKey: key) == nil else { return nil }
+        let decode = Task.detached(priority: .userInitiated) {
+            decodeIcon(path: path, maxPixels: 180)
+        }
+        let task = Task { @MainActor in
+            let image = await decode.value
+            if let image { iconCache.setObject(image, forKey: key) }
+            pendingIcons[path] = nil
+            return image
+        }
+        pendingIcons[path] = task
+        return task
+    }
+
     static func resolveAppIcon(_ descriptor: AppIconDescriptor, size: CGFloat = 48) -> UIImage? {
         let px = Int(size.rounded())
         switch descriptor {
@@ -178,15 +214,7 @@ enum ArcaTheme {
             if let cached = iconCache.object(forKey: key) {
                 return cached
             }
-            guard let raw = UIImage(contentsOfFile: path) else { return nil }
-            let rawPx = max(raw.size.width * raw.scale, raw.size.height * raw.scale)
-            let decoded: UIImage
-            if rawPx > maxPixels * 1.5 {
-                let target = CGSize(width: maxPixels, height: maxPixels)
-                decoded = raw.preparingThumbnail(of: target) ?? raw.preparingForDisplay() ?? raw
-            } else {
-                decoded = raw.preparingForDisplay() ?? raw
-            }
+            guard let decoded = decodeIcon(path: path, maxPixels: maxPixels) else { return nil }
             iconCache.setObject(decoded, forKey: key)
             return decoded
         case .previewGlyph(let name, let tintHex, let backdropHex):

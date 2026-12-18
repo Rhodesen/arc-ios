@@ -9,6 +9,9 @@ final class SettingsViewController: UITableViewController {
     private weak var coordinator: ArcaCoordinator?
     private var observerID: UUID?
     private var autoRefreshObserverID: UUID?
+    private var rowGroups: [[RowSpec]] = []
+    private var displayedAccount: AccountSnapshot = .signedOut
+    private var needsUpdate = false
 
     private enum Section: Int, CaseIterable {
         case account
@@ -81,12 +84,63 @@ final class SettingsViewController: UITableViewController {
         tableView.register(SettingsAccountCardCell.self, forCellReuseIdentifier: SettingsAccountCardCell.reuseID)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingsNativeRow")
 
+        displayedAccount = environment.store.account
+        rowGroups = Section.allCases.map { rows(for: $0) }
         observerID = environment.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.scheduleUpdate()
         }
         autoRefreshObserverID = ArcaAutoRefreshManager.shared.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.scheduleUpdate()
         }
+    }
+
+    // Coalesce progress notifications. Keep the table stable throughout a gesture.
+    private func scheduleUpdate() {
+        guard !needsUpdate else { return }
+        needsUpdate = true
+        flushAfterScroll()
+    }
+
+    private func flushAfterScroll() {
+        guard needsUpdate else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            self.applyPendingUpdate()
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        applyPendingUpdate()
+    }
+
+    override func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { flushAfterScroll() }
+    }
+
+    override func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        flushAfterScroll()
+    }
+
+    private func applyPendingUpdate() {
+        guard needsUpdate, !tableView.isDragging, !tableView.isDecelerating else { return }
+        needsUpdate = false
+        let previous = rowGroups
+        let previousAccount = displayedAccount
+        displayedAccount = environment.store.account
+        rowGroups = Section.allCases.map { rows(for: $0) }
+        // Switching data providers can insert or remove the server row.
+        guard previous.map(\.count) == rowGroups.map(\.count) else {
+            tableView.reloadData()
+            return
+        }
+        let changed = (tableView.indexPathsForVisibleRows ?? []).filter { path in
+            if path.section == Section.account.rawValue { return previousAccount != displayedAccount }
+            let old = previous[path.section][path.row]
+            let new = rowGroups[path.section][path.row]
+            return old.detail != new.detail || old.title != new.title
+        }
+        if !changed.isEmpty { tableView.reconfigureRows(at: changed) }
     }
 
     @objc private func closeTapped() {
@@ -145,10 +199,8 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
             ]
-            if let dir = environment.realEngine?.anisetteDirectory {
-                let anisetteDetail = (dir.selectionMode == .auto)
-                    ? L("Auto")
-                    : dir.activeDisplayName
+            if let engine = environment.realEngine {
+                let anisetteDetail = engine.manualAnisetteServerName ?? L("Auto")
                 deviceRows.append(
                     RowSpec(
                         title: L("Anisette Server"),
@@ -337,7 +389,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard let sec = Section(rawValue: section) else { return 0 }
         if sec == .account { return 1 }
-        return rows(for: sec).count
+        return rowGroups[sec.rawValue].count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -356,21 +408,11 @@ final class SettingsViewController: UITableViewController {
         guard let sec = Section(rawValue: indexPath.section) else { return UITableViewCell() }
         if sec == .account {
             let cell = tableView.dequeueReusableCell(withIdentifier: SettingsAccountCardCell.reuseID, for: indexPath) as! SettingsAccountCardCell
-            let authStatusNote: String?
-            if let auth = environment.realEngine?.authDetail {
-                authStatusNote = auth.isVerifiedOnline ? "已在线验证" : (auth.hasSavedSession ? "本地已保存（可按需在线验证）" : "未登录")
-            } else {
-                authStatusNote = nil
-            }
-            cell.configure(
-                account: environment.store.account,
-                isPreviewMode: environment.store.mode == .debugPreview,
-                realAuthStatusNote: authStatusNote
-            )
+            cell.configure(account: displayedAccount)
             return cell
         }
 
-        let spec = rows(for: sec)[indexPath.row]
+        let spec = rowGroups[sec.rawValue][indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "SettingsNativeRow", for: indexPath)
         var cfg = UIListContentConfiguration.valueCell()
         cfg.text = spec.title
@@ -445,7 +487,7 @@ final class SettingsViewController: UITableViewController {
             coordinator?.showAccountLogin(from: navigationController)
             return
         }
-        rows(for: sec)[indexPath.row].action()
+        rowGroups[sec.rawValue][indexPath.row].action()
     }
 }
 
@@ -519,7 +561,7 @@ private final class SettingsAccountCardCell: UITableViewCell {
         fatalError("Programmatic UIKit only")
     }
 
-    func configure(account: AccountSnapshot, isPreviewMode: Bool, realAuthStatusNote: String? = nil) {
+    func configure(account: AccountSnapshot) {
         avatarContainer.layer.cornerRadius = 24
         titleLabel.numberOfLines = 1
         subtitleLabel.numberOfLines = 1

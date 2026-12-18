@@ -19,7 +19,6 @@ struct ArcaCachedInstalledAppRecord: Codable, Equatable, Sendable {
     let version: String
     let expirationDate: Date?
     let teamName: String
-    let iconPath: String?
 }
 
 struct ArcaCachedInstalledAppsSnapshot: Codable, Equatable, Sendable {
@@ -140,14 +139,24 @@ enum ArcaManagedAppStore {
 
     // MARK: - Cold-Start Real Installed Apps Cache (Never Fabricated)
 
+    // Match p06_install.rs sanitize_icon_filename. Older snapshots may carry an
+    // absolute iconPath from a previous container. Codable ignores that field.
+    static func cachedIcon(for bundleID: String) -> AppIconDescriptor {
+        let filename = String(bundleID.unicodeScalars.map { scalar -> Character in
+            let c = Character(scalar)
+            return scalar.isASCII && (c.isLetter || c.isNumber || "._-".contains(c)) ? c : "_"
+        }) + ".png"
+        let url = ArcaP06DeviceBridge.iconCacheDirectory.appendingPathComponent(filename)
+        if FileManager.default.fileExists(atPath: url.path) {
+            return .iconFile(path: url.path)
+        }
+        return .unavailable
+    }
+
     static func saveCachedInstalledApps(_ items: [InstalledAppItem]) {
         let records: [ArcaCachedInstalledAppRecord] = items.map { item in
             let exp: Date? = {
                 if case .expirationDate(let d) = item.validitySource { return d }
-                return nil
-            }()
-            let iconPath: String? = {
-                if case .iconFile(let path) = item.icon { return path }
                 return nil
             }()
             return ArcaCachedInstalledAppRecord(
@@ -155,8 +164,7 @@ enum ArcaManagedAppStore {
                 name: item.name,
                 version: item.version,
                 expirationDate: exp,
-                teamName: item.teamName,
-                iconPath: iconPath
+                teamName: item.teamName
             )
         }
         let snapshot = ArcaCachedInstalledAppsSnapshot(syncedAt: Date(), apps: records)
