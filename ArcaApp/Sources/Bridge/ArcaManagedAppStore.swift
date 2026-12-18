@@ -27,6 +27,28 @@ struct ArcaCachedInstalledAppsSnapshot: Codable, Equatable, Sendable {
     let apps: [ArcaCachedInstalledAppRecord]
 }
 
+struct ArcaCachedAppIDEntry: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let identifier: String
+    let expirationDate: Date?
+}
+
+struct ArcaCachedCertEntry: Codable, Equatable, Sendable {
+    let name: String
+    let expirationDate: Date?
+    let hasLocalPrivateKey: Bool
+}
+
+struct ArcaCachedDevResourcesSnapshot: Codable, Equatable, Sendable {
+    let adsidHash: String
+    let syncedAt: Date
+    let used: Int?
+    let limit: Int?
+    let appIDs: [ArcaCachedAppIDEntry]
+    let certs: [ArcaCachedCertEntry]
+}
+
 enum ArcaManagedAppStore {
     private static var arcaSupportDir: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -40,6 +62,10 @@ enum ArcaManagedAppStore {
 
     private static var installedCacheURL: URL {
         arcaSupportDir.appendingPathComponent("installed_apps_cache.json")
+    }
+
+    private static var devResourcesCacheURL: URL {
+        arcaSupportDir.appendingPathComponent("dev_resources_cache.json")
     }
 
     private static func folder(forBundleID bundleID: String) -> URL {
@@ -155,6 +181,56 @@ enum ArcaManagedAppStore {
 
     static func clearCachedInstalledApps() {
         try? FileManager.default.removeItem(at: installedCacheURL)
+    }
+
+    // MARK: - Cold-Start Real Developer Resources Cache (App IDs & Certificates, Never Fabricated)
+
+    static func saveCachedDevResources(
+        adsidHash: String,
+        quota: AppIDQuotaSnapshot,
+        certificates: [CertificateSummary]
+    ) {
+        let snap = ArcaCachedDevResourcesSnapshot(
+            adsidHash: adsidHash,
+            syncedAt: Date(),
+            used: quota.used,
+            limit: quota.limit,
+            appIDs: quota.records.map {
+                ArcaCachedAppIDEntry(id: $0.id, name: $0.name, identifier: $0.identifier, expirationDate: $0.expirationDate)
+            },
+            certs: certificates.map {
+                ArcaCachedCertEntry(name: $0.name, expirationDate: $0.expirationDate, hasLocalPrivateKey: $0.hasLocalPrivateKey)
+            }
+        )
+        let fm = FileManager.default
+        try? fm.createDirectory(at: arcaSupportDir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableDir = arcaSupportDir
+        try? mutableDir.setResourceValues(values)
+        if let data = try? JSONEncoder().encode(snap) {
+            try? data.write(to: devResourcesCacheURL, options: .atomic)
+        }
+    }
+
+    static func loadCachedDevResources(adsidHash: String) -> (quota: AppIDQuotaSnapshot, certificates: [CertificateSummary])? {
+        guard let data = try? Data(contentsOf: devResourcesCacheURL),
+              let snap = try? JSONDecoder().decode(ArcaCachedDevResourcesSnapshot.self, from: data),
+              snap.adsidHash == adsidHash else {
+            return nil
+        }
+        let records = snap.appIDs.map {
+            AppIDRecord(id: $0.id, name: $0.name, identifier: $0.identifier, expirationDate: $0.expirationDate)
+        }
+        let quota = AppIDQuotaSnapshot(used: snap.used, limit: snap.limit, records: records)
+        let certs = snap.certs.map {
+            CertificateSummary(name: $0.name, expirationDate: $0.expirationDate, hasLocalPrivateKey: $0.hasLocalPrivateKey)
+        }
+        return (quota, certs)
+    }
+
+    static func clearCachedDevResources() {
+        try? FileManager.default.removeItem(at: devResourcesCacheURL)
     }
 }
 #endif

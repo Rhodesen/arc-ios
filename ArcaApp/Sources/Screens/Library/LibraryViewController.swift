@@ -32,6 +32,8 @@ final class LibraryViewController: UIViewController {
     private var lastRenderedCanRenew: Bool = false
     private var lastRenderedSignedIn: Bool = false
     private var hasAppliedInitialSnapshot = false
+    private var pendingPullRefresh = false
+    private var shouldEndRefreshAfterDrag = false
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -172,25 +174,48 @@ final class LibraryViewController: UIViewController {
         if environment.realEngine != nil {
             let refresh = UIRefreshControl()
             refresh.tintColor = ArcaTheme.accent
-            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
+            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .primaryActionTriggered)
             cv.refreshControl = refresh
         }
         return cv
     }
 
     @objc private func pullToRefreshTriggered() {
-        ArcaTheme.lightImpactHaptic()
-        guard let engine = environment.realEngine else {
-            collectionView.refreshControl?.endRefreshing()
+        // Wait for user to release finger at full pull threshold (prevents hair-trigger refresh & UIRefreshControl wedging).
+        if collectionView.isDragging {
+            pendingPullRefresh = true
             return
         }
+        executePullRefreshIfReady()
+    }
+
+    private func executePullRefreshIfReady() {
+        pendingPullRefresh = false
+        guard let engine = environment.realEngine else {
+            endRefreshControlSafely()
+            return
+        }
+        ArcaTheme.lightImpactHaptic()
         engine.refreshInstalledApps(silent: false)
-        // If not paired (refresh returns immediately without starting async listing), stop spinner promptly.
         if !engine.isListingApps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.collectionView.refreshControl?.endRefreshing()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.endRefreshControlSafely()
             }
         }
+    }
+
+    private func endRefreshControlSafely() {
+        guard let rc = collectionView.refreshControl, rc.isRefreshing else {
+            shouldEndRefreshAfterDrag = false
+            return
+        }
+        // Never call endRefreshing() while user's finger is still dragging — that wedges UIRefreshControl on iOS!
+        if collectionView.isDragging {
+            shouldEndRefreshAfterDrag = true
+            return
+        }
+        shouldEndRefreshAfterDrag = false
+        rc.endRefreshing()
     }
 
     private func configureDataSource() {
@@ -247,9 +272,9 @@ final class LibraryViewController: UIViewController {
 
     private func refreshAll(animating: Bool) {
         syncBarButtonsWithCapsule(animated: animating)
-        if let rc = collectionView.refreshControl, rc.isRefreshing,
+        if !pendingPullRefresh,
            environment.realEngine?.isListingApps != true {
-            rc.endRefreshing()
+            endRefreshControlSafely()
         }
 
         let apps = environment.store.installedApps
@@ -296,6 +321,29 @@ final class LibraryViewController: UIViewController {
 // MARK: - Strict Interaction Rules (No tap navigation; Long-press context menu only)
 
 extension LibraryViewController: UICollectionViewDelegate {
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if pendingPullRefresh {
+            let pullDistance = -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
+            if pullDistance >= 68 {
+                executePullRefreshIfReady()
+            } else {
+                // User slid back up without committing to an intentional pull -> cancel cleanly
+                pendingPullRefresh = false
+                collectionView.refreshControl?.endRefreshing()
+            }
+            return
+        }
+        if shouldEndRefreshAfterDrag {
+            endRefreshControlSafely()
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if shouldEndRefreshAfterDrag {
+            endRefreshControlSafely()
+        }
+    }
+
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool {
         false
     }

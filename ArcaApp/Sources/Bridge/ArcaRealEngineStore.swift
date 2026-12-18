@@ -218,7 +218,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     email: resolvedEmail,
                     tier: tier
                 )
-                lastAuthNote = "本机会话已就绪（复用钥匙串令牌，冷启动免重登）"
+                if let cachedDev = ArcaManagedAppStore.loadCachedDevResources(adsidHash: shortHash(adsid)) {
+                    appIDQuota = cachedDev.quota
+                    certificates = cachedDev.certificates
+                }
+                lastAuthNote = "本机会话已就绪（冷启动 0 网络，复用钥匙串令牌）"
             } else {
                 account = .signedOut
                 lastAuthNote = "本机会话字段不完整，请重新登录"
@@ -411,7 +415,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         guard !hasCheckedLaunch else { return }
         hasCheckedLaunch = true
         hydrateLocalPairingState()
-        probeBoundAnisetteSilently()
+        // Zero Anisette / Zero Apple network on normal cold start (matches SideStore local-first model).
+        // Only perform a one-time silent team sync if upgrading from an older session missing Team ID.
         if account.isSignedIn && (account.teamID == nil || account.tier == .unknown) {
             syncAccountProfileSilently()
         }
@@ -1492,6 +1497,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             resourceCache.invalidate(vault: signingVault)
             Self.clearAccountProfile()
             ArcaManagedAppStore.clearCachedInstalledApps()
+            ArcaManagedAppStore.clearCachedDevResources()
             authState.applySessionCleared()
             account = .signedOut
             appIDQuota = .unavailable
@@ -2206,6 +2212,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                     self.lastResourceError = nil
                     self.certificates = parsedCerts
                     self.appIDQuota = quota
+                    ArcaManagedAppStore.saveCachedDevResources(
+                        adsidHash: shortHash(adsid),
+                        quota: quota,
+                        certificates: parsedCerts
+                    )
                     let resolvedEmail = self.lastVerifiedEmail ?? self.account.email
                     self.lastVerifiedTeamName = teamName
                     self.lastVerifiedTeamID = teamID
