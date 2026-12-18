@@ -1,4 +1,5 @@
 #if ARCA_REAL_ENGINE
+import CryptoKit
 import Foundation
 
 /// Local archive of Arca-installed IPA sources (`Application Support/Arca/ManagedApps/`).
@@ -11,6 +12,8 @@ struct ArcaManagedAppArchive: Codable, Equatable, Sendable {
     let excludedExtensionFolders: [String]
     let allowDegradations: Bool
     let archivedAt: Date
+    var generation: UUID?
+    var sha256: String?
 }
 
 struct ArcaCachedInstalledAppRecord: Codable, Equatable, Sendable {
@@ -67,15 +70,25 @@ enum ArcaManagedAppStore {
         arcaSupportDir.appendingPathComponent("dev_resources_cache.json")
     }
 
+    private static let archiveLock = NSLock()
+
     private static func folder(forBundleID bundleID: String) -> URL {
         let safe = bundleID.map { ch -> Character in
             (ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "-" || ch == "_")) ? ch : "_"
         }
-        return rootDir.appendingPathComponent(String(safe), isDirectory: true)
+        let name = String(safe)
+        let sanitized = ["", ".", ".."].contains(name) ? "_invalid" : name
+        return rootDir.appendingPathComponent(sanitized, isDirectory: true)
     }
 
-    static func ipaURL(forBundleID bundleID: String) -> URL {
-        folder(forBundleID: bundleID).appendingPathComponent("source.ipa")
+    static func sha256Hex(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private static func manifestURL(forBundleID bundleID: String) -> URL {
@@ -83,21 +96,27 @@ enum ArcaManagedAppStore {
     }
 
     static func hasArchive(forBundleID bundleID: String) -> Bool {
-        FileManager.default.fileExists(atPath: ipaURL(forBundleID: bundleID).path)
-            && FileManager.default.fileExists(atPath: manifestURL(forBundleID: bundleID).path)
+        loadArchive(forBundleID: bundleID) != nil
     }
 
     static func loadArchive(forBundleID bundleID: String) -> (manifest: ArcaManagedAppArchive, ipaURL: URL)? {
         let mURL = manifestURL(forBundleID: bundleID)
-        let iURL = ipaURL(forBundleID: bundleID)
-        guard FileManager.default.fileExists(atPath: iURL.path),
-              let data = try? Data(contentsOf: mURL),
-              let manifest = try? JSONDecoder().decode(ArcaManagedAppArchive.self, from: data) else {
+        guard let data = try? Data(contentsOf: mURL),
+              let manifest = try? JSONDecoder().decode(ArcaManagedAppArchive.self, from: data),
+              manifest.mappedBundleID == bundleID else {
+            return nil
+        }
+        let filename = manifest.generation.map { "\($0.uuidString).ipa" } ?? "source.ipa"
+        let iURL = folder(forBundleID: bundleID).appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: iURL.path) else {
             return nil
         }
         return (manifest, iURL)
     }
 
+    /// Atomically publishes a new IPA archive generation:
+    /// copies to `<generation>.ipa`, verifies streaming SHA-256 matches the source,
+    /// atomically swaps `manifest.json`, and ONLY THEN deletes the previous IPA generation.
     static func saveArchive(
         fromIPA sourceIPA: URL,
         mappedBundleID: String,
@@ -106,6 +125,9 @@ enum ArcaManagedAppStore {
         excludedExtensionFolders: Set<String>,
         allowDegradations: Bool
     ) throws {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+
         let fm = FileManager.default
         let dir = folder(forBundleID: mappedBundleID)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -115,11 +137,23 @@ enum ArcaManagedAppStore {
         var mutableDir = dir
         try? mutableDir.setResourceValues(values)
 
-        let destIPA = ipaURL(forBundleID: mappedBundleID)
-        if fm.fileExists(atPath: destIPA.path) {
-            try fm.removeItem(at: destIPA)
+        let sourceDigest = try sha256Hex(of: sourceIPA)
+        let previous = loadArchive(forBundleID: mappedBundleID)
+        let generation = UUID()
+        let destIPA = dir.appendingPathComponent("\(generation.uuidString).ipa")
+
+        var published = false
+        defer {
+            if !published {
+                try? fm.removeItem(at: destIPA)
+            }
         }
+
         try fm.copyItem(at: sourceIPA, to: destIPA)
+        let copiedDigest = try sha256Hex(of: destIPA)
+        guard copiedDigest == sourceDigest else {
+            throw Issue(L("Archive integrity check failed after copy. Please keep the original IPA."))
+        }
 
         let manifest = ArcaManagedAppArchive(
             mappedBundleID: mappedBundleID,
@@ -127,13 +161,22 @@ enum ArcaManagedAppStore {
             displayName: displayName,
             excludedExtensionFolders: Array(excludedExtensionFolders).sorted(),
             allowDegradations: allowDegradations,
-            archivedAt: Date()
+            archivedAt: Date(),
+            generation: generation,
+            sha256: copiedDigest
         )
         let data = try JSONEncoder().encode(manifest)
         try data.write(to: manifestURL(forBundleID: mappedBundleID), options: .atomic)
+        published = true
+
+        if let previous, previous.ipaURL != destIPA {
+            try? fm.removeItem(at: previous.ipaURL)
+        }
     }
 
     static func removeArchive(forBundleID bundleID: String) {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
         try? FileManager.default.removeItem(at: folder(forBundleID: bundleID))
     }
 

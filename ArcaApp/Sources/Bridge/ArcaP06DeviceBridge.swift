@@ -271,18 +271,68 @@ enum ArcaP06DeviceBridge {
         }
     }
 
-    static func errorMessage(for code: Int32) -> String {
+    static func takeLastErrorDetail() -> String? {
+        guard let rawPtr = arca_p6_last_error() else { return nil }
+        defer { arca_free(rawPtr) }
+        let text = String(cString: rawPtr).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    static func errorMessage(for code: Int32, detail: String? = nil) -> String {
+        let rawDetail = detail ?? takeLastErrorDetail()
+        let lower = (rawDetail ?? "").lowercased()
+
+        if code == 16 || code == 15 || code == 17, let rawDetail, !rawDetail.isEmpty {
+            if lower.contains("maximumfreeapplimit")
+                || lower.contains("maximum number of installed apps")
+                || lower.contains("0xe800801c")
+                || lower.contains("free provisioning profile has already been used") {
+                return L("Free Apple Account 3-app active limit reached. Uninstall one sideloaded app and try again.")
+            }
+            if lower.contains("developermode") || lower.contains("developer mode") {
+                return L("Developer Mode is off on this iPhone. Enable it in Settings > Privacy & Security > Developer Mode.")
+            }
+            if lower.contains("deviceosversiontoolow") || lower.contains("minimumosversion") {
+                return L("This app requires a newer iOS version than this iPhone.")
+            }
+            if lower.contains("incorrectarchitecture") || lower.contains("unsupportedarchitecture") {
+                return L("This IPA does not support this iPhone's CPU architecture.")
+            }
+            if lower.contains("insufficientspace") || lower.contains("no space left") || lower.contains("enospc") {
+                return L("Not enough free storage on this iPhone to install this IPA.")
+            }
+            if lower.contains("mismatchedapplicationidentifierentitlement")
+                || lower.contains("applicationverificationfailed")
+                || lower.contains("0xe8008015")
+                || lower.contains("0xe8008016")
+                || lower.contains("0xe8008017")
+                || lower.contains("invalid signature") {
+                return L("iOS rejected the app signature or entitlements (%@). Try removing app extensions or re-signing with a fresh profile.", String(rawDetail.prefix(120)))
+            }
+            if lower.contains("packageinspectionfailed") || lower.contains("malformed") {
+                return L("The IPA package is corrupted or incomplete (%@).", String(rawDetail.prefix(120)))
+            }
+            if lower.contains("bundleidentifiernotfound") {
+                return L("This app is no longer installed on this iPhone.")
+            }
+        }
+
+        let base: String
         switch code {
-        case 0: return "完成"
-        case 2: return "设备安装通道超时，请确认回环 VPN 在线后重试"
-        case 3: return "已取消"
-        case 13: return "无法读取本机已装应用列表（installation_proxy 连接失败）"
-        case 14: return "无法读取本地已签名 IPA 文件"
-        case 15: return "AFC 文件传输到设备 PublicStaging 失败，请检查剩余空间与回环连接"
-        case 16: return "系统 installd 拒绝安装（请检查是否已达免费账户 3 个激活应用上限、开发者模式是否开启或描述文件是否有效）"
-        case 17: return "系统 misagent 拒绝更新描述文件（可能原证书已失效或已彻底过期，建议导入原 IPA 重新签名安装）"
+        case 0: return L("Completed")
+        case 2: base = L("Device install tunnel timed out. Verify your loopback VPN is active and retry.")
+        case 3: return L("Cancelled")
+        case 13: base = L("Could not read installed apps (installation_proxy connection failed).")
+        case 14: base = L("Could not read the local signed IPA file.")
+        case 15: base = L("AFC transfer to PublicStaging failed. Check free storage and loopback VPN.")
+        case 16: base = L("iOS installd rejected the installation. Check the 3-app limit, Developer Mode, or app extensions.")
+        case 17: base = L("iOS misagent rejected the provisioning profile update. Try importing the original IPA to re-sign.")
         default: return RPEndpoint.message(for: code, isPairing: false)
         }
+        if let rawDetail, !rawDetail.isEmpty {
+            return "\(base) (\(String(rawDetail.prefix(140))))"
+        }
+        return base
     }
 }
 #endif

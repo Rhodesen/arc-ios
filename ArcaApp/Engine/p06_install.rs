@@ -16,11 +16,37 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{net::TcpStream, time::timeout};
+
+static LAST_P6_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn clear_last_error() {
+    if let Ok(mut g) = LAST_P6_ERROR.lock() {
+        *g = None;
+    }
+}
+
+fn set_last_error(raw: String) {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(512)
+        .collect();
+    let trimmed = cleaned.trim().to_owned();
+    if !trimmed.is_empty() {
+        if let Ok(mut g) = LAST_P6_ERROR.lock() {
+            *g = Some(trimmed);
+        }
+    }
+}
+
+pub fn take_last_error() -> Option<String> {
+    LAST_P6_ERROR.lock().ok().and_then(|mut g| g.take())
+}
 
 pub struct ListedAppInfo {
     pub bundle_id: String,
@@ -257,6 +283,7 @@ pub fn install_ipa_blocking(
     ctx_addr: usize,
     progress: P6ProgressFn,
 ) -> i32 {
+    clear_last_error();
     let ip = Ipv4Addr::from(ip_raw);
     if !valid_peer(ip, port) {
         return 4;
@@ -287,31 +314,58 @@ pub fn install_ipa_blocking(
                 let res = timeout(Duration::from_secs(300), async {
                     let (mut handle, mut services) = open_rsd_tunnel(peer, key).await?;
 
-                    // 1. Stream IPA into PublicStaging via AFC in 256 KiB chunks
-                    let mut afc: AfcClient =
-                        services.connect(&mut handle).await.map_err(|_| 15)?;
+                    // 1. Stream IPA into PublicStaging via AFC in 1 MiB chunks & prune stale Arca-*.ipa leftovers (>30 min)
+                    let mut afc: AfcClient = services.connect(&mut handle).await.map_err(|e| {
+                        set_last_error(format!("afc connect: {e}"));
+                        15
+                    })?;
                     let _ = afc.mk_dir("PublicStaging").await;
                     let stamp = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map(|d| d.as_millis())
                         .unwrap_or(0);
+                    if let Ok(entries) = afc.list_dir("PublicStaging").await {
+                        let stale_cutoff = stamp.saturating_sub(30 * 60 * 1000);
+                        for name in entries {
+                            if let Some(ts_str) = name
+                                .strip_prefix("Arca-")
+                                .and_then(|s| s.strip_suffix(".ipa"))
+                            {
+                                if let Ok(ts) = ts_str.parse::<u128>() {
+                                    if ts > 0 && ts < stale_cutoff {
+                                        let _ = afc.remove(&format!("PublicStaging/{name}")).await;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let remote_path = format!("PublicStaging/Arca-{stamp}.ipa");
 
-                    let mut file = File::open(&ipa_owned).map_err(|_| 14)?;
+                    let mut file = File::open(&ipa_owned).map_err(|e| {
+                        set_last_error(format!("open ipa: {e}"));
+                        14
+                    })?;
                     let mut fd = afc
                         .open(&remote_path, AfcFopenMode::WrOnly)
                         .await
-                        .map_err(|_| 15)?;
+                        .map_err(|e| {
+                            set_last_error(format!("afc open: {e}"));
+                            15
+                        })?;
 
-                    let mut buf = vec![0u8; 256 * 1024];
+                    let mut buf = vec![0u8; 1024 * 1024];
                     let mut sent: u64 = 0;
                     let mut last_pct: i32 = -1;
                     loop {
-                        let n = file.read(&mut buf).map_err(|_| 14)?;
+                        let n = file.read(&mut buf).map_err(|e| {
+                            set_last_error(format!("read ipa: {e}"));
+                            14
+                        })?;
                         if n == 0 {
                             break;
                         }
-                        if fd.write_entire(&buf[..n]).await.is_err() {
+                        if let Err(e) = fd.write_entire(&buf[..n]).await {
+                            set_last_error(format!("afc write: {e}"));
                             let _ = fd.close().await;
                             let _ = afc.remove(&remote_path).await;
                             return Err(15);
@@ -327,7 +381,8 @@ pub fn install_ipa_blocking(
                             }
                         }
                     }
-                    if fd.close().await.is_err() {
+                    if let Err(e) = fd.close().await {
+                        set_last_error(format!("afc close: {e}"));
                         let _ = afc.remove(&remote_path).await;
                         return Err(15);
                     }
@@ -335,7 +390,8 @@ pub fn install_ipa_blocking(
                     // 2. Install or Upgrade via InstallationProxyClient with live progress callback
                     let mut inst: InstallationProxyClient = match services.connect(&mut handle).await {
                         Ok(c) => c,
-                        Err(_) => {
+                        Err(e) => {
+                            set_last_error(format!("instproxy connect: {e}"));
                             let _ = afc.remove(&remote_path).await;
                             return Err(16);
                         }
@@ -378,7 +434,10 @@ pub fn install_ipa_blocking(
                     if cancelled.load(Ordering::SeqCst) {
                         return Err(3);
                     }
-                    install_res.map_err(|_| 16)?;
+                    install_res.map_err(|e| {
+                        set_last_error(format!("{e}"));
+                        16
+                    })?;
                     Ok::<(), i32>(())
                 })
                 .await;
@@ -405,6 +464,7 @@ pub fn uninstall_app_blocking(
     ctx_addr: usize,
     progress: P6ProgressFn,
 ) -> i32 {
+    clear_last_error();
     let ip = Ipv4Addr::from(ip_raw);
     if !valid_peer(ip, port) {
         return 4;
@@ -430,7 +490,10 @@ pub fn uninstall_app_blocking(
                 let res = timeout(Duration::from_secs(90), async {
                     let (mut handle, mut services) = open_rsd_tunnel(peer, key).await?;
                     let mut inst: InstallationProxyClient =
-                        services.connect(&mut handle).await.map_err(|_| 16)?;
+                        services.connect(&mut handle).await.map_err(|e| {
+                            set_last_error(format!("instproxy connect: {e}"));
+                            16
+                        })?;
                     inst.uninstall_with_callback(
                         bid,
                         None,
@@ -440,7 +503,10 @@ pub fn uninstall_app_blocking(
                         (ctx_addr, progress),
                     )
                     .await
-                    .map_err(|_| 16)?;
+                    .map_err(|e| {
+                        set_last_error(format!("{e}"));
+                        16
+                    })?;
                     Ok::<(), i32>(())
                 })
                 .await;
@@ -521,6 +587,7 @@ pub fn replace_profiles_blocking(
     profiles_to_install: Vec<Vec<u8>>,
     uuids_to_remove: Vec<String>,
 ) -> i32 {
+    clear_last_error();
     let ip = Ipv4Addr::from(ip_raw);
     if !valid_peer(ip, port) || profiles_to_install.is_empty() {
         return 4;
@@ -545,12 +612,18 @@ pub fn replace_profiles_blocking(
                 let res = timeout(Duration::from_secs(45), async {
                     let (mut handle, mut services) = open_rsd_tunnel(peer, key).await?;
                     let mut mis: MisagentClient =
-                        services.connect(&mut handle).await.map_err(|_| 17)?;
+                        services.connect(&mut handle).await.map_err(|e| {
+                            set_last_error(format!("misagent connect: {e}"));
+                            17
+                        })?;
                     for prof in profiles_to_install {
                         if prof.is_empty() {
                             return Err(4);
                         }
-                        mis.install(prof).await.map_err(|_| 17)?;
+                        mis.install(prof).await.map_err(|e| {
+                            set_last_error(format!("misagent install: {e}"));
+                            17
+                        })?;
                     }
                     // Cleanup superseded/expired UUIDs ONLY after all fresh profiles succeed.
                     for uuid in uuids_to_remove {

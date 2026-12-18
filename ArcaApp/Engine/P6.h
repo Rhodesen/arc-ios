@@ -65,3 +65,7 @@ int32_t arca_p6_replace_profiles(
     uint16_t port,
     const char *payload_json
 );
+
+// Returns and clears the most recent native installd/AFC/misagent error description (or NULL).
+// Caller must free non-NULL result with arca_free.
+char *arca_p6_last_error(void);

@@ -523,6 +523,16 @@ pub unsafe extern "C" fn arca_p6_replace_profiles(
         .unwrap_or_default();
     arca_rp::p06_install::replace_profiles_blocking(rec, ip, port, profiles, remove_uuids)
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn arca_p6_last_error() -> *mut std::ffi::c_char {
+    match arca_rp::p06_install::take_last_error() {
+        Some(msg) => std::ffi::CString::new(msg)
+            .map(std::ffi::CString::into_raw)
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
 """
     )
 

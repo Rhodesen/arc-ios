@@ -25,6 +25,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     private var phase: Phase = .loading(L("Unpacking and checking signing plan…"))
     private var excludedExtensions: Set<String> = []
     private var allowDegradations = false
+    private var customization = ArcaSigningCustomization()
     private var exportedURL: URL?
 
     init(
@@ -98,6 +99,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             case .success(let vm):
                 self.excludedExtensions = Set(vm.extensions.filter { $0.isExcluded }.map { $0.folderName })
                 self.allowDegradations = vm.allowDegradations
+                self.customization = vm.customization
                 self.phase = .plan(vm)
                 self.tableView.reloadData()
             case .failure(let error):
@@ -120,6 +122,34 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             guard let self else { return }
             switch result {
             case .success(let vm):
+                self.customization = vm.customization
+                self.phase = .plan(vm)
+                self.tableView.reloadData()
+            case .failure(let error):
+                self.phase = .error(Self.describeError(error))
+                self.tableView.reloadData()
+            }
+        }
+    }
+
+    private func applyCustomization(_ updated: ArcaSigningCustomization) {
+        guard let engine = environment.realEngine else { return }
+        customization = updated
+        phase = .loading(L("Applying package options…"))
+        tableView.reloadData()
+
+        engine.applySigningCustomization(
+            updated,
+            excludedExtensionFolders: excludedExtensions,
+            allowDegradations: allowDegradations,
+            forceOnline: false
+        ) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let vm):
+                self.excludedExtensions = Set(vm.extensions.filter { $0.isExcluded }.map { $0.folderName })
+                self.allowDegradations = vm.allowDegradations
+                self.customization = vm.customization
                 self.phase = .plan(vm)
                 self.tableView.reloadData()
             case .failure(let error):
@@ -254,13 +284,14 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     private enum PlanSection {
         case header
         case resources
+        case customization
         case extensions
         case findings
         case execute
     }
 
     private func planSections(for vm: ArcaSigningPlanViewModel) -> [PlanSection] {
-        var list: [PlanSection] = [.header, .resources]
+        var list: [PlanSection] = [.header, .resources, .customization]
         if !vm.extensions.isEmpty { list.append(.extensions) }
         if !vm.findings.isEmpty { list.append(.findings) }
         list.append(.execute)
@@ -294,6 +325,8 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 return 1
             case .resources:
                 return vm.appGroupsSummary == nil ? 6 : 7
+            case .customization:
+                return 3
             case .extensions:
                 return vm.extensions.count + 1
             case .findings:
@@ -318,6 +351,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             switch planSections(for: vm)[section] {
             case .header: return L("App to Sign")
             case .resources: return L("Resources & Impact")
+            case .customization: return L("Package Options")
             case .extensions: return L("App Extensions")
             case .findings: return L("Entitlements Review")
             case .execute: return nil
@@ -339,6 +373,11 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 return vm.usedCachedMaterials
                     ? "已命中本机签名材料缓存（0 次网络请求）。若远端资源变化，可点击下方「强制在线刷新预检」。"
                     : "以上为本次签名的真实影响摘要；仅在您点击下方确认后才会执行账户写入。"
+            case .customization:
+                if !vm.preprocessNotes.isEmpty {
+                    return L("Compatibility adjustments: %@", vm.preprocessNotes.joined(separator: " · "))
+                }
+                return L("Watch companion apps and device model restrictions are stripped automatically.")
             case .execute:
                 if vm.hasBlockers {
                     return "存在安全拦截权限，已阻止签名。"
@@ -472,6 +511,38 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             cfg.secondaryTextProperties.font = ArcaTheme.font(for: .footnote)
             cfg.secondaryTextProperties.color = row.2
             cfg.secondaryTextProperties.numberOfLines = 0
+            cell.contentConfiguration = cfg
+            return cell
+
+        case .customization:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "SignRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.accessoryView = nil
+            cell.accessoryType = .none
+            cell.selectionStyle = .default
+            var cfg = UIListContentConfiguration.valueCell()
+            cfg.textProperties.color = ArcaTheme.primaryText
+            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+            switch indexPath.row {
+            case 0:
+                cfg.text = L("Custom App Name")
+                let name = customization.customDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                cfg.secondaryText = name.isEmpty ? L("Original") : name
+                cell.accessoryType = .disclosureIndicator
+            case 1:
+                cfg.text = L("Bundle ID Suffix")
+                let suffix = customization.bundleIDSuffix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                cfg.secondaryText = suffix.isEmpty ? L("None") : ".\(suffix)"
+                cell.accessoryType = .disclosureIndicator
+            default:
+                cfg.text = L("Enable Files App Sharing")
+                cell.selectionStyle = .none
+                let toggle = UISwitch()
+                toggle.onTintColor = ArcaTheme.accent
+                toggle.isOn = customization.enableFileSharing
+                toggle.addTarget(self, action: #selector(fileSharingSwitchChanged(_:)), for: .valueChanged)
+                cell.accessoryView = toggle
+            }
             cell.contentConfiguration = cfg
             return cell
 
@@ -672,6 +743,69 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         rebuildPlan(forceOnline: false)
     }
 
+    @objc private func fileSharingSwitchChanged(_ sender: UISwitch) {
+        ArcaTheme.selectionHaptic()
+        var next = customization
+        next.enableFileSharing = sender.isOn
+        applyCustomization(next)
+    }
+
+    private func promptCustomDisplayName(currentAppName: String) {
+        let alert = UIAlertController(
+            title: L("Custom App Name"),
+            message: L("Leave blank to keep the original app name."),
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = currentAppName
+            tf.text = self.customization.customDisplayName
+            tf.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Save"), style: .default) { [weak self, weak alert] _ in
+            guard let self else { return }
+            let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var next = self.customization
+            next.customDisplayName = text.isEmpty ? nil : text
+            if next != self.customization {
+                self.applyCustomization(next)
+            }
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func promptBundleIDSuffix() {
+        let alert = UIAlertController(
+            title: L("Bundle ID Suffix"),
+            message: L("Add a short ASCII suffix (e.g. 2 or alt) to install side-by-side with another copy. Leave blank to keep original."),
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = "alt"
+            tf.text = self.customization.bundleIDSuffix
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+            tf.keyboardType = .asciiCapable
+            tf.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Save"), style: .default) { [weak self, weak alert] _ in
+            guard let self else { return }
+            let raw = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let filtered = String(raw.unicodeScalars.filter { scalar in
+                guard scalar.isASCII else { return false }
+                let ch = Character(scalar)
+                return ch.isLetter || ch.isNumber || ch == "-"
+            }).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            var next = self.customization
+            next.bundleIDSuffix = filtered.isEmpty ? nil : String(filtered.prefix(24))
+            if next != self.customization {
+                self.applyCustomization(next)
+            }
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
 
@@ -686,6 +820,14 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
         case .plan(let vm):
             let sec = planSections(for: vm)[indexPath.section]
+            if sec == .customization {
+                if indexPath.row == 0 {
+                    promptCustomDisplayName(currentAppName: vm.appDisplayName)
+                } else if indexPath.row == 1 {
+                    promptBundleIDSuffix()
+                }
+                return
+            }
             if sec == .extensions && indexPath.row == 0 {
                 let keptCount = vm.extensions.filter { !$0.isExcluded }.count
                 if keptCount > 0 {

@@ -15,6 +15,8 @@ final class ArcaCoordinator {
 
     private var rootHasAppeared = false
     private var pendingIncomingFile: PendingIncomingFile?
+    private var pendingIncomingRemoteIPA: URL?
+    private var pendingAlert: (title: String, message: String)?
     private var deferredIPAAfterLogin: URL?
 
     init(environment: ArcaEnvironment) {
@@ -247,7 +249,11 @@ final class ArcaCoordinator {
     // MARK: - Synchronous Security-Scoped External File Handoff (Open-In / Share Sheet)
 
     func enqueueExternalURLs(_ contexts: Set<UIOpenURLContext>) {
-        guard let url = contexts.first?.url, url.isFileURL else { return }
+        guard let url = contexts.first?.url else { return }
+        if !url.isFileURL {
+            handleCustomSchemeURL(url)
+            return
+        }
         let ext = url.pathExtension.lowercased()
         let isIPA = (ext == "ipa")
         let pairingExts: Set<String> = ["plist", "xml", "mobiledevicepairing", "mobiledevicepair"]
@@ -297,8 +303,69 @@ final class ArcaCoordinator {
         }
     }
 
+    private func handleCustomSchemeURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "arca" else { return }
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let hostAction = url.host?.lowercased() ?? ""
+        let pathAction = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let action = hostAction.isEmpty ? pathAction : hostAction
+        guard action == "install" else { return }
+
+        guard let rawParam = comps?.queryItems?.first(where: { $0.name.lowercased() == "url" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawParam.isEmpty else {
+            enqueueOrPresentAlert(
+                title: L("Invalid URL"),
+                message: L("The Arca install link is missing a valid https:// IPA URL.")
+            )
+            return
+        }
+
+        if rawParam.lowercased().hasPrefix("http://") {
+            enqueueOrPresentAlert(
+                title: L("HTTP Not Supported"),
+                message: L("Please use a direct https:// IPA link to ensure TLS verification and download integrity.")
+            )
+            return
+        }
+
+        guard let remoteURL = URL(string: rawParam),
+              remoteURL.scheme?.lowercased() == "https",
+              let host = remoteURL.host, !host.isEmpty else {
+            enqueueOrPresentAlert(
+                title: L("Invalid URL"),
+                message: L("Please enter a valid https:// IPA download link.")
+            )
+            return
+        }
+
+        pendingIncomingRemoteIPA = remoteURL
+        if rootHasAppeared {
+            deliverPendingExternalFileIfReady()
+        }
+    }
+
+    private func enqueueOrPresentAlert(title: String, message: String) {
+        if rootHasAppeared {
+            presentAlert(title: title, message: message)
+        } else {
+            pendingAlert = (title, message)
+        }
+    }
+
     private func deliverPendingExternalFileIfReady() {
-        guard rootHasAppeared, let incoming = pendingIncomingFile else { return }
+        guard rootHasAppeared else { return }
+        if let alert = pendingAlert {
+            pendingAlert = nil
+            presentAlert(title: alert.title, message: alert.message)
+            return
+        }
+        if let remoteURL = pendingIncomingRemoteIPA {
+            pendingIncomingRemoteIPA = nil
+            deliverIncomingRemoteIPA(remoteURL)
+            return
+        }
+        guard let incoming = pendingIncomingFile else { return }
         pendingIncomingFile = nil
 
         let deliver = { [weak self] in
@@ -340,9 +407,47 @@ final class ArcaCoordinator {
         }
     }
 
+    private func deliverIncomingRemoteIPA(_ remoteURL: URL) {
+        let deliver = { [weak self] in
+            guard let self else { return }
+            guard let engine = self.environment.realEngine else {
+                self.presentAlert(
+                    title: L("Import IPA from URL"),
+                    message: L("Offline UI mode cannot download or sign remote IPAs.")
+                )
+                return
+            }
+            guard let presenter = self.topMostPresenter() else { return }
+            let host = remoteURL.host ?? remoteURL.absoluteString
+            let filename = remoteURL.lastPathComponent.isEmpty ? "App.ipa" : remoteURL.lastPathComponent
+            let alert = UIAlertController(
+                title: L("Import IPA from Link?"),
+                message: L("Download \"%@\" from %@ and review its signing plan before installing?", filename, host),
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: L("Download & Import"), style: .default) { [weak self] _ in
+                guard let self else { return }
+                self.rootTabController?.selectedIndex = 0
+                engine.downloadIPAFromURL(remoteURL) { [weak self] localIPAURL in
+                    self?.presentSigningFlow(for: localIPAURL, fromPicker: true)
+                }
+            })
+            presenter.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+
+        if let presented = rootTabController?.presentedViewController {
+            presented.dismiss(animated: false) {
+                deliver()
+            }
+        } else {
+            deliver()
+        }
+    }
+
     private func presentAlert(title: String, message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        alert.addAction(UIAlertAction(title: L("OK"), style: .default))
         topMostPresenter()?.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 

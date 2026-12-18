@@ -88,6 +88,20 @@ struct ArcaSigningEntitlementFindingItem: Equatable, Sendable {
     let requiresDegradationConsent: Bool
 }
 
+struct ArcaSigningCustomization: Equatable, Sendable {
+    var customDisplayName: String? = nil
+    var bundleIDSuffix: String? = nil
+    var removeSupportedDevices: Bool = true
+    var enableFileSharing: Bool = false
+    var stripWatchApp: Bool = true
+
+    var hasUserOverrides: Bool {
+        let name = customDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let suffix = bundleIDSuffix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !name.isEmpty || !suffix.isEmpty || enableFileSharing || !removeSupportedDevices || !stripWatchApp
+    }
+}
+
 struct ArcaSigningPlanViewModel: Equatable, Sendable {
     let planID: UUID
     let appDisplayName: String
@@ -118,6 +132,8 @@ struct ArcaSigningPlanViewModel: Equatable, Sendable {
     let willPerformAccountWrites: Bool
     let writeImpactBullets: [String]
     let fullSummary: String
+    let customization: ArcaSigningCustomization
+    let preprocessNotes: [String]
 }
 
 struct ArcaSignedResultViewModel: Equatable, Sendable {
@@ -203,6 +219,13 @@ protocol ArcaRealEngineControlling: AnyObject {
         completion: @escaping (Result<ArcaSigningPlanViewModel, Error>) -> Void
     )
     func rebuildSigningPlan(
+        excludedExtensionFolders: Set<String>,
+        allowDegradations: Bool,
+        forceOnline: Bool,
+        completion: @escaping (Result<ArcaSigningPlanViewModel, Error>) -> Void
+    )
+    func applySigningCustomization(
+        _ customization: ArcaSigningCustomization,
         excludedExtensionFolders: Set<String>,
         allowDegradations: Bool,
         forceOnline: Bool,

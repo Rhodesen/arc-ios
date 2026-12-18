@@ -247,7 +247,9 @@ private final class ArcaStorageViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = L("Manage Storage")
+        navigationItem.largeTitleDisplayMode = .never
         tableView.backgroundColor = ArcaTheme.canvasBackground
+        tableView.separatorColor = ArcaTheme.separator
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Storage")
         scan()
     }
