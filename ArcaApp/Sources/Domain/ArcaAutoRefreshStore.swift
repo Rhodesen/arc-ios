@@ -64,14 +64,14 @@ enum ArcaAutoRefreshTrigger: String, Sendable {
 
 struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
     var isEnabled: Bool = true
-    var frequency: ArcaAutoRefreshFrequency = .daily
-    var customThresholdDays: Int = 5
-    var wifiOnly: Bool = true
+    var frequency: ArcaAutoRefreshFrequency = .custom
+    var customThresholdDays: Int = 3
+    var wifiOnly: Bool = false
     var chargingOnly: Bool = false
     var autoRetryOnFailure: Bool = true
     var notificationPolicy: ArcaAutoRefreshNotificationPolicy = .failuresAndExpiring
     var excludedBundleIDs: [String] = []
-    var expiryReminderEnabled: Bool = false
+    var expiryReminderEnabled: Bool = true
     var expiryReminderLeadHours: Int = 24
 
     enum CodingKeys: String, CodingKey {
@@ -82,6 +82,7 @@ struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
 
     init() {}
 
+    // Keep the original defaults for fields absent from legacy saved preferences.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
@@ -104,14 +105,13 @@ struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
         Set(excludedBundleIDs)
     }
 
+    var timingLabel: String {
+        effectiveThresholdDays.map { L("≤ %lldd", $0) } ?? L("Every Time")
+    }
+
     var compactSettingsLabel: String {
         guard isEnabled else { return L("Off") }
-        switch frequency {
-        case .always: return L("Every Time")
-        case .daily: return L("Once a Day")
-        case .everyThreeDays: return L("Every 3 Days")
-        case .custom: return L("≤ %lldd", min(max(customThresholdDays, 1), 6))
-        }
+        return timingLabel
     }
 }
 
@@ -141,6 +141,23 @@ enum ArcaAutoRefreshOutcome: Sendable, Equatable {
     case failed(detail: String)
 }
 
+// Retain counts only. Error details and app names do not belong in the history.
+struct ArcaRunSummary: Codable, Sendable {
+    let timestamp: Date
+    let status: ArcaAutoRefreshRunStatus
+    let refreshed: Int
+    let skipped: Int
+    let failed: Int
+
+    init(_ record: ArcaAutoRefreshRunRecord) {
+        timestamp = record.timestamp
+        status = record.status
+        refreshed = record.refreshedCount
+        skipped = record.skippedCount
+        failed = record.failedCount
+    }
+}
+
 // MARK: - Central Auto-Refresh Manager (Wi-Fi Monitor + Pending Retry + BGAppRefresh + Notifications)
 
 @MainActor
@@ -152,6 +169,8 @@ final class ArcaAutoRefreshManager {
     }
 
     private static let settingsKey = "arca.autorefresh.settings.v1"
+    private static let historyKey = "arca.autorefresh.history.v1"
+    private(set) var runHistory: [ArcaRunSummary] = []
     private static let lastRunKey = "arca.autorefresh.lastRun.v1"
     private static let pendingRetryKey = "arca.autorefresh.pendingRetry.v1"
     private static let pendingReasonKey = "arca.autorefresh.pendingReason.v1"
@@ -188,6 +207,13 @@ final class ArcaAutoRefreshManager {
         }
         self.pendingRetry = ud.bool(forKey: Self.pendingRetryKey)
         self.pendingRetryReason = ud.string(forKey: Self.pendingReasonKey)
+        if let data = ud.data(forKey: Self.historyKey),
+           let entries = try? JSONDecoder().decode([ArcaRunSummary].self, from: data) {
+            runHistory = Array(entries.prefix(30))
+        }
+        if let lastRun, runHistory.first?.timestamp != lastRun.timestamp {
+            runHistory = Array(([ArcaRunSummary(lastRun)] + runHistory).prefix(30))
+        }
     }
 
     // MARK: - Observation
@@ -743,7 +769,7 @@ final class ArcaAutoRefreshManager {
     // MARK: - Persistence Helpers
 
     private func markPendingRetryIfEnabled(reason: String) {
-        guard settings.autoRetryOnFailure else { return }
+        guard settings.isEnabled, settings.autoRetryOnFailure else { return }
         pendingRetry = true
         pendingRetryReason = reason
         UserDefaults.standard.set(true, forKey: Self.pendingRetryKey)
@@ -774,6 +800,10 @@ final class ArcaAutoRefreshManager {
             summary: summary
         )
         lastRun = record
+        runHistory = Array(([ArcaRunSummary(record)] + runHistory).prefix(30))
+        if let history = try? JSONEncoder().encode(runHistory) {
+            UserDefaults.standard.set(history, forKey: Self.historyKey)
+        }
         if let data = try? JSONEncoder().encode(record) {
             UserDefaults.standard.set(data, forKey: Self.lastRunKey)
         }
