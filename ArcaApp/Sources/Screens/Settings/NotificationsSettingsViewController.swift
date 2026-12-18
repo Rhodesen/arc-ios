@@ -56,6 +56,7 @@ final class NotificationsSettingsViewController: UITableViewController {
         tableView.separatorColor = ArcaTheme.separator
         tableView.sectionHeaderTopPadding = 10
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "NotifRow")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "NotifSwitch")
 
         manager.refreshNotificationAuthorizationStatus()
         if manager.settings.expiryReminderEnabled {
@@ -63,10 +64,10 @@ final class NotificationsSettingsViewController: UITableViewController {
         }
 
         envObserverID = environment.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
         managerObserverID = manager.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
     }
 
@@ -117,10 +118,13 @@ final class NotificationsSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let sec = Section(rawValue: indexPath.section) else { return UITableViewCell() }
-        let cell = tableView.dequeueReusableCell(withIdentifier: "NotifRow", for: indexPath)
+        let isSwitchRow = (sec == .expiryReminders && indexPath.row == 0)
+        let cell = tableView.dequeueReusableCell(withIdentifier: isSwitchRow ? "NotifSwitch" : "NotifRow", for: indexPath)
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.tintColor = ArcaTheme.accent
-        cell.accessoryView = nil
+        if !isSwitchRow {
+            cell.accessoryView = nil
+        }
         cell.accessoryType = .none
 
         switch sec {
@@ -165,11 +169,9 @@ final class NotificationsSettingsViewController: UITableViewController {
                 cfg.text = L("Remind Before Expiry")
                 cfg.textProperties.color = ArcaTheme.primaryText
                 cell.contentConfiguration = cfg
-                let toggle = UISwitch()
-                toggle.onTintColor = ArcaTheme.accent
+                let toggle = ArcaTheme.reusableSwitch(in: cell)
                 toggle.isOn = manager.settings.expiryReminderEnabled
                 toggle.addTarget(self, action: #selector(expiryReminderToggled(_:)), for: .valueChanged)
-                cell.accessoryView = toggle
                 return cell
             }
             let option = leadHourOptions[indexPath.row - 1]

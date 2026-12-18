@@ -66,7 +66,7 @@ final class AnisetteSettingsViewController: UITableViewController {
             if self.environment.realEngine?.anisetteDirectory.isProbingAll == false {
                 self.refreshControl?.endRefreshing()
             }
-            self.tableView.reloadData()
+            self.reloadTableSafelyAfterTransition()
         }
 
         environment.realEngine?.probeAnisetteDirectory(includeOthers: true, force: false)
@@ -365,7 +365,7 @@ private final class AnisetteOtherServersViewController: UITableViewController {
             if self.environment.realEngine?.anisetteDirectory.isProbingAll == false {
                 self.refreshControl?.endRefreshing()
             }
-            self.tableView.reloadData()
+            self.reloadTableSafelyAfterTransition()
         }
 
         environment.realEngine?.probeAnisetteDirectory(includeOthers: true, force: true)

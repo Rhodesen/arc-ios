@@ -52,7 +52,7 @@ final class AppIDsViewController: UITableViewController {
 
         observerID = environment.addObserver { [weak self] in
             self?.syncRefreshState()
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
 
         // On-demand readonly fetch when signed in and not yet loaded

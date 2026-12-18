@@ -61,6 +61,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SignRow")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SignSwitch")
         tableView.register(SigningAppHeaderCell.self, forCellReuseIdentifier: SigningAppHeaderCell.reuseID)
 
         startPreflight(forceOnline: false)
@@ -515,11 +516,14 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             return cell
 
         case .customization:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "SignRow", for: indexPath)
+            let isSwitch = (indexPath.row == 2)
+            let cell = tableView.dequeueReusableCell(withIdentifier: isSwitch ? "SignSwitch" : "SignRow", for: indexPath)
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.accessoryView = nil
+            if !isSwitch {
+                cell.accessoryView = nil
+            }
             cell.accessoryType = .none
-            cell.selectionStyle = .default
+            cell.selectionStyle = isSwitch ? .none : .default
             var cfg = UIListContentConfiguration.valueCell()
             cfg.textProperties.color = ArcaTheme.primaryText
             cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
@@ -536,12 +540,9 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                 cell.accessoryType = .disclosureIndicator
             default:
                 cfg.text = L("Enable Files App Sharing")
-                cell.selectionStyle = .none
-                let toggle = UISwitch()
-                toggle.onTintColor = ArcaTheme.accent
+                let toggle = ArcaTheme.reusableSwitch(in: cell)
                 toggle.isOn = customization.enableFileSharing
                 toggle.addTarget(self, action: #selector(fileSharingSwitchChanged(_:)), for: .valueChanged)
-                cell.accessoryView = toggle
             }
             cell.contentConfiguration = cfg
             return cell
@@ -570,17 +571,15 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
 
             let extIndex = indexPath.row - 1
             let ext = vm.extensions[extIndex]
-            let cell = tableView.dequeueReusableCell(withIdentifier: "SignRow", for: indexPath)
+            let cell = tableView.dequeueReusableCell(withIdentifier: "SignSwitch", for: indexPath)
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = .none
             cell.accessoryType = .none
 
-            let toggle = UISwitch()
-            toggle.onTintColor = ArcaTheme.accent
+            let toggle = ArcaTheme.reusableSwitch(in: cell)
             toggle.isOn = !ext.isExcluded
             toggle.tag = extIndex
             toggle.addTarget(self, action: #selector(extensionSwitchChanged(_:)), for: .valueChanged)
-            cell.accessoryView = toggle
 
             var cfg = UIListContentConfiguration.subtitleCell()
             cfg.text = "\(ext.displayName) · \(ext.typeLabel)"
@@ -594,17 +593,16 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
             return cell
 
         case .findings:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "SignRow", for: indexPath)
+            let isConsentRow = (indexPath.row == vm.findings.count)
+            let cell = tableView.dequeueReusableCell(withIdentifier: isConsentRow ? "SignSwitch" : "SignRow", for: indexPath)
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = .none
             cell.accessoryType = .none
 
-            if indexPath.row == vm.findings.count {
-                let toggle = UISwitch()
-                toggle.onTintColor = ArcaTheme.accent
+            if isConsentRow {
+                let toggle = ArcaTheme.reusableSwitch(in: cell)
                 toggle.isOn = allowDegradations
                 toggle.addTarget(self, action: #selector(degradationConsentChanged(_:)), for: .valueChanged)
-                cell.accessoryView = toggle
 
                 var cfg = UIListContentConfiguration.subtitleCell()
                 cfg.text = L("Allow Optional Entitlement Removal")

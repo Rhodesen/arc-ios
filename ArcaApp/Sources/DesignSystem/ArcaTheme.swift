@@ -240,4 +240,41 @@ enum ArcaTheme {
             }
         }
     }
+
+    /// Reuses an existing `UISwitch` on the cell (or creates one properly sized via `sizeToFit()`)
+    /// so iOS 26+ liquid-glass switches never reset to `(0, 0)` during reload or interactive pop transitions.
+    static func reusableSwitch(in cell: UITableViewCell) -> UISwitch {
+        let control: UISwitch
+        if let existing = cell.accessoryView as? UISwitch {
+            existing.removeTarget(nil, action: nil, for: .valueChanged)
+            control = existing
+        } else {
+            let fresh = UISwitch()
+            fresh.sizeToFit()
+            cell.accessoryView = fresh
+            control = fresh
+        }
+        control.onTintColor = accent
+        return control
+    }
+}
+
+extension UITableViewController {
+    /// Defers `tableView.reloadData()` until any active interactive pop/push transition finishes
+    /// and disables implicit animations so `UISwitch` and custom `accessoryView` frames never glitch to `(0, 0)`.
+    func reloadTableSafelyAfterTransition() {
+        if let tc = transitionCoordinator {
+            tc.animate(alongsideTransition: nil) { [weak self] _ in
+                guard let self, self.viewIfLoaded?.window != nil else { return }
+                UIView.performWithoutAnimation {
+                    self.tableView.reloadData()
+                }
+            }
+            return
+        }
+        guard viewIfLoaded?.window != nil else { return }
+        UIView.performWithoutAnimation {
+            tableView.reloadData()
+        }
+    }
 }

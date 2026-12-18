@@ -111,7 +111,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         guard previous != testState || detail != lastDetail || connected != lastConnected else { return }
         lastDetail = detail
         lastConnected = connected
-        tableView.reloadData()
+        reloadTableSafelyAfterTransition()
     }
 
     private func finishTest(_ detail: ArcaPairingDetailSnapshot, passed: Bool) {

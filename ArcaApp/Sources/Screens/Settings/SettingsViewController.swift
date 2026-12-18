@@ -110,7 +110,13 @@ final class SettingsViewController: UITableViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        applyPendingUpdate()
+        if let tc = transitionCoordinator {
+            tc.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.applyPendingUpdate()
+            }
+        } else {
+            applyPendingUpdate()
+        }
     }
 
     override func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -654,12 +660,12 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
         logs = ArcaDiagnosticLogStore.shared.entries
         envObserverID = environment.addObserver { [weak self] in
-            self?.tableView.reloadData()
+            self?.reloadTableSafelyAfterTransition()
         }
         logObserverID = ArcaDiagnosticLogStore.shared.addObserver { [weak self] in
             guard let self else { return }
             self.logs = ArcaDiagnosticLogStore.shared.entries
-            self.tableView.reloadData()
+            self.reloadTableSafelyAfterTransition()
         }
     }
 

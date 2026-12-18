@@ -86,6 +86,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         tableView.separatorColor = ArcaTheme.separator
         tableView.sectionHeaderTopPadding = 10
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AutoRefreshRow")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AutoRefreshSwitch")
         tableView.register(AutoRefreshGuideStepCell.self, forCellReuseIdentifier: AutoRefreshGuideStepCell.reuseID)
 
         if page == .main {
@@ -108,14 +109,20 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.reloadQueued = false
-            if self.viewIfLoaded?.window != nil { self.tableView.reloadData() }
+            self.reloadTableSafelyAfterTransition()
         }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if page == .advanced { manager.refreshNotificationAuthorizationStatus() }
-        tableView.reloadData()
+        // Never reloadData() inside a cancelled interactive swipe-back transition.
+        if let tc = transitionCoordinator {
+            tc.animate(alongsideTransition: nil) { [weak self] ctx in
+                guard let self, !ctx.isCancelled, self.viewIfLoaded?.window != nil else { return }
+                self.reloadTableSafelyAfterTransition()
+            }
+        }
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { groups.count }
@@ -170,10 +177,17 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         case .step, .openShortcuts: return guideCell(for: indexPath)
         default: break
         }
-        let cell = tableView.dequeueReusableCell(withIdentifier: "AutoRefreshRow", for: indexPath)
+        let isSwitchRow: Bool
+        switch row {
+        case .enabled, .wifi, .charging, .retry, .expiry: isSwitchRow = true
+        default: isSwitchRow = false
+        }
+        let cell = tableView.dequeueReusableCell(withIdentifier: isSwitchRow ? "AutoRefreshSwitch" : "AutoRefreshRow", for: indexPath)
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
         cell.tintColor = ArcaTheme.accent
-        cell.accessoryView = nil
+        if !isSwitchRow {
+            cell.accessoryView = nil
+        }
         cell.accessoryType = .none
         cell.selectionStyle = .none
         var cfg = UIListContentConfiguration.valueCell()
@@ -189,12 +203,10 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         }
         func toggle(_ title: String, _ value: Bool, _ action: Selector) {
             cfg.text = title
-            let control = UISwitch()
+            let control = ArcaTheme.reusableSwitch(in: cell)
             control.accessibilityLabel = title
-            control.onTintColor = ArcaTheme.accent
             control.isOn = value
             control.addTarget(self, action: action, for: .valueChanged)
-            cell.accessoryView = control
         }
         switch row {
         case .enabled: toggle(L("Auto-Refresh"), settings.isEnabled, #selector(enabledChanged(_:)))

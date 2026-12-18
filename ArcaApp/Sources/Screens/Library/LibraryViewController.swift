@@ -32,7 +32,8 @@ final class LibraryViewController: UIViewController {
     private var lastRenderedCanRenew: Bool = false
     private var lastRenderedSignedIn: Bool = false
     private var hasAppliedInitialSnapshot = false
-    private var shouldEndRefreshAfterDrag = false
+    private var pullRefreshStartedAt: Date?
+    private var pendingEndRefreshWork: DispatchWorkItem?
 
     init(environment: ArcaEnvironment, coordinator: ArcaCoordinator) {
         self.environment = environment
@@ -66,6 +67,15 @@ final class LibraryViewController: UIViewController {
 
         observerID = environment.addObserver { [weak self] in
             self?.refreshAll(animating: true)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pendingEndRefreshWork?.cancel()
+        pendingEndRefreshWork = nil
+        if collectionView.refreshControl?.isRefreshing == true {
+            collectionView.refreshControl?.endRefreshing()
         }
     }
 
@@ -188,33 +198,45 @@ final class LibraryViewController: UIViewController {
 
     @objc private func pullToRefreshTriggered() {
         guard let engine = environment.realEngine else {
-            endRefreshControlSafely()
+            collectionView.refreshControl?.endRefreshing()
             return
         }
-        guard !engine.isListingApps else { return }
-        shouldEndRefreshAfterDrag = false
+        pendingEndRefreshWork?.cancel()
+        pendingEndRefreshWork = nil
+        pullRefreshStartedAt = Date()
         ArcaTheme.lightImpactHaptic()
-        engine.refreshInstalledApps(silent: false)
+
         if !engine.isListingApps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.endRefreshControlSafely()
-            }
+            engine.refreshInstalledApps(silent: false)
+        }
+        // If listing finished synchronously (e.g., unpaired) or did not enter loading state, end cleanly.
+        if !engine.isListingApps {
+            endRefreshControlSmoothly()
         }
     }
 
-    private func endRefreshControlSafely() {
-        guard let rc = collectionView.refreshControl, rc.isRefreshing else {
-            shouldEndRefreshAfterDrag = false
-            return
-        }
-        // Never call endRefreshing() while user's finger is still dragging — prevents UIRefreshControl wedging.
-        if collectionView.isDragging {
-            shouldEndRefreshAfterDrag = true
-            return
-        }
-        shouldEndRefreshAfterDrag = false
+    private func endRefreshControlSmoothly() {
+        guard let rc = collectionView.refreshControl, rc.isRefreshing else { return }
         guard environment.realEngine?.isListingApps != true else { return }
-        rc.endRefreshing()
+
+        let elapsed = pullRefreshStartedAt.map { Date().timeIntervalSince($0) } ?? 1.0
+        let remaining = max(0, 0.32 - elapsed)
+        pendingEndRefreshWork?.cancel()
+        if remaining > 0.02 {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self,
+                      self.environment.realEngine?.isListingApps != true,
+                      let rc = self.collectionView.refreshControl,
+                      rc.isRefreshing else { return }
+                self.pullRefreshStartedAt = nil
+                rc.endRefreshing()
+            }
+            pendingEndRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
+        } else {
+            pullRefreshStartedAt = nil
+            rc.endRefreshing()
+        }
     }
 
     private func configureDataSource() {
@@ -276,7 +298,7 @@ final class LibraryViewController: UIViewController {
     private func refreshAll(animating: Bool) {
         syncBarButtonsWithCapsule(animated: animating)
         if environment.realEngine?.isListingApps != true {
-            endRefreshControlSafely()
+            endRefreshControlSmoothly()
         }
 
         let apps = environment.store.installedApps
@@ -345,18 +367,6 @@ final class LibraryViewController: UIViewController {
 // MARK: - Strict Interaction Rules (No tap navigation; Long-press context menu only)
 
 extension LibraryViewController: UICollectionViewDelegate {
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if shouldEndRefreshAfterDrag {
-            endRefreshControlSafely()
-        }
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        if shouldEndRefreshAfterDrag {
-            endRefreshControlSafely()
-        }
-    }
-
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool {
         false
     }

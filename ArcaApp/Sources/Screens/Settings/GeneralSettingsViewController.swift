@@ -57,11 +57,28 @@ final class GeneralSettingsViewController: UITableViewController {
         tableView.backgroundColor = ArcaTheme.canvasBackground
         tableView.separatorColor = ArcaTheme.separator
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "General")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "GeneralSwitch")
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        tableView.reloadData()
+        // Never reloadData() inside a cancelled interactive swipe-back transition;
+        // refresh only the dynamic server row once the transition completes.
+        if let tc = transitionCoordinator {
+            tc.animate(alongsideTransition: nil) { [weak self] ctx in
+                guard let self, !ctx.isCancelled, self.viewIfLoaded?.window != nil else { return }
+                self.refreshDynamicValueRows()
+            }
+        } else {
+            refreshDynamicValueRows()
+        }
+    }
+
+    private func refreshDynamicValueRows() {
+        let serverPath = IndexPath(row: 0, section: 1)
+        if tableView.indexPathsForVisibleRows?.contains(serverPath) == true {
+            tableView.reconfigureRows(at: [serverPath])
+        }
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { groups.count }
@@ -82,38 +99,37 @@ final class GeneralSettingsViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "General", for: path)
+        let row = groups[path.section][path.row]
+        let isSwitchRow = (row == .haptic || row == .archive || row == .confirm)
+        let cell = tableView.dequeueReusableCell(withIdentifier: isSwitchRow ? "GeneralSwitch" : "General", for: path)
         cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.selectionStyle = .default
-        cell.accessoryView = nil
-        cell.accessoryType = .disclosureIndicator
+        cell.selectionStyle = isSwitchRow ? .none : .default
+        if !isSwitchRow {
+            cell.accessoryView = nil
+            cell.accessoryType = .disclosureIndicator
+        } else {
+            cell.accessoryType = .none
+        }
         var cfg = UIListContentConfiguration.valueCell()
         cfg.textProperties.numberOfLines = 0
         cfg.textProperties.color = ArcaTheme.primaryText
         cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-        func toggle(_ label: String, _ key: GeneralPreferences.Key, _ value: Bool) {
+        func configureToggle(_ label: String, _ key: GeneralPreferences.Key, _ value: Bool, tag: Int) {
             cfg.text = label
-            let control = UISwitch()
+            let control = ArcaTheme.reusableSwitch(in: cell)
             control.accessibilityLabel = label
+            control.tag = tag
             control.isOn = value
-            control.onTintColor = ArcaTheme.accent
-            control.addAction(UIAction { [weak control] _ in
-                guard let sender = control else { return }
-                UserDefaults.standard.set(sender.isOn, forKey: key.name)
-                ArcaTheme.selectionHaptic()
-            }, for: .valueChanged)
-            cell.selectionStyle = .none
-            cell.accessoryType = .none
-            cell.accessoryView = control
+            control.addTarget(self, action: #selector(generalSwitchChanged(_:)), for: .valueChanged)
         }
-        switch groups[path.section][path.row] {
+        switch row {
         case .language:
             cfg.text = L("Language")
             cfg.secondaryText = Bundle.main.preferredLocalizations.first.flatMap { Locale.current.localizedString(forIdentifier: $0) } ?? L("System")
         case .start:
             cfg.text = L("Default Tab")
             cfg.secondaryText = tabs.first { $0.0 == GeneralPreferences.startTab }?.1 ?? L("Library")
-        case .haptic: toggle(L("Haptic Feedback"), .haptics, GeneralPreferences.haptics)
+        case .haptic: configureToggle(L("Haptic Feedback"), .haptics, GeneralPreferences.haptics, tag: 1)
         case .server:
             cfg.text = L("Anisette Server")
             if let engine = environment.realEngine {
@@ -126,8 +142,8 @@ final class GeneralSettingsViewController: UITableViewController {
         case .timeout:
             cfg.text = L("IPA Download Timeout")
             cfg.secondaryText = L("%lld seconds", GeneralPreferences.downloadTimeout)
-        case .archive: toggle(L("Keep Original IPA for New Apps"), .archiveNewApps, GeneralPreferences.archiveNewApps)
-        case .confirm: toggle(L("Confirm Before Installing"), .confirmInstall, GeneralPreferences.confirmInstall)
+        case .archive: configureToggle(L("Keep Original IPA for New Apps"), .archiveNewApps, GeneralPreferences.archiveNewApps, tag: 2)
+        case .confirm: configureToggle(L("Confirm Before Installing"), .confirmInstall, GeneralPreferences.confirmInstall, tag: 3)
         case .duplicate:
             cfg.text = L("Duplicate Installs")
             cfg.secondaryText = GeneralPreferences.blockDuplicates ? L("Block") : L("Ask Each Time")
@@ -139,6 +155,18 @@ final class GeneralSettingsViewController: UITableViewController {
         }
         cell.contentConfiguration = cfg
         return cell
+    }
+
+    @objc private func generalSwitchChanged(_ sender: UISwitch) {
+        let key: GeneralPreferences.Key
+        switch sender.tag {
+        case 1: key = .haptics
+        case 2: key = .archiveNewApps
+        case 3: key = .confirmInstall
+        default: return
+        }
+        UserDefaults.standard.set(sender.isOn, forKey: key.name)
+        ArcaTheme.selectionHaptic()
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
@@ -161,7 +189,7 @@ final class GeneralSettingsViewController: UITableViewController {
             alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
             alert.addAction(UIAlertAction(title: L("Reset"), style: .destructive) { [weak self] _ in
                 GeneralPreferences.reset()
-                self?.tableView.reloadData()
+                self?.reloadTableSafelyAfterTransition()
             })
             present(alert, animated: true)
         default: break
