@@ -4,7 +4,17 @@
   - `bash -n Tests/Phase0A/run_phase0a_gate.sh && bash -n Tests/Phase0A/run_macos_rust_tests.sh`：**PASS**
   - `bash Tests/Phase0A/run_phase0a_gate.sh`：**21/21 PASS（0.867s）**，其中 6 项为 `1317a40` 生产源码基线检查（含 `p06_install.rs` `rc=17` 双源实证与 `adapt.py:18` 复现），15 项为参考契约模型测试（与 Swift 1:1 同步覆盖全部 15 类对抗反例；**参考模型 PASS 不等同于当前生产代码安全**）。
   - `.github/workflows/ci-test-gate.yml` & `.github/workflows/arca-integrated.yml`：`YAML_PARSE_OK`。
-- GitHub Actions（`ci-test-gate.yml`）：待推送本提交后回填真实 Run URL 与各 Job 实测结果；真机验证仍为 `UNVERIFIED`（留待 Phase 0D）。
+- GitHub Actions（`ci-test-gate.yml`）：
+  - 首次运行 [Run 50337542595](https://github.com/Rhodesen/arc-ios/actions/runs/50337542595)（提交 `21b38b8b`）：`phase0a-linux-gate`（`ubuntu-latest`）通过；`macos-offline-tests`（`macos-15` arm64）因 GitHub 托管池容量排队超时被取消（`The job was not acquired by Runner of type hosted even after multiple attempts`）。
+  - 调整 `ci-test-gate.yml` 默认 macOS 离线 runner 为标准 `macos-15-intel`（保留 `macos-15`/`macos-26` 可选）后，[Run 50345228354](https://github.com/Rhodesen/arc-ios/actions/runs/50345228354)（提交 `e5d59924`）**全绿通过**：
+    - `phase0a-linux-gate`（[Job 155307951775](https://github.com/Rhodesen/arc-ios/actions/runs/50345228354/job/155307951775)）：Python + OpenSSL 21/21 PASS。
+    - `macos-offline-tests`（[Job 155308654362](https://github.com/Rhodesen/arc-ios/actions/runs/50345228354/job/155308654362)，`macos-15-intel`）：
+      - Python + OpenSSL 基线与契约：21/21 PASS（2.555s）；
+      - Swift 5 参考契约（`Phase0ASwiftTests.swift`）：`ALL PASSED`；
+      - D13 `TransportKit` 真实生产 XCTest（`Tests/local.py`）：18/18 PASS，0 失败（3.476s）；
+      - 冻结核心引擎 Rust 离线单测（`generate.py`）：`arca_rp` 7/7 PASS，根 crate P04/P05 27/27 PASS + 不受信任 localhost TLS 拒绝 PASS；
+      - 实际补丁 P06 生产引擎（`generate.py + patch_engine.py`）：`arca_rp`（含 `p06_install.rs` + P06 `idevice` features）7/7 PASS，根 crate `cargo check --offline --lib`（含 `arca_p6_*` FFI）PASS。
+  - 真机验证仍为 `UNVERIFIED`（留待 Phase 0D）；参考模型 PASS 不等同于当前 `1317a40` 生产逻辑安全。
 
 ## L10N-01
 
