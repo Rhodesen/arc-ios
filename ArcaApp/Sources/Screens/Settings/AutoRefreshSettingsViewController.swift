@@ -10,12 +10,11 @@ final class AutoRefreshSettingsViewController: UITableViewController {
     private var managerObserverID: UUID?
 
     private enum Page: Equatable {
-        case main, timing, advanced, guide, history
+        case main, timing, guide, history
     }
 
     private enum Row {
-        case enabled, timing, scope, guide, advanced, lastRun, forecast, history, test
-        case wifi, charging, retry, notifications, expiry
+        case timing, scope, wifi, retry, guide, lastRun, test
         case threshold(Int), step, openShortcuts, entry(ArcaRunSummary), empty
     }
 
@@ -23,11 +22,9 @@ final class AutoRefreshSettingsViewController: UITableViewController {
     private var groups: [[Row]] {
         switch page {
         case .main:
-            return [[.enabled, .timing, .scope], [.guide, .advanced], [.lastRun, .forecast, .history], [.test]]
+            return [[.timing, .scope, .wifi, .retry], [.guide], [.lastRun, .test]]
         case .timing:
             return [(1...6).map { .threshold($0) }, [.threshold(0)]]
-        case .advanced:
-            return [[.wifi, .charging, .retry], [.notifications, .expiry]]
         case .guide:
             return [[.step, .step, .step, .openShortcuts]]
         case .history:
@@ -75,7 +72,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         switch page {
         case .main: title = L("Auto-Refresh")
         case .timing: title = L("Refresh Timing")
-        case .advanced: title = L("Advanced Options")
         case .guide: title = L("Shortcuts Automation")
         case .history: title = L("Run History")
         }
@@ -115,7 +111,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if page == .advanced { manager.refreshNotificationAuthorizationStatus() }
         // Never reloadData() inside a cancelled interactive swipe-back transition.
         if let tc = transitionCoordinator {
             tc.animate(alongsideTransition: nil) { [weak self] ctx in
@@ -133,37 +128,22 @@ final class AutoRefreshSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch (page, section) {
+        case (.main, 0): return L("Refresh Rules")
+        case (.main, 1): return L("Shortcuts Automation")
         case (.main, 2): return L("Run History")
-        case (.advanced, 0): return L("Conditions & Retry")
-        case (.advanced, 1): return L("Notifications")
         case (.guide, 0): return L("Daily Check (Recommended)")
         default: return nil
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        let settings = manager.settings
         switch (page, section) {
         case (.main, 0):
-            if !settings.isEnabled { return L("Automatic checks are off. Your rules are saved.") }
-            var notes = [settings.effectiveThresholdDays == nil
-                ? L("Refreshes all eligible apps every time the automation runs.")
-                : L("Apps above the selected threshold are skipped.")]
-            if settings.wifiOnly { notes.append(L("Wi-Fi Only")) }
-            if settings.chargingOnly { notes.append(L("While Charging Only")) }
-            return notes.joined(separator: " · ")
+            return L("Shortcuts triggers the schedule; Arca applies these rules and retries deferred runs once Wi-Fi or unlock is ready.")
         case (.main, 2):
             if manager.pendingRetry, let reason = manager.pendingRetryReason { return reason }
             return manager.lastRun?.summary
-        case (.main, 3): return L("This runs a real refresh using your timing and app selection.")
         case (.timing, 0): return L("Shortcuts decides when to check. Arca checks how many days are left.")
-        case (.advanced, 0): return L("With retry enabled, Arca can retry deferred checks when conditions allow and iOS lets it run.")
-        case (.advanced, 1):
-            switch manager.notificationAuthStatus {
-            case .denied: return L("Notifications are blocked in iOS Settings.")
-            case .notDetermined: return L("Open Auto-Refresh Alerts to allow notifications on this iPhone.")
-            default: return nil
-            }
         case (.guide, 0): return L("Optional triggers include joining Wi-Fi or connecting a charger. You only need one daily automation.")
         case (.history, 0): return L("Up to 30 recent checks are kept on this iPhone.")
         default: return nil
@@ -173,13 +153,13 @@ final class AutoRefreshSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = groups[indexPath.section][indexPath.row]
         switch row {
-        case .lastRun, .forecast, .test: return statusCell(for: indexPath, row: row)
+        case .lastRun, .test: return statusCell(for: indexPath, row: row)
         case .step, .openShortcuts: return guideCell(for: indexPath)
         default: break
         }
         let isSwitchRow: Bool
         switch row {
-        case .enabled, .wifi, .charging, .retry, .expiry: isSwitchRow = true
+        case .wifi, .retry: isSwitchRow = true
         default: isSwitchRow = false
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: isSwitchRow ? "AutoRefreshSwitch" : "AutoRefreshRow", for: indexPath)
@@ -209,7 +189,6 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             control.addTarget(self, action: action, for: .valueChanged)
         }
         switch row {
-        case .enabled: toggle(L("Auto-Refresh"), settings.isEnabled, #selector(enabledChanged(_:)))
         case .timing:
             link(L("Refresh Timing"), settings.timingLabel)
         case .scope:
@@ -218,14 +197,9 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             let count = apps.filter { !excluded.contains($0.id) }.count
             link(L("Apps to Refresh"), apps.isEmpty ? L("All Apps") :
                 (count == apps.count ? L("All (%lld)", count) : "\(count)/\(apps.count)"))
-        case .guide: link(L("Shortcuts Automation"))
-        case .advanced: link(L("Advanced Options"))
-        case .history: link(L("View History"))
+        case .guide: link(L("Configure Daily Automation"))
         case .wifi: toggle(L("Wi-Fi Only"), settings.wifiOnly, #selector(wifiOnlyChanged(_:)))
-        case .charging: toggle(L("While Charging Only"), settings.chargingOnly, #selector(chargingOnlyChanged(_:)))
         case .retry: toggle(L("Auto-Retry When Ready"), settings.autoRetryOnFailure, #selector(autoRetryChanged(_:)))
-        case .notifications: link(L("Auto-Refresh Alerts"), settings.notificationPolicy.localizedTitle)
-        case .expiry: toggle(L("Expiry Reminders"), settings.expiryReminderEnabled, #selector(expiryChanged(_:)))
         case .threshold(let days):
             cfg.text = days == 0 ? L("Every Time") : L("Refresh when ≤ %lld day(s) left", days)
             cell.selectionStyle = .default
@@ -260,7 +234,8 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         cell.accessoryView = nil
 
         if case .lastRun = row {
-            cell.selectionStyle = .none
+            cell.selectionStyle = .default
+            cell.accessoryType = .disclosureIndicator
             var cfg = UIListContentConfiguration.valueCell()
             cfg.text = L("Last Run")
             cfg.textProperties.color = ArcaTheme.primaryText
@@ -290,38 +265,7 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             return cell
         }
 
-        if case .forecast = row {
-            cell.selectionStyle = .none
-            var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = L("Current Status")
-            cfg.textProperties.color = ArcaTheme.primaryText
-            let apps = environment.store.installedApps
-            if !manager.settings.isEnabled {
-                cfg.secondaryText = L("Off")
-            } else if manager.pendingRetry {
-                cfg.secondaryText = L("Retry Pending")
-                cfg.secondaryTextProperties.color = ArcaTheme.warningStatus
-            } else if apps.isEmpty {
-                cfg.secondaryText = L("No Apps")
-                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-            } else {
-                let due = manager.dueAppCount(in: apps)
-                if due > 0 {
-                    cfg.secondaryText = L("%lld app(s) due", due)
-                    cfg.secondaryTextProperties.color = ArcaTheme.accent
-                } else if let shortest = manager.shortestRemainingApp(in: apps) {
-                    cfg.secondaryText = L("Shortest: %lldd left", shortest.days)
-                    cfg.secondaryTextProperties.color = ArcaTheme.successStatus
-                } else {
-                    cfg.secondaryText = L("Up to Date")
-                    cfg.secondaryTextProperties.color = ArcaTheme.successStatus
-                }
-            }
-            cell.contentConfiguration = cfg
-            return cell
-        }
-
-        // Row 2: Test Auto-Refresh Now
+        // Test Auto-Refresh Now
         cell.selectionStyle = manager.isRunning ? .none : .default
         var cfg = UIListContentConfiguration.cell()
         cfg.text = manager.isRunning ? L("Running Auto-Refresh…") : L("Test Auto-Refresh Now")
@@ -402,10 +346,8 @@ final class AutoRefreshSettingsViewController: UITableViewController {
             return
         case .scope: destination = AutoRefreshAppScopeViewController(environment: environment)
         case .timing: destination = AutoRefreshSettingsViewController(environment: environment, page: .timing)
-        case .advanced: destination = AutoRefreshSettingsViewController(environment: environment, page: .advanced)
         case .guide: destination = AutoRefreshSettingsViewController(environment: environment, page: .guide)
-        case .history: destination = Self.runHistoryScreen(environment: environment)
-        case .notifications: destination = NotificationsSettingsViewController(environment: environment)
+        case .lastRun: destination = Self.runHistoryScreen(environment: environment)
         case .openShortcuts:
             if let url = URL(string: "shortcuts://") { UIApplication.shared.open(url) }
             return
@@ -414,30 +356,9 @@ final class AutoRefreshSettingsViewController: UITableViewController {
         navigationController?.pushViewController(destination, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    @objc private func enabledChanged(_ sender: UISwitch) {
-        manager.updateSettings { $0.isEnabled = sender.isOn }
-    }
-
-    @objc private func expiryChanged(_ sender: UISwitch) {
-        manager.updateSettings { $0.expiryReminderEnabled = sender.isOn }
-        if sender.isOn {
-            manager.requestNotificationPermissionIfNeeded { [weak self] _ in
-                guard let self else { return }
-                self.manager.rescheduleExpiryReminders(for: self.environment.store.installedApps)
-            }
-        } else {
-            manager.rescheduleExpiryReminders(for: environment.store.installedApps)
-        }
-    }
-
     @objc private func wifiOnlyChanged(_ sender: UISwitch) {
         ArcaTheme.selectionHaptic()
         manager.updateSettings { $0.wifiOnly = sender.isOn }
-    }
-
-    @objc private func chargingOnlyChanged(_ sender: UISwitch) {
-        ArcaTheme.selectionHaptic()
-        manager.updateSettings { $0.chargingOnly = sender.isOn }
     }
 
     @objc private func autoRetryChanged(_ sender: UISwitch) {

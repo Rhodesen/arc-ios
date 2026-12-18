@@ -596,3 +596,6 @@
 "Installed by iOS before cancel took effect. Renewal archive updated." = "Installed by iOS before cancel took effect. Renewal archive updated.";
 "Some apps could not be refreshed automatically. Open Arca to review." = "Some apps could not be refreshed automatically. Open Arca to review.";
 "Expires today" = "Expires today";
+"Refresh Rules" = "Refresh Rules";
+"Configure Daily Automation" = "Configure Daily Automation";
+"Shortcuts triggers the schedule; Arca applies these rules and retries deferred runs once Wi-Fi or unlock is ready." = "Shortcuts triggers the schedule; Arca applies these rules and retries deferred runs once Wi-Fi or unlock is ready.";

@@ -799,7 +799,8 @@ class TestPhase0APlusBaselineAndContracts(unittest.TestCase):
         self.assertIn("errSecInteractionNotAllowed", vault_sw)
         self.assertIn("clearAccountScopedState", auto_sw)
         self.assertIn("let excludedIDs = settings.excludedSet", auto_sw)
-        self.assertIn("finishOnce(success: false)", auto_sw)
+        self.assertNotIn("import BackgroundTasks", auto_sw)
+        self.assertNotIn("BGTaskScheduler", auto_sw)
 
         # RealEngineStore: Fail-Closed lastListAppsSucceeded, allowDegradations match, no rc==2 blind retry, self last
         self.assertIn("if !lastListAppsSucceeded", store_sw)

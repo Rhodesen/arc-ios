@@ -1,4 +1,3 @@
-import BackgroundTasks
 import Foundation
 import Network
 import UIKit
@@ -56,18 +55,15 @@ enum ArcaAutoRefreshRunStatus: String, Codable, Sendable {
 
 enum ArcaAutoRefreshTrigger: String, Sendable {
     case shortcut
-    case backgroundTask
     case wifiRecovery
     case unlockRecovery
     case manualTest
 }
 
 struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
-    var isEnabled: Bool = true
     var frequency: ArcaAutoRefreshFrequency = .custom
     var customThresholdDays: Int = 3
     var wifiOnly: Bool = false
-    var chargingOnly: Bool = false
     var autoRetryOnFailure: Bool = true
     var notificationPolicy: ArcaAutoRefreshNotificationPolicy = .failuresAndExpiring
     var excludedBundleIDs: [String] = []
@@ -75,25 +71,23 @@ struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
     var expiryReminderLeadHours: Int = 24
 
     enum CodingKeys: String, CodingKey {
-        case isEnabled, frequency, customThresholdDays, wifiOnly, chargingOnly
+        case frequency, customThresholdDays, wifiOnly
         case autoRetryOnFailure, notificationPolicy, excludedBundleIDs
         case expiryReminderEnabled, expiryReminderLeadHours
     }
 
     init() {}
 
-    // Keep the original defaults for fields absent from legacy saved preferences.
+    // Keep clean defaults when decoding legacy saved preferences (unknown keys ignored automatically).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        frequency = try c.decodeIfPresent(ArcaAutoRefreshFrequency.self, forKey: .frequency) ?? .daily
-        customThresholdDays = try c.decodeIfPresent(Int.self, forKey: .customThresholdDays) ?? 5
-        wifiOnly = try c.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
-        chargingOnly = try c.decodeIfPresent(Bool.self, forKey: .chargingOnly) ?? false
+        frequency = try c.decodeIfPresent(ArcaAutoRefreshFrequency.self, forKey: .frequency) ?? .custom
+        customThresholdDays = try c.decodeIfPresent(Int.self, forKey: .customThresholdDays) ?? 3
+        wifiOnly = try c.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? false
         autoRetryOnFailure = try c.decodeIfPresent(Bool.self, forKey: .autoRetryOnFailure) ?? true
         notificationPolicy = try c.decodeIfPresent(ArcaAutoRefreshNotificationPolicy.self, forKey: .notificationPolicy) ?? .failuresAndExpiring
         excludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? []
-        expiryReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .expiryReminderEnabled) ?? false
+        expiryReminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .expiryReminderEnabled) ?? true
         expiryReminderLeadHours = try c.decodeIfPresent(Int.self, forKey: .expiryReminderLeadHours) ?? 24
     }
 
@@ -110,8 +104,7 @@ struct ArcaAutoRefreshSettings: Codable, Equatable, Sendable {
     }
 
     var compactSettingsLabel: String {
-        guard isEnabled else { return L("Off") }
-        return timingLabel
+        timingLabel
     }
 }
 
@@ -158,15 +151,11 @@ struct ArcaRunSummary: Codable, Sendable {
     }
 }
 
-// MARK: - Central Auto-Refresh Manager (Wi-Fi Monitor + Pending Retry + BGAppRefresh + Notifications)
+// MARK: - Central Automation Policy Manager (Shortcuts Rules + Wi-Fi/Unlock Retry + Notifications)
 
 @MainActor
 final class ArcaAutoRefreshManager {
     static let shared = ArcaAutoRefreshManager()
-
-    static var backgroundTaskIdentifier: String {
-        "\(Bundle.main.bundleIdentifier ?? "com.arca.app").autorefresh"
-    }
 
     private static let settingsKey = "arca.autorefresh.settings.v1"
     private static let historyKey = "arca.autorefresh.history.v1"
@@ -186,7 +175,6 @@ final class ArcaAutoRefreshManager {
     private var observers: [UUID: () -> Void] = [:]
     private var pathMonitor: NWPathMonitor?
     private let pathQueue = DispatchQueue(label: "com.arca.autorefresh.netpath", qos: .utility)
-    private var hasRegisteredBGTask = false
     private var hasStartedMonitoring = false
     private var lastAutoRetryAttemptAt: Date = .distantPast
     private var lastKnownWiFiState: Bool? = nil
@@ -246,10 +234,9 @@ final class ArcaAutoRefreshManager {
         if let data = try? JSONEncoder().encode(next) {
             UserDefaults.standard.set(data, forKey: Self.settingsKey)
         }
-        if !next.isEnabled || !next.autoRetryOnFailure {
+        if !next.autoRetryOnFailure {
             clearPendingRetry()
         }
-        scheduleBackgroundRefreshIfNeeded()
         notifyChange()
     }
 
@@ -270,7 +257,7 @@ final class ArcaAutoRefreshManager {
     }
 
     var settingsBadgeText: String {
-        if pendingRetry && settings.isEnabled {
+        if pendingRetry && settings.autoRetryOnFailure {
             return L("Retry Pending")
         }
         return settings.compactSettingsLabel
@@ -339,21 +326,7 @@ final class ArcaAutoRefreshManager {
         }
     }
 
-    // MARK: - Lifecycle, Network & Background Task Hooks
-
-    func registerBackgroundTask() {
-        guard !hasRegisteredBGTask else { return }
-        hasRegisteredBGTask = true
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundTaskIdentifier, using: nil) { task in
-            guard let refreshTask = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            Task { @MainActor in
-                await ArcaAutoRefreshManager.shared.handleBackgroundTask(refreshTask)
-            }
-        }
-    }
+    // MARK: - Lifecycle & Pending-Retry Recovery Hooks (Zero BGAppRefreshTask)
 
     func startMonitoring() {
         guard !hasStartedMonitoring else { return }
@@ -399,48 +372,6 @@ final class ArcaAutoRefreshManager {
         }
     }
 
-    func scheduleBackgroundRefreshIfNeeded() {
-        guard settings.isEnabled else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskIdentifier)
-            return
-        }
-        let req = BGAppRefreshTaskRequest(identifier: Self.backgroundTaskIdentifier)
-        // Pending retry asks iOS to wake sooner (30 min); routine background check every 6 hours.
-        req.earliestBeginDate = Date(timeIntervalSinceNow: pendingRetry ? 1800 : 21_600)
-        try? BGTaskScheduler.shared.submit(req)
-    }
-
-    private func handleBackgroundTask(_ task: BGAppRefreshTask) async {
-        scheduleBackgroundRefreshIfNeeded()
-        let completionLock = NSLock()
-        var completed = false
-
-        func finishOnce(success: Bool) {
-            completionLock.lock()
-            let shouldFinish = !completed
-            completed = true
-            completionLock.unlock()
-            if shouldFinish {
-                task.setTaskCompleted(success: success)
-            }
-        }
-
-        task.expirationHandler = {
-            Task { @MainActor in
-                ArcaEnvironment.shared.store.cancelActiveTask()
-            }
-            finishOnce(success: false)
-        }
-
-        let outcome = await runAutoRefresh(trigger: .backgroundTask, forceAll: false)
-        switch outcome {
-        case .succeeded, .skippedFresh, .noEligibleApps, .disabled:
-            finishOnce(success: true)
-        default:
-            finishOnce(success: false)
-        }
-    }
-
     func clearAccountScopedState() {
         clearPendingRetry()
         updateSettings { s in
@@ -459,13 +390,11 @@ final class ArcaAutoRefreshManager {
 
     func attemptPendingRetryIfEligible(trigger: ArcaAutoRefreshTrigger) {
         guard pendingRetry,
-              settings.isEnabled,
               settings.autoRetryOnFailure,
               !isRunning,
               UIApplication.shared.isProtectedDataAvailable,
               Date().timeIntervalSince(lastAutoRetryAttemptAt) >= 60 else { return }
         if settings.wifiOnly && !isOnWiFi { return }
-        if settings.chargingOnly && !isDeviceChargingNow() { return }
 
         let env = ArcaEnvironment.shared
         guard env.realEngine != nil,
@@ -580,17 +509,6 @@ final class ArcaAutoRefreshManager {
         }
     }
 
-    private func isDeviceChargingNow() -> Bool {
-        let device = UIDevice.current
-        let prev = device.isBatteryMonitoringEnabled
-        device.isBatteryMonitoringEnabled = true
-        let state = device.batteryState
-        if !prev {
-            device.isBatteryMonitoringEnabled = false
-        }
-        return state == .charging || state == .full
-    }
-
     // MARK: - Forecast Helper for UI
 
     func shortestRemainingApp(in apps: [InstalledAppItem]) -> (name: String, days: Int)? {
@@ -636,11 +554,6 @@ final class ArcaAutoRefreshManager {
         if isRunning {
             return .failed(detail: L("Another refresh is already in progress."))
         }
-        // Shortcuts ("Refresh All Apps") should ALWAYS execute when triggered, matching SideStore,
-        // even if the in-app periodic Auto-Refresh master switch is off.
-        if !forceAll && !settings.isEnabled && trigger != .manualTest && trigger != .shortcut {
-            return .disabled
-        }
 
         var bgTaskID: UIBackgroundTaskIdentifier = .invalid
         bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "ArcaAutoRefresh") {
@@ -654,7 +567,6 @@ final class ArcaAutoRefreshManager {
         notifyChange()
         defer {
             isRunning = false
-            scheduleBackgroundRefreshIfNeeded()
             notifyChange()
             if bgTaskID != .invalid {
                 UIApplication.shared.endBackgroundTask(bgTaskID)
@@ -702,22 +614,7 @@ final class ArcaAutoRefreshManager {
             }
         }
 
-        // 3. Charging condition check
-        if !forceAll && settings.chargingOnly && !isDeviceChargingNow() {
-            let reason = L("Device is not charging. Will auto-retry when plugged in.")
-            markPendingRetryIfEnabled(reason: reason)
-            let rec = saveRunRecord(
-                status: .deferredWaitingCharger,
-                refreshed: 0,
-                skipped: 0,
-                failed: 0,
-                summary: reason
-            )
-            postLocalNotificationIfNeeded(record: rec, minRemainingDays: cachedMinDays)
-            return .deferredWaitingCharger
-        }
-
-        // 4. Account & pairing preconditions
+        // 3. Account & pairing preconditions
         guard env.store.account.isSignedIn else {
             let reason = L("Sign in to your Apple Account in Arca before refreshing apps.")
             let rec = saveRunRecord(status: .failed, refreshed: 0, skipped: 0, failed: 0, summary: reason)
@@ -817,7 +714,7 @@ final class ArcaAutoRefreshManager {
     // MARK: - Persistence Helpers
 
     private func markPendingRetryIfEnabled(reason: String) {
-        guard settings.isEnabled, settings.autoRetryOnFailure else { return }
+        guard settings.autoRetryOnFailure else { return }
         pendingRetry = true
         pendingRetryReason = reason
         UserDefaults.standard.set(true, forKey: Self.pendingRetryKey)

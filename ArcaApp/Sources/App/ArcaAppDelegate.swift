@@ -6,7 +6,6 @@ final class ArcaAppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        ArcaAutoRefreshManager.shared.registerBackgroundTask()
         ArcaAutoRefreshManager.shared.startMonitoring()
         return true
     }
@@ -52,9 +51,5 @@ final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard !URLContexts.isEmpty else { return }
         coordinator?.enqueueExternalURLs(URLContexts)
-    }
-
-    func sceneDidEnterBackground(_ scene: UIScene) {
-        ArcaAutoRefreshManager.shared.scheduleBackgroundRefreshIfNeeded()
     }
 }
