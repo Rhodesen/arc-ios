@@ -54,6 +54,7 @@ fi
 
 ENGINE_DIR="$WORK_DIR/engine"
 python3 "$LAB_DIR/generate.py" "$ISIDELOAD_DIR" "$ENGINE_DIR"
+python3 "$ARCA_DIR/Engine/patch_engine.py" "$ENGINE_DIR"
 
 # Collect ArcaApp Swift sources + shared frozen D13/P05 Swift sources (excluding Lab.swift / Panel.swift)
 ARCA_SWIFT_FILES=()
@@ -109,10 +110,10 @@ bash "$LAB_DIR/native.sh" > "$OUT_DIR/logs/zsign-build.log" 2>&1
 unset CC CXX FLAGS
 echo "zsign arm64-ios build PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
 
-echo "=== Build Rust Static Library (P04 Auth + P05 Portal + D13 RP) for aarch64-apple-ios ==="
+echo "=== Build Rust Static Library (P04 Auth + P05 Portal + D13 RP + P06 Install/Refresh) for aarch64-apple-ios ==="
 cd "$ENGINE_DIR"
 cargo fetch --quiet
-cargo metadata --locked --offline --format-version 1 --filter-platform aarch64-apple-ios > dependencies.json
+cargo metadata --offline --format-version 1 --filter-platform aarch64-apple-ios > dependencies.json
 python3 - "$RP_DIR/idevice.LICENSE" <<'PY'
 import json, shutil, sys
 from pathlib import Path
@@ -136,7 +137,7 @@ PY
 
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$WORK_DIR=/scratch"
 export CFLAGS_aarch64_apple_ios="-ffile-prefix-map=$HOME=/build -ffile-prefix-map=$WORK_DIR=/scratch"
-cargo build --locked --offline --release --target aarch64-apple-ios --lib --quiet \
+cargo build --offline --release --target aarch64-apple-ios --lib --quiet \
     > "$OUT_DIR/logs/rust-build.log" 2>&1
 echo "Rust libarca_auth_policy.a build PASS" | tee -a "$OUT_DIR/logs/toolchain.txt"
 
@@ -155,7 +156,7 @@ xcrun --sdk iphoneos swiftc "${SWIFT_PLATFORM[@]}" -D ARCA_REAL_ENGINE -O \
     "$CRYPTO_DIR/libcrypto.a" \
     -lc++ -lz -liconv -lresolv \
     -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
-    -framework Security -framework Network -framework UniformTypeIdentifiers \
+    -framework Security -framework Network -framework UniformTypeIdentifiers -framework AppIntents \
     -framework SystemConfiguration -framework CoreFoundation -framework CFNetwork \
     -Xlinker -dead_strip -Xlinker -no_adhoc_codesign \
     -o "$EXE" \

@@ -31,7 +31,7 @@ final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        let environment = ArcaEnvironment()
+        let environment = ArcaEnvironment.shared
         let coordinator = ArcaCoordinator(environment: environment)
         self.coordinator = coordinator
 
@@ -42,16 +42,15 @@ final class ArcaSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
 
+        // Synchronously capture security-scoped external URLs BEFORE returning to UIKit!
         if !connectionOptions.urlContexts.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                coordinator.handleExternalURLs(connectionOptions.urlContexts)
-            }
+            coordinator.enqueueExternalURLs(connectionOptions.urlContexts)
         }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard !URLContexts.isEmpty else { return }
-        coordinator?.handleExternalURLs(URLContexts)
+        coordinator?.enqueueExternalURLs(URLContexts)
     }
 
     func sceneWillResignActive(_ scene: UIScene) {

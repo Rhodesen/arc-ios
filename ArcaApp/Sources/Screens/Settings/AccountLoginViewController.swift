@@ -1,25 +1,54 @@
 import UIKit
 
-/// Apple Account Login, 2FA, Anisette Probe & 4-Axis Diagnostic screen (P04 Real Engine).
-/// Strictly enforces:
-/// - Explicit user consent before first login via Mac V3 Anisette service.
-/// - Never switches bound Anisette origin without clearing Keychain session first.
-/// - Never sends password/2FA/session to Anisette; never persists password.
-/// - Never revokes certificates on sign-out.
+/// Apple Account Sign-In Sheet & Signed-In Account Detail (Zeus-simple ergonomics in Graphite & Glacier Blue).
+/// - Signed-out modal Sheet:
+///   • Native top-left "取消" button, centered Glacier Blue Apple badge, bold title, concise 2-line subtitle.
+///   • Only 2 inputs: Apple 账户 + 密码, calm 3-line privacy notice, full-width Glacier Blue "登录" button.
+///   • Seamlessly switches in-place to a clean 6-digit 2FA view (default Trusted Device + 1-tap SMS fallback).
+/// - Signed-in detail page:
+///   • Minimal avatar + team + tier + Anisette server row + red "退出登录" button (zero login form / debug clutter).
+///   • Technical 4-axis diagnostics live strictly in Settings → 诊断与日志.
 @MainActor
-final class AccountLoginViewController: UITableViewController {
+final class AccountLoginViewController: UIViewController {
 
     private let environment: ArcaEnvironment
+    private let onSignInCompleted: (() -> Void)?
     private var observerID: UUID?
-
-    private let emailField = UITextField()
-    private let passwordField = UITextField()
-    private let twoFactorField = UITextField()
+    private var wasSignedInOnLoad: Bool
     private var presentedFallbackOrigin: String?
 
-    init(environment: ArcaEnvironment) {
+    // Signed-out Sheet UI
+    private let scrollView = UIScrollView()
+    private let formStack = UIStackView()
+    private let badgeContainer = UIView()
+    private let badgeIcon = UIImageView()
+    private let headingLabel = ArcaTheme.label(style: .title1, weight: .bold, color: ArcaTheme.primaryText, lines: 1)
+    private let subtitleLabel = ArcaTheme.label(style: .subheadline, color: ArcaTheme.secondaryText, lines: 0)
+
+    private let credentialsCard = UIView()
+    private let emailField = UITextField()
+    private let cardDivider = UIView()
+    private let passwordField = UITextField()
+
+    private let twoFactorCard = UIView()
+    private let twoFactorField = UITextField()
+    private let twoFactorHintLabel = ArcaTheme.label(style: .footnote, color: ArcaTheme.secondaryText, lines: 0)
+    private let smsSwitchButton = UIButton(type: .system)
+    private let resendCodeButton = UIButton(type: .system)
+
+    private let disclosureLabel = ArcaTheme.label(style: .caption1, color: ArcaTheme.tertiaryText, lines: 0)
+    private let errorBannerLabel = ArcaTheme.label(style: .footnote, weight: .medium, color: ArcaTheme.errorStatus, lines: 0)
+    private let primaryButton = UIButton(type: .system)
+    private let primarySpinner = UIActivityIndicatorView(style: .medium)
+
+    // Signed-in Minimal Detail Table
+    private var signedInTableView: UITableView?
+
+    init(environment: ArcaEnvironment, onSignInCompleted: (() -> Void)? = nil) {
         self.environment = environment
-        super.init(style: .insetGrouped)
+        self.onSignInCompleted = onSignInCompleted
+        self.wasSignedInOnLoad = environment.store.account.isSignedIn
+        super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -37,59 +66,477 @@ final class AccountLoginViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Apple 账户"
+        view.backgroundColor = ArcaTheme.canvasBackground
         navigationItem.largeTitleDisplayMode = .never
 
-        view.backgroundColor = ArcaTheme.canvasBackground
-        tableView.backgroundColor = ArcaTheme.canvasBackground
-        tableView.separatorColor = ArcaTheme.separator
-        tableView.keyboardDismissMode = .interactive
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AccountRow")
-
-        configureInputFields()
+        if wasSignedInOnLoad {
+            setupSignedInView()
+        } else {
+            setupSignInSheetView()
+        }
 
         observerID = environment.addObserver { [weak self] in
-            self?.tableView.reloadData()
-            self?.presentSuggestedFallbackIfNeeded()
+            self?.handleStoreUpdate()
         }
+        handleStoreUpdate()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Silent, zero-tap smart server check when unauthenticated (read-only /v3/client_info, zero credentials)
-        if let engine = environment.realEngine, !engine.authDetail.hasSavedSession {
+        if !wasSignedInOnLoad, let engine = environment.realEngine, !engine.authDetail.hasSavedSession {
             engine.probeAnisetteDirectory(includeOthers: false, force: false)
         }
     }
 
-    private func configureInputFields() {
-        emailField.placeholder = "Apple ID 邮箱"
-        emailField.keyboardType = .emailAddress
-        emailField.autocapitalizationType = .none
-        emailField.autocorrectionType = .no
-        emailField.spellCheckingType = .no
-        emailField.textContentType = .username
-        emailField.font = ArcaTheme.font(for: .body)
-        emailField.textColor = ArcaTheme.primaryText
-        emailField.adjustsFontForContentSizeCategory = true
-        emailField.clearButtonMode = .whileEditing
+    // MARK: - Zeus-Simple Sign-In Sheet Setup
 
-        passwordField.placeholder = "密码（仅直连 Apple，不保存）"
-        passwordField.isSecureTextEntry = true
-        passwordField.textContentType = .password
-        passwordField.font = ArcaTheme.font(for: .body)
-        passwordField.textColor = ArcaTheme.primaryText
-        passwordField.adjustsFontForContentSizeCategory = true
-        passwordField.clearButtonMode = .whileEditing
+    private func setupSignInSheetView() {
+        title = nil
+        let cancelItem = UIBarButtonItem(title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
+        cancelItem.tintColor = ArcaTheme.accent
+        navigationItem.leftBarButtonItem = cancelItem
 
-        twoFactorField.placeholder = "输入 Apple 6 位数字验证码"
-        twoFactorField.keyboardType = .numberPad
-        twoFactorField.textContentType = .oneTimeCode
-        twoFactorField.isSecureTextEntry = true
-        twoFactorField.font = ArcaTheme.font(for: .body, weight: .semibold)
-        twoFactorField.textColor = ArcaTheme.primaryText
-        twoFactorField.adjustsFontForContentSizeCategory = true
-        twoFactorField.clearButtonMode = .whileEditing
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
+        scrollView.keyboardDismissMode = .interactive
+        view.addSubview(scrollView)
+
+        formStack.axis = .vertical
+        formStack.alignment = .fill
+        formStack.spacing = 16
+        formStack.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(formStack)
+
+        // Centered Apple brand emblem (Arca Graphite & Glacier Blue)
+        badgeContainer.translatesAutoresizingMaskIntoConstraints = false
+        badgeContainer.backgroundColor = ArcaTheme.accent.withAlphaComponent(0.18)
+        badgeContainer.layer.cornerRadius = 32
+        badgeContainer.layer.borderWidth = 1
+        badgeContainer.layer.borderColor = ArcaTheme.accent.withAlphaComponent(0.35).cgColor
+
+        let appleCfg = UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)
+        badgeIcon.image = UIImage(systemName: "apple.logo", withConfiguration: appleCfg)
+        badgeIcon.tintColor = ArcaTheme.accent
+        badgeIcon.contentMode = .scaleAspectFit
+        badgeIcon.translatesAutoresizingMaskIntoConstraints = false
+        badgeContainer.addSubview(badgeIcon)
+
+        let badgeWrapper = UIView()
+        badgeWrapper.translatesAutoresizingMaskIntoConstraints = false
+        badgeWrapper.addSubview(badgeContainer)
+
+        headingLabel.text = "Apple 账户"
+        headingLabel.textAlignment = .center
+
+        subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
+        subtitleLabel.textAlignment = .center
+
+        // Clean 2-row grouped input card (Apple ID + Password only)
+        credentialsCard.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        credentialsCard.layer.cornerRadius = 16
+        credentialsCard.layer.cornerCurve = .continuous
+        credentialsCard.clipsToBounds = true
+        credentialsCard.translatesAutoresizingMaskIntoConstraints = false
+
+        configureTextField(emailField, placeholder: "Apple 账户", keyboard: .emailAddress, contentType: .username, secure: false)
+        configureTextField(passwordField, placeholder: "密码", keyboard: .default, contentType: .password, secure: true)
+        emailField.returnKeyType = .next
+        passwordField.returnKeyType = .done
+        emailField.addTarget(self, action: #selector(fieldsChanged), for: .editingChanged)
+        passwordField.addTarget(self, action: #selector(fieldsChanged), for: .editingChanged)
+        emailField.addTarget(self, action: #selector(emailReturnTapped), for: .editingDidEndOnExit)
+        passwordField.addTarget(self, action: #selector(primaryButtonTapped), for: .editingDidEndOnExit)
+
+        cardDivider.backgroundColor = ArcaTheme.separator
+        cardDivider.translatesAutoresizingMaskIntoConstraints = false
+
+        credentialsCard.addSubview(emailField)
+        credentialsCard.addSubview(cardDivider)
+        credentialsCard.addSubview(passwordField)
+
+        // Clean 6-digit 2FA card (shown seamlessly when Apple requests 2FA)
+        twoFactorCard.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        twoFactorCard.layer.cornerRadius = 16
+        twoFactorCard.layer.cornerCurve = .continuous
+        twoFactorCard.clipsToBounds = true
+        twoFactorCard.translatesAutoresizingMaskIntoConstraints = false
+        twoFactorCard.isHidden = true
+
+        configureTextField(twoFactorField, placeholder: "输入 6 位验证码", keyboard: .numberPad, contentType: .oneTimeCode, secure: false)
+        twoFactorField.textAlignment = .center
+        twoFactorField.font = ArcaTheme.monospacedDigitFont(for: .title2, weight: .semibold)
+        twoFactorField.addTarget(self, action: #selector(twoFactorTextChanged), for: .editingChanged)
+        twoFactorCard.addSubview(twoFactorField)
+
+        twoFactorHintLabel.textAlignment = .center
+        twoFactorHintLabel.isHidden = true
+
+        var smsCfg = UIButton.Configuration.plain()
+        smsCfg.title = "收不到验证码？改用短信验证"
+        smsCfg.baseForegroundColor = ArcaTheme.accent
+        smsCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .footnote, weight: .medium)
+            return out
+        }
+        smsSwitchButton.configuration = smsCfg
+        smsSwitchButton.isHidden = true
+        smsSwitchButton.addTarget(self, action: #selector(smsSwitchTapped), for: .touchUpInside)
+
+        var resendCfg = UIButton.Configuration.plain()
+        resendCfg.title = "重新发送验证码"
+        resendCfg.baseForegroundColor = ArcaTheme.secondaryText
+        resendCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .footnote, weight: .regular)
+            return out
+        }
+        resendCodeButton.configuration = resendCfg
+        resendCodeButton.isHidden = true
+        resendCodeButton.addTarget(self, action: #selector(resendCodeTapped), for: .touchUpInside)
+
+        disclosureLabel.text = "你的 Apple 账户和密码仅直接发送给 Apple。Apple 要求由 Anisette 服务器为此设备作担保，但服务器永远看不到你的账户、密码或验证码。"
+        disclosureLabel.textAlignment = .center
+
+        errorBannerLabel.textAlignment = .center
+        errorBannerLabel.isHidden = true
+
+        // Bottom full-width primary button pinned above keyboard
+        primaryButton.translatesAutoresizingMaskIntoConstraints = false
+        primaryButton.addTarget(self, action: #selector(primaryButtonTapped), for: .touchUpInside)
+        view.addSubview(primaryButton)
+
+        primarySpinner.hidesWhenStopped = true
+        primarySpinner.color = .black
+        primarySpinner.translatesAutoresizingMaskIntoConstraints = false
+        primaryButton.addSubview(primarySpinner)
+
+        formStack.addArrangedSubview(badgeWrapper)
+        formStack.addArrangedSubview(headingLabel)
+        formStack.addArrangedSubview(subtitleLabel)
+        formStack.addArrangedSubview(credentialsCard)
+        formStack.addArrangedSubview(twoFactorCard)
+        formStack.addArrangedSubview(twoFactorHintLabel)
+        formStack.addArrangedSubview(smsSwitchButton)
+        formStack.addArrangedSubview(resendCodeButton)
+        formStack.addArrangedSubview(disclosureLabel)
+        formStack.addArrangedSubview(errorBannerLabel)
+
+        formStack.setCustomSpacing(14, after: badgeWrapper)
+        formStack.setCustomSpacing(8, after: headingLabel)
+        formStack.setCustomSpacing(24, after: subtitleLabel)
+        formStack.setCustomSpacing(12, after: credentialsCard)
+        formStack.setCustomSpacing(10, after: twoFactorCard)
+        formStack.setCustomSpacing(6, after: twoFactorHintLabel)
+        formStack.setCustomSpacing(2, after: smsSwitchButton)
+
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: primaryButton.topAnchor, constant: -12),
+
+            formStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 28),
+            formStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 24),
+            formStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -24),
+            formStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -20),
+            formStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -48),
+
+            badgeWrapper.heightAnchor.constraint(equalToConstant: 64),
+            badgeContainer.centerXAnchor.constraint(equalTo: badgeWrapper.centerXAnchor),
+            badgeContainer.centerYAnchor.constraint(equalTo: badgeWrapper.centerYAnchor),
+            badgeContainer.widthAnchor.constraint(equalToConstant: 64),
+            badgeContainer.heightAnchor.constraint(equalToConstant: 64),
+            badgeIcon.centerXAnchor.constraint(equalTo: badgeContainer.centerXAnchor),
+            badgeIcon.centerYAnchor.constraint(equalTo: badgeContainer.centerYAnchor),
+
+            emailField.topAnchor.constraint(equalTo: credentialsCard.topAnchor, constant: 15),
+            emailField.leadingAnchor.constraint(equalTo: credentialsCard.leadingAnchor, constant: 16),
+            emailField.trailingAnchor.constraint(equalTo: credentialsCard.trailingAnchor, constant: -16),
+
+            cardDivider.topAnchor.constraint(equalTo: emailField.bottomAnchor, constant: 15),
+            cardDivider.leadingAnchor.constraint(equalTo: credentialsCard.leadingAnchor, constant: 16),
+            cardDivider.trailingAnchor.constraint(equalTo: credentialsCard.trailingAnchor),
+            cardDivider.heightAnchor.constraint(equalToConstant: 1.0 / max(traitCollection.displayScale, 2.0)),
+
+            passwordField.topAnchor.constraint(equalTo: cardDivider.bottomAnchor, constant: 15),
+            passwordField.leadingAnchor.constraint(equalTo: credentialsCard.leadingAnchor, constant: 16),
+            passwordField.trailingAnchor.constraint(equalTo: credentialsCard.trailingAnchor, constant: -16),
+            passwordField.bottomAnchor.constraint(equalTo: credentialsCard.bottomAnchor, constant: -15),
+
+            twoFactorField.topAnchor.constraint(equalTo: twoFactorCard.topAnchor, constant: 16),
+            twoFactorField.leadingAnchor.constraint(equalTo: twoFactorCard.leadingAnchor, constant: 16),
+            twoFactorField.trailingAnchor.constraint(equalTo: twoFactorCard.trailingAnchor, constant: -16),
+            twoFactorField.bottomAnchor.constraint(equalTo: twoFactorCard.bottomAnchor, constant: -16),
+
+            primaryButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            primaryButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            primaryButton.heightAnchor.constraint(equalToConstant: 52),
+            primaryButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -14),
+
+            primarySpinner.centerXAnchor.constraint(equalTo: primaryButton.centerXAnchor),
+            primarySpinner.centerYAnchor.constraint(equalTo: primaryButton.centerYAnchor),
+        ])
+
+        updatePrimaryButtonStyle()
+    }
+
+    private func configureTextField(
+        _ tf: UITextField,
+        placeholder: String,
+        keyboard: UIKeyboardType,
+        contentType: UITextContentType,
+        secure: Bool
+    ) {
+        tf.translatesAutoresizingMaskIntoConstraints = false
+        tf.attributedPlaceholder = NSAttributedString(
+            string: placeholder,
+            attributes: [.foregroundColor: ArcaTheme.tertiaryText]
+        )
+        tf.keyboardType = keyboard
+        tf.textContentType = contentType
+        tf.isSecureTextEntry = secure
+        tf.autocapitalizationType = .none
+        tf.autocorrectionType = .no
+        tf.spellCheckingType = .no
+        tf.font = ArcaTheme.font(for: .body)
+        tf.textColor = ArcaTheme.primaryText
+        tf.tintColor = ArcaTheme.accent
+        tf.adjustsFontForContentSizeCategory = true
+        tf.clearButtonMode = .whileEditing
+    }
+
+    // MARK: - Minimal Signed-In Account Detail View
+
+    private func setupSignedInView() {
+        title = "Apple 账户"
+        let tv = UITableView(frame: .zero, style: .insetGrouped)
+        tv.translatesAutoresizingMaskIntoConstraints = false
+        tv.backgroundColor = ArcaTheme.canvasBackground
+        tv.separatorColor = ArcaTheme.separator
+        tv.dataSource = self
+        tv.delegate = self
+        tv.register(UITableViewCell.self, forCellReuseIdentifier: "SignedInRow")
+        view.addSubview(tv)
+        NSLayoutConstraint.activate([
+            tv.topAnchor.constraint(equalTo: view.topAnchor),
+            tv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        self.signedInTableView = tv
+    }
+
+    // MARK: - Reactive Updates
+
+    private func handleStoreUpdate() {
+        if wasSignedInOnLoad {
+            signedInTableView?.reloadData()
+            return
+        }
+
+        // If login just succeeded inside the modal sheet, celebrate and dismiss smoothly!
+        if environment.store.account.isSignedIn,
+           environment.realEngine?.authDetail.isBusy == false {
+            ArcaTheme.successNotificationHaptic()
+            let done = onSignInCompleted
+            dismiss(animated: !UIAccessibility.isReduceMotionEnabled) {
+                done?()
+            }
+            return
+        }
+
+        guard let engine = environment.realEngine else {
+            updatePrimaryButtonStyle()
+            return
+        }
+
+        let detail = engine.authDetail
+        let is2FA = detail.awaitingTwoFactor
+
+        credentialsCard.isHidden = is2FA
+        disclosureLabel.isHidden = is2FA
+        twoFactorCard.isHidden = !is2FA
+        twoFactorHintLabel.isHidden = !is2FA
+        resendCodeButton.isHidden = !is2FA
+
+        if is2FA {
+            headingLabel.text = "双重认证"
+            let info = engine.twoFactorInfo
+            if info?.isSMS == true {
+                subtitleLabel.text = "验证码已通过短信发送，\n请在下方输入 6 位数字验证码。"
+            } else {
+                subtitleLabel.text = "验证码已发送到你的受信任设备，\n请在下方输入 6 位数字验证码。"
+            }
+            let hasPhones = !(info?.numbers.isEmpty ?? true)
+            smsSwitchButton.isHidden = !hasPhones
+            if !twoFactorField.isFirstResponder {
+                twoFactorField.becomeFirstResponder()
+            }
+        } else {
+            headingLabel.text = "Apple 账户"
+            subtitleLabel.text = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。"
+            smsSwitchButton.isHidden = true
+        }
+
+        if let note = detail.lastNote,
+           !detail.isBusy,
+           (note.contains("失败") || note.contains("未通过") || note.contains("拒绝") || note.contains("超时") || note.contains("错误") || note.contains("不可用")) {
+            errorBannerLabel.text = note
+            errorBannerLabel.isHidden = false
+        } else {
+            errorBannerLabel.isHidden = true
+        }
+
+        emailField.isEnabled = !detail.isBusy
+        passwordField.isEnabled = !detail.isBusy
+        updatePrimaryButtonStyle()
+        presentSuggestedFallbackIfNeeded()
+    }
+
+    private func updatePrimaryButtonStyle() {
+        let engine = environment.realEngine
+        let busy = engine?.authDetail.isBusy ?? false
+        let is2FA = engine?.authDetail.awaitingTwoFactor ?? false
+
+        let canTap: Bool
+        let titleText: String
+        if is2FA {
+            let digits = (twoFactorField.text ?? "").filter(\.isNumber)
+            canTap = digits.count == 6
+            titleText = "验证"
+        } else if busy {
+            canTap = false
+            titleText = ""
+        } else {
+            let hasEmail = !(emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasPwd = !(passwordField.text ?? "").isEmpty
+            canTap = hasEmail && hasPwd
+            titleText = "登录"
+        }
+
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = titleText
+        cfg.cornerStyle = .capsule
+        cfg.baseBackgroundColor = canTap ? ArcaTheme.accent : ArcaTheme.groupedSurfaceBackground
+        cfg.baseForegroundColor = canTap ? .black : ArcaTheme.tertiaryText
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = ArcaTheme.font(for: .body, weight: .semibold)
+            return out
+        }
+        primaryButton.configuration = cfg
+        primaryButton.isEnabled = canTap
+
+        if busy && !is2FA {
+            primarySpinner.color = ArcaTheme.accent
+            primarySpinner.startAnimating()
+        } else {
+            primarySpinner.stopAnimating()
+        }
+    }
+
+    // MARK: - Actions
+
+    @objc private func cancelTapped() {
+        if environment.realEngine?.authDetail.isBusy == true {
+            environment.realEngine?.cancelAuth()
+        }
+        dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    @objc private func fieldsChanged() {
+        errorBannerLabel.isHidden = true
+        updatePrimaryButtonStyle()
+    }
+
+    @objc private func emailReturnTapped() {
+        passwordField.becomeFirstResponder()
+    }
+
+    @objc private func twoFactorTextChanged() {
+        let digits = (twoFactorField.text ?? "").filter(\.isNumber)
+        if digits.count > 6 {
+            twoFactorField.text = String(digits.prefix(6))
+        }
+        updatePrimaryButtonStyle()
+        if digits.count == 6, let engine = environment.realEngine {
+            view.endEditing(true)
+            if engine.submitTwoFactorCode(String(digits.prefix(6))) {
+                twoFactorField.text = nil
+            }
+        }
+    }
+
+    @objc private func primaryButtonTapped() {
+        guard let engine = environment.realEngine else {
+            let alert = UIAlertController(title: "未链接认证核心", message: "当前为独立界面构建。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+            return
+        }
+
+        if engine.authDetail.awaitingTwoFactor {
+            let code = (twoFactorField.text ?? "").filter(\.isNumber)
+            guard code.count == 6 else { return }
+            view.endEditing(true)
+            if engine.submitTwoFactorCode(code) {
+                twoFactorField.text = nil
+            }
+            return
+        }
+
+        let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = passwordField.text ?? ""
+        guard !email.isEmpty, !password.isEmpty else { return }
+        view.endEditing(true)
+
+        let dir = engine.anisetteDirectory
+        let origin = dir.activeOrigin
+        presentedFallbackOrigin = nil
+
+        // Concise first-use consent naming the exact selected Anisette server (satisfies AGENTS.md)
+        let alert = UIAlertController(
+            title: "使用 \(dir.activeDisplayName) 登录？",
+            message: "将由 \(origin) 为此设备生成认证担保，密码与验证码仅直连 Apple，不会保存密码。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "继续登录", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let pwd = self.passwordField.text ?? ""
+            self.passwordField.text = nil
+            engine.signIn(origin: origin, email: email, password: pwd)
+        })
+        present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    @objc private func smsSwitchTapped() {
+        guard let engine = environment.realEngine,
+              let numbers = engine.twoFactorInfo?.numbers,
+              !numbers.isEmpty else { return }
+        let sheet = UIAlertController(
+            title: "选择短信验证手机号",
+            message: "将由 Apple 向选定受信任手机号发送 6 位短信验证码。",
+            preferredStyle: .actionSheet
+        )
+        for num in numbers {
+            sheet.addAction(UIAlertAction(title: num.masked, style: .default) { _ in
+                _ = engine.sendTwoFactorSMS(numberID: num.id)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = smsSwitchButton
+            pop.sourceRect = smsSwitchButton.bounds
+        }
+        present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    @objc private func resendCodeTapped() {
+        ArcaTheme.lightImpactHaptic()
+        _ = environment.realEngine?.resendTwoFactorCode()
     }
 
     private func presentSuggestedFallbackIfNeeded() {
@@ -102,10 +549,10 @@ final class AccountLoginViewController: UITableViewController {
         presentedFallbackOrigin = fallback.origin
         let alert = UIAlertController(
             title: "当前 Anisette 节点暂不可用",
-            message: "已找到可用备用节点「\(fallback.name)」（\(fallback.origin)）。是否切换到该节点后重新登录？\n（仅发送随机标识与注册材料，绝不发送密码或验证码）",
+            message: "已找到可用备用节点「\(fallback.name)」（\(fallback.origin)）。是否切换到该节点后重试？",
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "暂不切换", style: .cancel) { _ in
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
             engine.clearSuggestedFallbackServer()
         })
         alert.addAction(UIAlertAction(title: "切换节点", style: .default) { _ in
@@ -114,423 +561,82 @@ final class AccountLoginViewController: UITableViewController {
         })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
+}
 
-    // MARK: - Section Structure
+// MARK: - Minimal Signed-In Table Delegate / DataSource
 
-    private enum RealSection: Int {
-        case statusAxes
-        case twoFactorOrActions
-        case loginForm
-        case submitLogin
-        case sessionManagement
+extension AccountLoginViewController: UITableViewDataSource, UITableViewDelegate {
+    func numberOfSections(in tableView: UITableView) -> Int {
+        2
     }
 
-    private func realSections() -> [RealSection] {
-        guard let detail = environment.realEngine?.authDetail else { return [] }
-        var sections: [RealSection] = [.statusAxes]
-        if detail.awaitingTwoFactor || detail.isBusy {
-            sections.append(.twoFactorOrActions)
-        } else {
-            sections.append(.loginForm)
-            sections.append(.submitLogin)
-        }
-        sections.append(.sessionManagement)
-        return sections
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? 3 : 1
     }
 
-    // MARK: - UITableViewDataSource
-
-    override func numberOfSections(in tableView: UITableView) -> Int {
-        if environment.realEngine != nil {
-            return realSections().count
-        }
-        return environment.store.account.isSignedIn ? 2 : 3
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard section == 1 else { return nil }
+        return "退出登录仅清除本机钥匙串会话与本地认证材料，绝不撤销已有 Apple 开发证书。"
     }
 
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if let engine = environment.realEngine {
-            let detail = engine.authDetail
-            switch realSections()[section] {
-            case .statusAxes:
-                return 4
-            case .twoFactorOrActions:
-                return detail.awaitingTwoFactor ? 3 : 1
-            case .loginForm:
-                return 3
-            case .submitLogin:
-                return 2
-            case .sessionManagement:
-                return detail.hasSavedSession ? 2 : 1
-            }
-        }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "SignedInRow", for: indexPath)
+        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        let account = environment.store.account
 
-        if environment.store.account.isSignedIn {
-            return section == 0 ? 4 : 1
-        }
-        switch section {
-        case 0: return 2
-        case 1: return 1
-        default: return 2
-        }
-    }
-
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if let engine = environment.realEngine {
-            switch realSections()[section] {
-            case .statusAxes: return "认证状态（四轴独立）"
-            case .twoFactorOrActions: return engine.authDetail.awaitingTwoFactor ? "双重认证验证码" : "认证进行中"
-            case .loginForm: return "登录 Apple 账户"
-            case .submitLogin: return nil
-            case .sessionManagement: return "本机会话与辅助服务"
-            }
-        }
-
-        if environment.store.account.isSignedIn {
-            return section == 0 ? "账户信息" : "认证边界"
-        }
-        switch section {
-        case 0: return "使用 Apple 账户登录"
-        case 1: return nil
-        default: return "安全说明"
-        }
-    }
-
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if let engine = environment.realEngine {
-            let detail = engine.authDetail
-            switch realSections()[section] {
-            case .statusAxes:
-                return detail.lastNote
-            case .twoFactorOrActions:
-                return detail.awaitingTwoFactor
-                    ? "请输入受信任设备或短信收到的 6 位验证码。验证码仅发往 Apple，不经过辅助服务。"
-                    : (detail.currentStageText ?? "正在执行认证…")
-            case .loginForm:
-                return "辅助服务仅可见 IP、随机标识与注册材料；密码、验证码和开发者会话仅直连 Apple。切换辅助服务前须先清除本机会话。"
-            case .submitLogin:
-                return nil
-            case .sessionManagement:
-                return "清除本机会话仅删除此设备钥匙串记录，不会撤销任何 Apple 开发证书。"
-            }
-        }
-
-        if environment.store.account.isSignedIn {
-            if section == 1 {
-                return environment.store.mode == .debugPreview
-                    ? "当前展示界面预览账户，未发起真实 Apple 认证，也未写入钥匙串。"
-                    : "已接入 P04 认证会话时，凭据与会话仅保存在本机钥匙串。"
-            }
-            return nil
-        }
-        if section == 0 {
-            return "当前为独立界面构建，未链接 P04 认证核心。"
-        }
-        return nil
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if let engine = environment.realEngine {
-            return realEngineCell(engine: engine, indexPath: indexPath)
-        }
-        return prototypeCell(indexPath: indexPath)
-    }
-
-    private func realEngineCell(engine: ArcaRealEngineControlling, indexPath: IndexPath) -> UITableViewCell {
-        let detail = engine.authDetail
-        let sec = realSections()[indexPath.section]
-
-        switch sec {
-        case .statusAxes:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .none
-            cell.accessoryType = .none
-            let rows: [(String, String)] = [
-                ("钥匙串会话", detail.keychainLabel),
-                ("Apple 认证", detail.appleAuthLabel),
-                ("Mac 辅助服务", detail.anisetteLabel),
-                ("开发者服务", detail.developerPortalLabel),
-            ]
-            var cfg = UIListContentConfiguration.subtitleCell()
-            cfg.text = rows[indexPath.row].0
-            cfg.textProperties.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
-            cfg.textProperties.color = ArcaTheme.primaryText
-            cfg.secondaryText = rows[indexPath.row].1
-            cfg.secondaryTextProperties.font = ArcaTheme.font(for: .footnote)
-            cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
-            cfg.secondaryTextProperties.numberOfLines = 0
-            cell.contentConfiguration = cfg
-            return cell
-
-        case .twoFactorOrActions:
-            if detail.awaitingTwoFactor {
-                if indexPath.row == 0 {
-                    return textFieldCell(twoFactorField)
-                }
-                let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-                cell.selectionStyle = .default
-                var cfg = UIListContentConfiguration.cell()
-                cfg.textProperties.alignment = .center
-                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
-                if indexPath.row == 1 {
-                    cfg.text = "提交 6 位验证码"
-                    cfg.textProperties.color = ArcaTheme.accent
-                } else {
-                    cfg.text = "取消登录"
-                    cfg.textProperties.color = ArcaTheme.errorStatus
-                }
-                cell.contentConfiguration = cfg
-                return cell
-            } else {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-                cell.selectionStyle = .default
-                var cfg = UIListContentConfiguration.cell()
-                cfg.text = "取消认证"
-                cfg.textProperties.alignment = .center
-                cfg.textProperties.color = ArcaTheme.errorStatus
-                cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
-                cell.contentConfiguration = cfg
-                return cell
-            }
-
-        case .loginForm:
-            if indexPath.row == 0 {
-                let dir = engine.anisetteDirectory
-                let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+        if indexPath.section == 0 {
+            var cfg = UIListContentConfiguration.valueCell()
+            switch indexPath.row {
+            case 0:
+                cfg.text = "开发者团队"
+                cfg.secondaryText = account.teamName ?? account.displayName ?? "个人团队"
+                cell.selectionStyle = .none
+                cell.accessoryType = .none
+            case 1:
+                cfg.text = "账户类型"
+                cfg.secondaryText = account.tier.rawValue
+                cell.selectionStyle = .none
+                cell.accessoryType = .none
+            default:
+                cfg.text = "Anisette 服务器"
+                cfg.secondaryText = environment.realEngine?.anisetteDirectory.activeDisplayName ?? "—"
                 cell.selectionStyle = .default
                 cell.accessoryType = .disclosureIndicator
-                var cfg = UIListContentConfiguration.valueCell()
-                cfg.text = "Anisette 服务器"
-                cfg.textProperties.color = ArcaTheme.primaryText
-                if dir.isProbingAll && dir.probeStates[dir.activeOrigin] == nil && !dir.isLockedToSavedSession {
-                    cfg.secondaryText = "自动 · 检测中…"
-                } else if dir.selectionMode == .auto && !dir.isLockedToSavedSession {
-                    cfg.secondaryText = "自动 · \(dir.activeDisplayName)"
-                } else {
-                    cfg.secondaryText = dir.activeDisplayName
-                }
-                cfg.secondaryTextProperties.color = ArcaTheme.accent
-                cell.contentConfiguration = cfg
-                return cell
-            }
-            return textFieldCell(indexPath.row == 1 ? emailField : passwordField)
-
-        case .submitLogin:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .default
-            var cfg = UIListContentConfiguration.cell()
-            cfg.textProperties.alignment = .center
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
-            if indexPath.row == 0 {
-                cfg.text = detail.hasSavedSession ? "使用新账户重新登录" : "登录 Apple 账户"
-                cfg.textProperties.color = ArcaTheme.accent
-            } else {
-                cfg.text = detail.isProbingAnisette ? "正在检测 Mac 辅助服务…" : "检测 Mac 辅助服务（只读）"
-                cfg.textProperties.color = ArcaTheme.secondaryText
-            }
-            cell.contentConfiguration = cfg
-            return cell
-
-        case .sessionManagement:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .default
-            var cfg = UIListContentConfiguration.cell()
-            cfg.textProperties.alignment = .center
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .medium)
-            if detail.hasSavedSession && indexPath.row == 0 {
-                cfg.text = "在线验证已保存会话"
-                cfg.textProperties.color = ArcaTheme.accent
-            } else {
-                cfg.text = "清除本机会话及注册记录"
-                cfg.textProperties.color = detail.hasSavedSession ? ArcaTheme.errorStatus : ArcaTheme.tertiaryText
-                cell.selectionStyle = detail.hasSavedSession ? .default : .none
             }
             cell.contentConfiguration = cfg
             return cell
         }
-    }
 
-    private func textFieldCell(_ field: UITextField) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.selectionStyle = .none
-        field.removeFromSuperview()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(field)
-        NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 16),
-            field.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -16),
-            field.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 13),
-            field.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -13),
-        ])
-        return cell
-    }
-
-    private func prototypeCell(indexPath: IndexPath) -> UITableViewCell {
-        let account = environment.store.account
-        if account.isSignedIn {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .none
-            if indexPath.section == 0 {
-                let rows: [(String, String)] = [
-                    ("名称", account.displayName ?? "—"),
-                    ("账户标识", account.maskedIdentifier ?? "—"),
-                    ("团队", account.teamName ?? "—"),
-                    ("账户类型", account.tier.rawValue),
-                ]
-                var cfg = UIListContentConfiguration.valueCell()
-                cfg.text = rows[indexPath.row].0
-                cfg.secondaryText = rows[indexPath.row].1
-                cell.contentConfiguration = cfg
-            } else {
-                var cfg = UIListContentConfiguration.valueCell()
-                cfg.text = "P04 认证核心"
-                cfg.secondaryText = "界面预览模式"
-                cell.contentConfiguration = cfg
-            }
-            return cell
-        }
-        if indexPath.section == 0 {
-            return textFieldCell(indexPath.row == 0 ? emailField : passwordField)
-        }
-        if indexPath.section == 1 {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-            cell.selectionStyle = .default
-            var cfg = UIListContentConfiguration.cell()
-            cfg.text = "登录 Apple 账户"
-            cfg.textProperties.alignment = .center
-            cfg.textProperties.color = ArcaTheme.accent
-            cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
-            cell.contentConfiguration = cfg
-            return cell
-        }
-        let cell = tableView.dequeueReusableCell(withIdentifier: "AccountRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        cell.selectionStyle = .none
-        let notes: [(String, String)] = [
-            ("连接目标", "仅直连 Apple 官方认证端点"),
-            ("凭据保护", "不向辅助服务发送密码或验证码"),
-        ]
-        var cfg = UIListContentConfiguration.valueCell()
-        cfg.text = notes[indexPath.row].0
-        cfg.secondaryText = notes[indexPath.row].1
+        cell.selectionStyle = .default
+        cell.accessoryType = .none
+        var cfg = UIListContentConfiguration.cell()
+        cfg.text = "退出登录"
+        cfg.textProperties.alignment = .center
+        cfg.textProperties.color = ArcaTheme.errorStatus
+        cfg.textProperties.font = ArcaTheme.font(for: .body, weight: .semibold)
         cell.contentConfiguration = cfg
         return cell
     }
 
-    // MARK: - UITableViewDelegate
-
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-
-        guard let engine = environment.realEngine else {
-            guard !environment.store.account.isSignedIn, indexPath.section == 1 else { return }
-            view.endEditing(true)
-            showSimpleAlert(title: "未链接认证核心", message: "当前为独立 UI 构建，未发送任何凭据。")
+        if indexPath.section == 0 && indexPath.row == 2 {
+            let vc = AnisetteSettingsViewController(environment: environment)
+            vc.hidesBottomBarWhenPushed = true
+            navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
             return
         }
-
-        let detail = engine.authDetail
-        let sec = realSections()[indexPath.section]
-
-        switch sec {
-        case .statusAxes:
-            break
-
-        case .loginForm:
-            if indexPath.row == 0 {
-                let vc = AnisetteSettingsViewController(environment: environment)
-                vc.hidesBottomBarWhenPushed = true
-                navigationController?.pushViewController(vc, animated: !UIAccessibility.isReduceMotionEnabled)
-            }
-
-        case .twoFactorOrActions:
-            if detail.awaitingTwoFactor {
-                if indexPath.row == 1 {
-                    view.endEditing(true)
-                    let code = twoFactorField.text ?? ""
-                    if engine.submitTwoFactorCode(code) {
-                        twoFactorField.text = nil
-                    }
-                } else if indexPath.row == 2 {
-                    twoFactorField.text = nil
-                    engine.cancelAuth()
-                }
-            } else {
-                engine.cancelAuth()
-            }
-
-        case .submitLogin:
-            view.endEditing(true)
-            let dir = engine.anisetteDirectory
-            let origin = dir.activeOrigin
-            if indexPath.row == 1 {
-                engine.probeAnisette(origin: origin)
-                return
-            }
-            let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let password = passwordField.text ?? ""
-            guard !origin.isEmpty, !email.isEmpty, !password.isEmpty else {
-                showSimpleAlert(title: "信息不完整", message: "请填写 Apple ID 邮箱和密码。")
-                return
-            }
-            if engine.checkOriginBindingConflict(for: origin) {
-                showSimpleAlert(
-                    title: "辅助服务地址已绑定",
-                    message: "当前本机会话已绑定其他 Anisette 服务器。切换前，请先清除本机会话或在「Anisette 服务器」中确认切换。"
-                )
-                return
-            }
-
-            presentedFallbackOrigin = nil
-            let alert = UIAlertController(
-                title: "允许使用此 Anisette 服务器？",
-                message: "\(dir.activeDisplayName)\n\(origin)\n\n辅助服务可见 IP、随机注册标识及注册材料。密码、验证码和开发者会话仅直连 Apple，绝不发送给辅助服务。登录成功后仅保存令牌、账户标识与注册材料到本机钥匙串，不保存密码。",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-                self?.passwordField.text = nil
-            })
-            alert.addAction(UIAlertAction(title: "同意并登录", style: .default) { [weak self] _ in
-                guard let self else { return }
-                let pwd = self.passwordField.text ?? ""
-                self.passwordField.text = nil
-                engine.signIn(origin: origin, email: email, password: pwd)
-            })
-            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-
-        case .sessionManagement:
-            guard detail.hasSavedSession else { return }
-            if indexPath.row == 0 {
-                engine.verifySavedSession()
-            } else {
-                let alert = UIAlertController(
-                    title: "清除此设备的授权记录？",
-                    message: "下一次使用需重新登录 Apple 账户。此操作仅清理本机钥匙串，不会撤销任何 Apple 开发证书。",
-                    preferredStyle: .alert
-                )
-                alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-                alert.addAction(UIAlertAction(title: "清除", style: .destructive) { [weak self] _ in
-                    self?.emailField.text = nil
-                    self?.passwordField.text = nil
-                    self?.twoFactorField.text = nil
-                    _ = engine.signOut()
-                })
-                present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
-            }
-        }
-    }
-
-    private func showSimpleAlert(title: String, message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        guard indexPath.section == 1, let engine = environment.realEngine else { return }
+        let alert = UIAlertController(
+            title: "退出 Apple 账户？",
+            message: "将清除本机钥匙串中的会话与注册材料，不会撤销任何 Apple 开发证书。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "退出登录", style: .destructive) { [weak self] _ in
+            _ = engine.signOut()
+            self?.navigationController?.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)
+        })
         present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }

@@ -636,12 +636,20 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
-        environment.isPreviewModeAvailable ? 2 : 1
+        if environment.isPreviewModeAvailable { return 2 }
+        return environment.realEngine != nil ? 3 : 1
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if environment.isPreviewModeAvailable && section == 0 {
             return environment.store.mode == .debugPreview ? 3 : 2
+        }
+        if environment.realEngine != nil {
+            switch section {
+            case 0: return 4
+            case 1: return 2
+            default: return 3
+            }
         }
         return 3
     }
@@ -650,6 +658,13 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         if environment.isPreviewModeAvailable && section == 0 {
             return "数据源模式（仅 D01 界面预览构建）"
         }
+        if environment.realEngine != nil {
+            switch section {
+            case 0: return "认证四轴诊断"
+            case 1: return "会话诊断操作"
+            default: return "运行环境"
+            }
+        }
         return "运行环境"
     }
 
@@ -657,7 +672,10 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
         if environment.isPreviewModeAvailable && section == 0 {
             return "切换至「正式模式」可检验无演示数据时的未登录、未配对与空资料库状态。演示数据与正式数据源完全隔离。"
         }
-        return "当前尚未接入文件日志导出与后台诊断采集。"
+        if let detail = environment.realEngine?.authDetail, section == 0 {
+            return detail.lastNote
+        }
+        return nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -694,6 +712,42 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
             return cell
         }
 
+        if let engine = environment.realEngine {
+            let detail = engine.authDetail
+            if indexPath.section == 0 {
+                let rows: [(String, String)] = [
+                    ("钥匙串会话", detail.keychainLabel),
+                    ("Apple 认证", detail.appleAuthLabel),
+                    ("Anisette 辅助服务", detail.anisetteLabel),
+                    ("开发者服务", detail.developerPortalLabel),
+                ]
+                var cfg = UIListContentConfiguration.subtitleCell()
+                cfg.text = rows[indexPath.row].0
+                cfg.secondaryText = rows[indexPath.row].1
+                cfg.secondaryTextProperties.color = ArcaTheme.secondaryText
+                cfg.secondaryTextProperties.numberOfLines = 0
+                cell.contentConfiguration = cfg
+                cell.accessoryType = .none
+                cell.selectionStyle = .none
+                return cell
+            }
+            if indexPath.section == 1 {
+                var cfg = UIListContentConfiguration.cell()
+                if indexPath.row == 0 {
+                    cfg.text = "在线验证已保存会话"
+                    cfg.textProperties.color = detail.hasSavedSession ? ArcaTheme.accent : ArcaTheme.tertiaryText
+                    cell.selectionStyle = detail.hasSavedSession ? .default : .none
+                } else {
+                    cfg.text = "只读检测当前 Anisette 节点"
+                    cfg.textProperties.color = ArcaTheme.accent
+                    cell.selectionStyle = .default
+                }
+                cell.contentConfiguration = cfg
+                cell.accessoryType = .none
+                return cell
+            }
+        }
+
         let rows: [(String, String)] = [
             ("系统版本", UIDevice.current.systemVersion),
             ("Liquid Glass 路径", glassRuntimeStatus()),
@@ -711,6 +765,14 @@ private final class SettingsDiagnosticsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if let engine = environment.realEngine, !environment.isPreviewModeAvailable, indexPath.section == 1 {
+            if indexPath.row == 0, engine.authDetail.hasSavedSession {
+                engine.verifySavedSession()
+            } else if indexPath.row == 1 {
+                engine.probeAnisette(origin: engine.anisetteDirectory.activeOrigin)
+            }
+            return
+        }
         guard environment.isPreviewModeAvailable, indexPath.section == 0 else { return }
         if indexPath.row == 2 {
             ArcaTheme.mediumImpactHaptic()

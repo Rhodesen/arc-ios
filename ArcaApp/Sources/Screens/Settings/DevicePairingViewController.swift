@@ -1,8 +1,9 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Device Pairing & Loopback Connection screen (D13 Real Engine).
-/// Strictly distinguishes saved pairing records from verified active loopback connection.
+/// Clean, non-demo Device Pairing screen (D13 Real Engine).
+/// - Defaults to `10.7.0.1` + automatic Bonjour `_remotepairing._tcp` discovery (persisted in UserDefaults).
+/// - Collapses manual IP / port controls under "高级端点设置" so regular users never see low-level networking clutter.
 @MainActor
 final class DevicePairingViewController: UITableViewController, UIDocumentPickerDelegate {
 
@@ -11,6 +12,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     private let hostField = UITextField()
     private let portField = UITextField()
+    private var showAdvancedEndpoint = false
 
     init(environment: ArcaEnvironment) {
         self.environment = environment
@@ -51,7 +53,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     }
 
     private func configureFields() {
-        hostField.placeholder = "本机或回环 IP（默认 127.0.0.1）"
+        hostField.placeholder = "回环 VPN IP（默认 10.7.0.1）"
         hostField.keyboardType = .numbersAndPunctuation
         hostField.autocapitalizationType = .none
         hostField.autocorrectionType = .no
@@ -60,7 +62,7 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
         hostField.adjustsFontForContentSizeCategory = true
         hostField.clearButtonMode = .whileEditing
 
-        portField.placeholder = "RP 高位端口（留空自动 Bonjour 发现）"
+        portField.placeholder = "RP 高位端口（留空自动发现）"
         portField.keyboardType = .numberPad
         portField.autocapitalizationType = .none
         portField.autocorrectionType = .no
@@ -72,12 +74,8 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     private func syncEndpointFromEngine() {
         guard let detail = environment.realEngine?.pairingDetail else { return }
-        if !hostField.isFirstResponder {
-            hostField.text = detail.hostIP
-        }
-        if !portField.isFirstResponder {
-            portField.text = detail.rpPort
-        }
+        if !hostField.isFirstResponder { hostField.text = detail.hostIP }
+        if !portField.isFirstResponder { portField.text = detail.rpPort }
     }
 
     // MARK: - UITableViewDataSource
@@ -89,9 +87,9 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if let engine = environment.realEngine {
             switch section {
-            case 0: return 4
-            case 1: return 2
-            default: return engine.pairingDetail.hasAnyRecord ? 4 : 3
+            case 0: return 3
+            case 1: return engine.pairingDetail.hasAnyRecord ? 4 : 3
+            default: return showAdvancedEndpoint ? 3 : 1
             }
         }
         return section == 0 ? 3 : 2
@@ -100,70 +98,66 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         if environment.realEngine != nil {
             switch section {
-            case 0: return "设备与回环状态"
-            case 1: return "回环端点（D13）"
-            default: return "配对与连接操作"
+            case 0: return "设备连接"
+            case 1: return "操作"
+            default: return nil
             }
         }
-        return section == 0 ? "设备与回环状态" : "配对与诊断入口"
+        return section == 0 ? "设备连接" : "操作"
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if let detail = environment.realEngine?.pairingDetail {
             switch section {
             case 0:
-                return detail.lastStatusText ?? environment.store.deviceState.detailDescription
-            case 1:
-                return "请先开启 LocalDevVPN 或 Surge 本机回环。端口留空时将自动通过 _remotepairing._tcp 发现本机高位端口（不可使用 62078）。"
+                return detail.lastStatusText ?? "请开启 LocalDevVPN 或 Surge 本机回环后再检测连接。"
+            case 2 where showAdvancedEndpoint:
+                return "常规情况下保持 10.7.0.1 且端口留空即可自动发现本机服务（不可使用 62078）。"
             default:
-                return "已保存配对记录不代表当前已连接。导入仅接受 128 KiB 以内的本地 .mobiledevicepairing / .plist 文件。"
+                return nil
             }
         }
-        if section == 0 {
-            return environment.store.deviceState.detailDescription
-        }
-        return "当前为独立界面构建，未链接 D13 通信核心。"
+        return section == 0 ? environment.store.deviceState.detailDescription : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let state = environment.store.deviceState
+        guard let engine = environment.realEngine else {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.selectionStyle = .none
+            var cfg = UIListContentConfiguration.valueCell()
+            cfg.text = indexPath.section == 0 ? ["当前状态", "配对记录", "回环连接"][indexPath.row] : ["导入配对文件", "检测连接"][indexPath.row]
+            cfg.secondaryText = indexPath.section == 0 ? [state.compactStatusText, state.hasSavedPairing ? "已保存" : "无记录", state.isConnected ? "已连接" : "未连接"][indexPath.row] : nil
+            cell.contentConfiguration = cfg
+            return cell
+        }
 
-        if let engine = environment.realEngine {
-            let detail = engine.pairingDetail
-            if indexPath.section == 0 {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-                cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-                cell.selectionStyle = .none
-                cell.accessoryType = .none
-                let rows: [(String, String)] = [
-                    ("当前状态", state.compactStatusText),
-                    ("配对记录", detail.recordSummary),
-                    ("活动回环连接", state.isConnected ? "已验证在线" : "未连接"),
-                    ("本机 UDID", detail.cachedUDIDMasked.map { "\($0)（\(detail.cachedUDIDSource ?? "已缓存")）" } ?? "尚未确认"),
-                ]
-                var cfg = UIListContentConfiguration.subtitleCell()
-                cfg.text = rows[indexPath.row].0
-                cfg.textProperties.font = ArcaTheme.font(for: .subheadline, weight: .semibold)
-                cfg.textProperties.color = ArcaTheme.primaryText
-                cfg.secondaryText = rows[indexPath.row].1
-                cfg.secondaryTextProperties.font = ArcaTheme.font(for: .footnote)
-                cfg.secondaryTextProperties.numberOfLines = 0
-                cfg.secondaryTextProperties.color = (indexPath.row == 2 && state.isConnected)
-                    ? ArcaTheme.successStatus
-                    : ArcaTheme.secondaryText
-                cell.contentConfiguration = cfg
-                return cell
-            }
+        let detail = engine.pairingDetail
+        if indexPath.section == 0 {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.selectionStyle = .none
+            cell.accessoryType = .none
+            let rows: [(String, String, UIColor)] = [
+                ("连接状态", state.isConnected ? "已连接" : (detail.hasRPPairingRecord ? "已配对未连接" : "未配对"), state.isConnected ? ArcaTheme.successStatus : ArcaTheme.secondaryText),
+                ("配对记录", detail.hasRPPairingRecord ? "RPPairing 已保存" : (detail.hasAnyRecord ? "需更新为 RPPairing" : "无记录"), ArcaTheme.secondaryText),
+                ("本机标识", detail.cachedUDIDMasked ?? "连接后自动获取", ArcaTheme.secondaryText),
+            ]
+            let row = rows[indexPath.row]
+            var cfg = UIListContentConfiguration.valueCell()
+            cfg.text = row.0
+            cfg.secondaryText = row.1
+            cfg.secondaryTextProperties.color = row.2
+            cell.contentConfiguration = cfg
+            return cell
+        }
 
-            if indexPath.section == 1 {
-                return textFieldCell(indexPath.row == 0 ? hostField : portField)
-            }
-
+        if indexPath.section == 1 {
             let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
             cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
             cell.selectionStyle = detail.isBusy ? .none : .default
             cell.accessoryType = (indexPath.row == 3) ? .none : .disclosureIndicator
-
             var cfg = UIListContentConfiguration.cell()
             switch indexPath.row {
             case 0:
@@ -172,17 +166,17 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
             case 1:
-                cfg.text = detail.isBusy ? "正在检测回环通道…" : "检测回环连接与本机 UDID"
+                cfg.text = detail.isBusy ? "正在检测连接…" : "检测本机回环连接"
                 cfg.image = UIImage(systemName: "antenna.radiowaves.left.and.right")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
             case 2:
-                cfg.text = "本机自配对（D13）"
+                cfg.text = "本机自配对"
                 cfg.image = UIImage(systemName: "iphone.radiowaves.left.and.right")
                 cfg.imageProperties.tintColor = ArcaTheme.accent
                 cfg.textProperties.color = ArcaTheme.primaryText
             default:
-                cfg.text = "删除本机配对记录"
+                cfg.text = "删除配对记录"
                 cfg.image = UIImage(systemName: "trash")
                 cfg.imageProperties.tintColor = ArcaTheme.errorStatus
                 cfg.textProperties.color = ArcaTheme.errorStatus
@@ -191,35 +185,22 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             return cell
         }
 
-        // Prototype fallback
-        let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
-        cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
-        if indexPath.section == 0 {
-            cell.selectionStyle = .none
+        // Section 2: Collapsible Advanced Endpoint Settings
+        if indexPath.row == 0 {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "PairRow", for: indexPath)
+            cell.backgroundColor = ArcaTheme.groupedSurfaceBackground
+            cell.selectionStyle = .default
             cell.accessoryType = .none
-            let rows: [(String, String)] = [
-                ("当前状态", state.compactStatusText),
-                ("本机配对记录", state.hasSavedPairing ? "已保存" : "无记录"),
-                ("活动回环连接", state.isConnected ? "已验证在线" : "未连接"),
-            ]
             var cfg = UIListContentConfiguration.valueCell()
-            cfg.text = rows[indexPath.row].0
-            cfg.secondaryText = rows[indexPath.row].1
+            cfg.text = "高级端点设置"
+            cfg.textProperties.color = ArcaTheme.secondaryText
+            let portDesc = detail.rpPort.isEmpty ? "自动端口" : detail.rpPort
+            cfg.secondaryText = "\(detail.hostIP) · \(portDesc)"
+            cfg.secondaryTextProperties.color = ArcaTheme.tertiaryText
             cell.contentConfiguration = cfg
             return cell
         }
-        cell.selectionStyle = .default
-        cell.accessoryType = .disclosureIndicator
-        let actions: [(String, String)] = [
-            ("导入配对文件", "doc.badge.plus"),
-            ("检测回环通道连接", "antenna.radiowaves.left.and.right"),
-        ]
-        var cfg = UIListContentConfiguration.cell()
-        cfg.text = actions[indexPath.row].0
-        cfg.image = UIImage(systemName: actions[indexPath.row].1)
-        cfg.imageProperties.tintColor = ArcaTheme.accent
-        cell.contentConfiguration = cfg
-        return cell
+        return textFieldCell(indexPath.row == 1 ? hostField : portField)
     }
 
     private func textFieldCell(_ field: UITextField) -> UITableViewCell {
@@ -242,22 +223,17 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard let engine = environment.realEngine else { return }
 
-        guard let engine = environment.realEngine else {
-            guard indexPath.section == 1 else { return }
-            let alert = UIAlertController(
-                title: indexPath.row == 0 ? "导入配对文件" : "检测回环通道连接",
-                message: "当前为独立 UI 构建，未链接 D13 设备通信核心。",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "好", style: .default))
-            present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+        if indexPath.section == 2 && indexPath.row == 0 {
+            showAdvancedEndpoint.toggle()
+            tableView.reloadSections(IndexSet(integer: 2), with: .automatic)
             return
         }
 
-        guard indexPath.section == 2, !engine.pairingDetail.isBusy else { return }
+        guard indexPath.section == 1, !engine.pairingDetail.isBusy else { return }
         view.endEditing(true)
-        let host = hostField.text ?? "127.0.0.1"
+        let host = (hostField.text?.isEmpty == false ? hostField.text! : "10.7.0.1")
         let port = portField.text ?? ""
         engine.updatePairingEndpoint(host: host, port: port)
 
@@ -268,19 +244,19 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
             engine.verifyLoopbackConnection(host: host, port: port, forceD13: true)
         case 2:
             let alert = UIAlertController(
-                title: "执行本机自配对（D13）？",
-                message: "将连接本机回环 RP 端点并触发系统配对确认弹窗，新生成的 RPPairing 记录仅保存到本机钥匙串。",
+                title: "执行本机自配对？",
+                message: "将通过本机回环发起配对并触发系统信任弹窗，配对记录仅保存在本机钥匙串。",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "开始自配对", style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "开始配对", style: .default) { _ in
                 engine.runSelfPairing(host: host, port: port)
             })
             present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
         case 3:
             let alert = UIAlertController(
                 title: "删除本机配对记录？",
-                message: "将从本机钥匙串移除配对记录与已缓存的 UDID，不影响 Apple 账户或已有证书。",
+                message: "将清除本机钥匙串中的配对记录与 UDID 缓存，不影响 Apple 账户和证书。",
                 preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
@@ -295,15 +271,9 @@ final class DevicePairingViewController: UITableViewController, UIDocumentPicker
 
     private func presentPairingDocumentPicker() {
         var types: [UTType] = [.propertyList, .xml]
-        if let custom = UTType("org.example.arca.mobiledevicepairing") {
-            types.append(custom)
-        }
-        if let ext1 = UTType(filenameExtension: "mobiledevicepairing") {
-            types.append(ext1)
-        }
-        if let ext2 = UTType(filenameExtension: "mobiledevicepair") {
-            types.append(ext2)
-        }
+        if let custom = UTType("org.example.arca.mobiledevicepairing") { types.append(custom) }
+        if let ext1 = UTType(filenameExtension: "mobiledevicepairing") { types.append(ext1) }
+        if let ext2 = UTType(filenameExtension: "mobiledevicepair") { types.append(ext2) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = false

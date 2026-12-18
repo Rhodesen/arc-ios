@@ -40,11 +40,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private(set) var activeSlots: ActiveSlotQuota = .unavailable
     private(set) var appIDQuota: AppIDQuotaSnapshot = .unavailable
     private(set) var certificates: [CertificateSummary] = []
-    /// Honest empty list until P06 (installation_proxy + installed apps inspection) is implemented.
     private(set) var installedApps: [InstalledAppItem] = []
     private(set) var statusCapsule: ArcaStatusCapsuleModel? = nil
 
-    var canRenew: Bool { false }
+    var canRenew: Bool { hasRPPairingRecord && authState.keychain.hasSavedSession }
     var onChange: (() -> Void)?
 
     // MARK: - Engine Internals
@@ -55,6 +54,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private let anisetteRegistry = ArcaAnisetteRegistry()
     private var probingDirectory = false
     private(set) var suggestedFallbackServer: ArcaAnisetteServer? = nil
+    private(set) var twoFactorInfo: ArcaTwoFactorChallengeInfo? = nil
+
+    // P06 Parallel Renewal + Serial zsign/installd Guard
+    private struct TrackedP06Renewal {
+        let id: String
+        let name: String
+        var statusText: String
+        var tone: ArcaCapsuleTone
+        var isLoading: Bool
+        var progress: Double
+        var startedAt: Date
+        var endedAt: Date?
+    }
+    private let p06WorkSemaphore = DispatchSemaphore(value: 1)
+    private var trackedRenewals: [String: TrackedP06Renewal] = [:]
+    private var trackedRenewalOrder: [String] = []
+    private var activeInstallBridges: [String: ArcaP06ProgressBridge] = [:]
+    private var renewalBatchID: String = UUID().uuidString
+    private var renewalBatchStartedAt: Date = Date()
+    private var renewalBatchLogs: [ArcaTaskLogEntry] = []
+    private var isListingInstalledApps = false
 
     private let authStages = [
         "检查设置",
@@ -78,12 +98,14 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     private var lastVerifiedTeamName: String? = nil
     private var lastVerifiedTier: AccountTier = .unknown
 
+    private static let savedHostIPKey = "arca.d13.hostIP.v1"
+
     private var pairingRecordSummary: String = "尚未检查配对记录"
     private var hasRPPairingRecord = false
     private var hasAnyPairingRecord = false
     private var cachedUDIDMasked: String? = nil
     private var cachedUDIDSource: String? = nil
-    private var hostIP: String = "127.0.0.1"
+    private var hostIP: String = UserDefaults.standard.string(forKey: "arca.d13.hostIP.v1") ?? "10.7.0.1"
     private var rpPort: String = ""
     private var pairingBusy = false
     private var lastPairingStatus: String? = nil
@@ -116,6 +138,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         case pairing
         case resourceRefresh
         case signing
+        case renewal
     }
 
     // MARK: - Init (Local-First, Zero Network Calls)
@@ -251,19 +274,25 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     }
 
     func refreshAllApps() {
-        // In D13+P04+P05 stage (pre-P06), top Refresh checks real loopback connection
-        // and refreshes real read-only Developer Portal resources if signed in.
-        if hasRPPairingRecord {
-            verifyLoopbackConnection(host: hostIP, port: rpPort, forceD13: true)
+        let renewableIDs = installedApps
+            .map(\.id)
+            .filter { ArcaManagedAppStore.hasArchive(forBundleID: $0) }
+
+        if !renewableIDs.isEmpty && hasRPPairingRecord && authState.keychain.hasSavedSession {
+            for id in renewableIDs {
+                renewApp(id: id)
+            }
+            return
         }
-        if authState.keychain.hasSavedSession {
-            refreshDeveloperResources()
-        } else if !hasRPPairingRecord {
+
+        if hasRPPairingRecord {
+            refreshInstalledApps(silent: false)
+        } else {
             let now = Date()
             statusCapsule = ArcaStatusCapsuleModel(
                 id: UUID().uuidString,
-                title: "状态检查",
-                message: "请先登录与配对",
+                title: "设备未配对",
+                message: "请先配对本机",
                 stageSummary: "未就绪",
                 tone: .active,
                 isLoading: false,
@@ -271,8 +300,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 startedAt: now,
                 endedAt: now,
                 logs: [
-                    ArcaTaskLogEntry(timestamp: now, message: "尚未登录 Apple 账户，且尚未配对本机"),
-                    ArcaTaskLogEntry(timestamp: now, message: "前往「设置」完成登录与设备配对后即可开始本地签名"),
+                    ArcaTaskLogEntry(timestamp: now, message: "尚未配置本机配对记录，无法读取或续签应用"),
+                    ArcaTaskLogEntry(timestamp: now, message: "请前往「设置 → 设备配对」导入配对文件或本机自配对"),
                 ],
                 canCancel: false,
                 canRetry: false,
@@ -283,7 +312,330 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
     }
 
     func renewApp(id: String) {
-        // Not implemented until P06; never fabricate renewal.
+        guard let idx = installedApps.firstIndex(where: { $0.id == id }) else { return }
+        if case .renewing = installedApps[idx].renewalState { return }
+        let appName = installedApps[idx].name
+
+        guard authState.keychain.hasSavedSession, let saved = try? ArcaCredentialStore.load() else {
+            updateInstalledRenewal(id: id, state: .failed(reason: "请先登录 Apple 账户"))
+            return
+        }
+        guard let archive = ArcaManagedAppStore.loadArchive(forBundleID: id) else {
+            updateInstalledRenewal(id: id, state: .unavailable(reason: "需先通过 Arca 导入一次原 IPA"))
+            let now = Date()
+            statusCapsule = ArcaStatusCapsuleModel(
+                id: UUID().uuidString,
+                title: "无法续签 \(appName)",
+                message: "缺少本地 IPA 存档",
+                stageSummary: "需先导入原 IPA",
+                tone: .error,
+                isLoading: false,
+                progress: nil,
+                startedAt: now,
+                endedAt: now,
+                logs: [
+                    ArcaTaskLogEntry(timestamp: now, source: appName, message: "该应用非由 Arca 安装，系统沙盒不允许反向提取已装包体"),
+                    ArcaTaskLogEntry(timestamp: now, source: appName, message: "点击右上角「+」导入一次原 IPA 安装后即可随时在机续签"),
+                ],
+                canCancel: false,
+                canRetry: false,
+                autoDismissAfter: 4.0
+            )
+            onChange?()
+            return
+        }
+        guard let recordData = ArcaPairingVault.loadRecord().data else {
+            updateInstalledRenewal(id: id, state: .failed(reason: "缺少本机配对记录"))
+            return
+        }
+
+        let now = Date()
+        let hasRunning = trackedRenewals.values.contains { $0.isLoading }
+        if !hasRunning {
+            trackedRenewals.removeAll()
+            trackedRenewalOrder.removeAll()
+            renewalBatchLogs.removeAll()
+            renewalBatchID = UUID().uuidString
+            renewalBatchStartedAt = now
+        }
+
+        installedApps[idx].renewalState = .renewing(progress: 0.08, stage: "准备续签…")
+        trackedRenewals[id] = TrackedP06Renewal(
+            id: id,
+            name: appName,
+            statusText: "准备续签…",
+            tone: .active,
+            isLoading: true,
+            progress: 0.08,
+            startedAt: now,
+            endedAt: nil
+        )
+        if !trackedRenewalOrder.contains(id) {
+            trackedRenewalOrder.append(id)
+        }
+        renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: now, source: appName, message: "开始在机续签（保留应用数据）"))
+        activeCapsuleKind = .renewal
+        rebuildRenewalCapsule()
+
+        let isSelfRefresh = (id == Bundle.main.bundleIdentifier)
+        var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+        if isSelfRefresh {
+            bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "ArcaSelfRefresh") {
+                if bgTaskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTaskID)
+                    bgTaskID = .invalid
+                }
+            }
+            renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: "检测到自续签：安装最后一步 App 会短暂退出更新，重开即可查看新到期时间"))
+            rebuildRenewalCapsule()
+        }
+
+        let host = hostIP
+        let port = rpPort
+        let vault = signingVault
+        let cache = resourceCache
+        let guardLock = submissionGuard
+        let sem = p06WorkSemaphore
+
+        let bridge = ArcaP06ProgressBridge { [weak self] phase, pct in
+            guard let self else { return }
+            let frac: Double
+            let stageText: String
+            if phase == 1 {
+                frac = 0.45 + Double(pct) * 0.25 / 100.0
+                stageText = "传输包体 \(pct)%"
+            } else {
+                frac = 0.70 + Double(pct) * 0.28 / 100.0
+                stageText = "系统安装 \(pct)%"
+            }
+            self.trackedRenewals[id]?.progress = frac
+            self.trackedRenewals[id]?.statusText = stageText
+            self.updateInstalledRenewal(id: id, state: .renewing(progress: frac, stage: stageText), notify: false)
+            self.rebuildRenewalCapsule()
+        }
+        activeInstallBridges[id] = bridge
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            sem.wait()
+            defer {
+                sem.signal()
+                if bgTaskID != .invalid {
+                    DispatchQueue.main.async {
+                        UIApplication.shared.endBackgroundTask(bgTaskID)
+                    }
+                }
+            }
+
+            let tempRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            let workDir = tempRoot.appendingPathComponent("arca-renew-\(UUID().uuidString.prefix(8))", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: workDir) }
+
+            do {
+                try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+                DispatchQueue.main.async {
+                    self.trackedRenewals[id]?.statusText = "解包并核验资源…"
+                    self.trackedRenewals[id]?.progress = 0.16
+                    self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: "读取本地存档并复用既有签名资源"))
+                    self.rebuildRenewalCapsule()
+                }
+
+                let pkg = try Package(
+                    input: archive.ipaURL,
+                    work: workDir,
+                    remove: Set(archive.manifest.excludedExtensionFolders)
+                )
+                let resolvedDevice = try self.resolveDeviceSynchronously(host: host, port: port, forceD13: false)
+                let endpoint = try self.resolveEndpointSynchronously(host: host, port: port)
+
+                let portal = Portal(saved: saved) { updated in
+                    _ = try? ArcaCredentialStore.save(updated)
+                }
+                let upstream = AppleAccountProvider(
+                    api: portal,
+                    vault: vault,
+                    accountFingerprint: portal.accountFingerprint,
+                    cache: cache,
+                    guardLock: guardLock,
+                    forceOnlineRefresh: true
+                )
+                let provider = CachedMaterialProvider(upstream: upstream)
+                let plan = try provider.preparePlan(
+                    package: pkg,
+                    device: resolvedDevice,
+                    allowDegradations: archive.manifest.allowDegradations
+                )
+
+                DispatchQueue.main.async {
+                    self.trackedRenewals[id]?.statusText = "本地重签名中…"
+                    self.trackedRenewals[id]?.progress = 0.32
+                    self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: "刷新描述文件并执行 zsign 本地重签名"))
+                    self.rebuildRenewalCapsule()
+                }
+
+                let materials = try provider.fulfill(plan: plan)
+                let signedBundle = try pkg.sign(plan: plan, materials: materials)
+                let packedIPA = try signedBundle.exportIPA(compressionLevel: 1)
+
+                DispatchQueue.main.async {
+                    self.trackedRenewals[id]?.statusText = "上传并覆盖安装…"
+                    self.trackedRenewals[id]?.progress = 0.45
+                    self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: "校验通过，通过 AFC + installation_proxy 原地覆盖更新"))
+                    self.rebuildRenewalCapsule()
+                }
+
+                let rc = ArcaP06DeviceBridge.installIPA(
+                    record: recordData,
+                    ip: endpoint.ip,
+                    port: endpoint.port,
+                    ipaURL: packedIPA,
+                    isUpgrade: true,
+                    bridge: bridge
+                )
+                guard rc == 0 else {
+                    throw Issue(ArcaP06DeviceBridge.errorMessage(for: rc))
+                }
+
+                DispatchQueue.main.async {
+                    self.activeInstallBridges.removeValue(forKey: id)
+                    let end = Date()
+                    self.trackedRenewals[id]?.statusText = "续签成功"
+                    self.trackedRenewals[id]?.tone = .success
+                    self.trackedRenewals[id]?.isLoading = false
+                    self.trackedRenewals[id]?.progress = 1.0
+                    self.trackedRenewals[id]?.endedAt = end
+                    self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: end, source: appName, message: "续签完成，正在回读新到期时间"))
+                    self.updateInstalledRenewal(id: id, state: .succeeded(note: "续签成功"), notify: false)
+                    self.rebuildRenewalCapsule()
+                    self.refreshInstalledApps(silent: true)
+                }
+            } catch {
+                let msg = ArcaEngineErrorFormatter.message(for: error)
+                DispatchQueue.main.async {
+                    self.activeInstallBridges.removeValue(forKey: id)
+                    let end = Date()
+                    self.trackedRenewals[id]?.statusText = "失败"
+                    self.trackedRenewals[id]?.tone = .error
+                    self.trackedRenewals[id]?.isLoading = false
+                    self.trackedRenewals[id]?.endedAt = end
+                    self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: end, source: appName, message: "失败：\(msg)"))
+                    self.updateInstalledRenewal(id: id, state: .failed(reason: msg), notify: false)
+                    self.rebuildRenewalCapsule()
+                }
+            }
+        }
+    }
+
+    private func rebuildRenewalCapsule() {
+        let ordered = trackedRenewalOrder.compactMap { trackedRenewals[$0] }
+        guard !ordered.isEmpty else {
+            onChange?()
+            return
+        }
+        let running = ordered.filter { $0.isLoading }
+        let succeeded = ordered.filter { !$0.isLoading && $0.tone == .success }
+        let failed = ordered.filter { !$0.isLoading && $0.tone == .error }
+        let avgProgress = ordered.map(\.progress).reduce(0, +) / Double(ordered.count)
+        let subItems: [ArcaCapsuleTaskItem] = ordered.map { item in
+            ArcaCapsuleTaskItem(
+                id: item.id,
+                title: item.name,
+                statusText: item.statusText,
+                tone: item.tone,
+                isLoading: item.isLoading,
+                progress: item.progress,
+                canCancel: item.isLoading
+            )
+        }
+
+        if !running.isEmpty {
+            let title = ordered.count == 1 ? "续签 \(running[0].name)" : "并行续签（\(ordered.count) 个应用）"
+            let message: String
+            if ordered.count == 1 {
+                message = "正在续签 \(running[0].name)…"
+            } else if succeeded.isEmpty {
+                message = "正在续签 \(running.count) 个应用"
+            } else {
+                message = "续签中 · \(succeeded.count)/\(ordered.count) 完成"
+            }
+            statusCapsule = ArcaStatusCapsuleModel(
+                id: renewalBatchID,
+                title: title,
+                message: message,
+                stageSummary: ordered.count == 1 ? running[0].statusText : "\(running.count) 个进行中 · \(succeeded.count) 个已完成",
+                tone: .active,
+                isLoading: true,
+                progress: avgProgress,
+                startedAt: renewalBatchStartedAt,
+                endedAt: nil,
+                logs: renewalBatchLogs,
+                subTasks: subItems,
+                canCancel: true,
+                canRetry: false,
+                autoDismissAfter: nil
+            )
+        } else {
+            let end = ordered.compactMap(\.endedAt).max() ?? Date()
+            if !failed.isEmpty {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: renewalBatchID,
+                    title: ordered.count == 1 ? "续签失败" : "续签结果",
+                    message: ordered.count == 1 ? "\(failed[0].name) 续签失败" : "\(succeeded.count) 成功 · \(failed.count) 失败",
+                    stageSummary: "请查看详情日志",
+                    tone: .error,
+                    isLoading: false,
+                    progress: nil,
+                    startedAt: renewalBatchStartedAt,
+                    endedAt: end,
+                    logs: renewalBatchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: nil
+                )
+            } else if succeeded.isEmpty {
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: renewalBatchID,
+                    title: "已取消",
+                    message: "续签已取消",
+                    stageSummary: "已取消",
+                    tone: .active,
+                    isLoading: false,
+                    progress: nil,
+                    startedAt: renewalBatchStartedAt,
+                    endedAt: end,
+                    logs: renewalBatchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 1.6
+                )
+            } else {
+                let msg = ordered.count == 1 ? "\(succeeded[0].name) 已续签" : "已完成 \(succeeded.count) 个应用续签"
+                statusCapsule = ArcaStatusCapsuleModel(
+                    id: renewalBatchID,
+                    title: "续签完成",
+                    message: msg,
+                    stageSummary: "全部完成 · \(succeeded.count)/\(ordered.count)",
+                    tone: .success,
+                    isLoading: false,
+                    progress: 1.0,
+                    startedAt: renewalBatchStartedAt,
+                    endedAt: end,
+                    logs: renewalBatchLogs,
+                    subTasks: subItems,
+                    canCancel: false,
+                    canRetry: false,
+                    autoDismissAfter: 2.0
+                )
+            }
+        }
+        onChange?()
+    }
+
+    private func updateInstalledRenewal(id: String, state: AppRenewalState, notify: Bool = true) {
+        guard let idx = installedApps.firstIndex(where: { $0.id == id }) else { return }
+        installedApps[idx].renewalState = state
+        if notify { onChange?() }
     }
 
     func cancelActiveTask() {
@@ -297,12 +649,36 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             activeDeviceBridge = nil
         case .resourceRefresh, .signing:
             cancelActiveSigning()
+        case .renewal:
+            for b in activeInstallBridges.values { b.cancel() }
+            activeInstallBridges.removeAll()
+            for id in trackedRenewalOrder where trackedRenewals[id]?.isLoading == true {
+                trackedRenewals[id]?.isLoading = false
+                trackedRenewals[id]?.statusText = "已取消"
+                trackedRenewals[id]?.endedAt = Date()
+                updateInstalledRenewal(id: id, state: .idle, notify: false)
+            }
+            rebuildRenewalCapsule()
         case .none:
             break
         }
     }
 
     func cancelSubTask(id: String) {
+        if activeCapsuleKind == .renewal {
+            activeInstallBridges[id]?.cancel()
+            activeInstallBridges.removeValue(forKey: id)
+            if var item = trackedRenewals[id], item.isLoading {
+                item.isLoading = false
+                item.statusText = "已取消"
+                item.endedAt = Date()
+                trackedRenewals[id] = item
+                renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: item.name, message: "用户已单独取消"))
+                updateInstalledRenewal(id: id, state: .idle, notify: false)
+                rebuildRenewalCapsule()
+            }
+            return
+        }
         cancelActiveTask()
     }
 
@@ -720,6 +1096,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             "saved": saved as Any? ?? NSNull(),
             "restore": restore,
             "consent": true,
+            "skip_checks": true,
         ]
         guard let input = try? JSONSerialization.data(withJSONObject: payload) else {
             lastAuthNote = "登录参数构造失败"
@@ -763,6 +1140,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         authState.appleAuth = .verifying(stage: label)
         if stage == 3 || stage == 7 {
             awaitingTwoFactor = true
+            twoFactorInfo = Self.readTwoFactorChallengeInfo()
             lastAuthNote = (stage == 7) ? "验证码未通过，请重新输入 6 位数字验证码" : "请在登录页输入 Apple 6 位双重认证验证码"
             appendCapsuleProgress(message: "等待双重验证码", stageSummary: label, log: label)
         } else {
@@ -771,9 +1149,25 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
     }
 
+    private static func readTwoFactorChallengeInfo() -> ArcaTwoFactorChallengeInfo? {
+        guard let ptr = arca_auth_2fa_info() else { return nil }
+        defer { arca_free(ptr) }
+        let data = Data(bytes: ptr, count: strlen(ptr))
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? Dict else { return nil }
+        let isSMS = (obj["sms"] as? Bool) ?? false
+        let selID = obj["selectedNumberId"] as? Int
+        let rawNums = obj["numbers"] as? [Dict] ?? []
+        let nums: [ArcaTwoFactorNumber] = rawNums.compactMap { row in
+            guard let id = row["id"] as? Int, let masked = row["masked"] as? String else { return nil }
+            let lastTwo = (row["lastTwo"] as? String) ?? ""
+            return ArcaTwoFactorNumber(id: id, masked: masked, lastTwo: lastTwo)
+        }
+        return ArcaTwoFactorChallengeInfo(isSMS: isSMS, numbers: nums, selectedNumberID: selID)
+    }
+
     func submitTwoFactorCode(_ code: String) -> Bool {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.withCString({ arca_code($0) }) == 1 else {
+        guard trimmed.withCString({ arca_auth_2fa_action($0) }) == 1 else {
             lastAuthNote = "请输入有效的 6 位数字验证码"
             onChange?()
             return false
@@ -781,6 +1175,27 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         awaitingTwoFactor = false
         lastAuthNote = "已提交验证码，等待 Apple 校验…"
         appendCapsuleProgress(message: "校验验证码…", stageSummary: "2FA 校验", log: "已提交 6 位双重认证验证码")
+        return true
+    }
+
+    func sendTwoFactorSMS(numberID: Int) -> Bool {
+        let cmd = "sms:\(numberID)"
+        guard cmd.withCString({ arca_auth_2fa_action($0) }) == 1 else {
+            return false
+        }
+        awaitingTwoFactor = false
+        lastAuthNote = "正在发送短信验证码…"
+        appendCapsuleProgress(message: "发送短信验证码…", stageSummary: "短信 2FA", log: "已请求 Apple 发送短信验证码")
+        return true
+    }
+
+    func resendTwoFactorCode() -> Bool {
+        guard "resend".withCString({ arca_auth_2fa_action($0) }) == 1 else {
+            return false
+        }
+        awaitingTwoFactor = false
+        lastAuthNote = "正在重新发送验证码…"
+        appendCapsuleProgress(message: "重新发送验证码…", stageSummary: "2FA 重发", log: "已请求重新发送验证码")
         return true
     }
 
@@ -890,9 +1305,11 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         }
 
         let diag = AuthDiagnostic.parse(result["diag"] as? Dict)
+        twoFactorInfo = nil
         if let failedStage = result["failed"] as? Int, authStages.indices.contains(failedStage) {
             let code = result["code"] as? Int ?? 0
             let stageName = authStages[failedStage]
+            let isIdentityRejected22410 = (code == -22410 || diag?.appleEc == -22410)
             authState.applyAuthFailure(
                 stageIndex: failedStage,
                 stageName: stageName,
@@ -901,19 +1318,23 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 origin: origin,
                 diag: diag
             )
-            if failedStage == 1 {
+            if failedStage == 1 || isIdentityRejected22410 {
                 anisetteRegistry.recordStageOneFailure(origin: origin)
                 if !restored && !authState.keychain.hasSavedSession {
                     suggestedFallbackServer = anisetteRegistry.nextHealthyFallback(excluding: origin)
                 }
             }
-            lastAuthNote = authState.appleAuth.label
+            if isIdentityRejected22410 {
+                lastAuthNote = "Apple 拒绝了当前节点的虚拟 Mac 身份（-22410），已自动冷却该节点，请切换其他 Mac 节点重试"
+            } else {
+                lastAuthNote = authState.appleAuth.label
+            }
             finishCapsuleError(
                 kind: .auth,
                 title: "认证未通过",
-                message: stageName + "失败",
+                message: isIdentityRejected22410 ? "节点身份被拒 (-22410)" : stageName + "失败",
                 stageSummary: code == 0 ? stageName : "代码 \(code)",
-                log: authState.appleAuth.label,
+                log: lastAuthNote ?? authState.appleAuth.label,
                 canRetry: restored,
                 autoDismissAfter: 4.0
             )
@@ -979,13 +1400,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         lastAuthNote = savedOK ? "认证通过并已保存到本机钥匙串" : "认证通过，但钥匙串保存失败"
         finishCapsuleSuccess(
             title: restored ? "会话已验证" : "登录成功",
-            message: restored ? "会话验证通过" : "Apple 账户已登录",
+            message: restored ? "会话验证通过" : "已登录 \(teamName)",
             stageSummary: teamName,
             log: "\(teamSummary)（\(savedOK ? "已写入钥匙串" : "钥匙串写入失败")）"
         )
-
-        // Automatically query read-only App IDs & Certificates once online verification succeeds.
-        refreshDeveloperResources()
     }
 
     // MARK: - D13 Pairing & Loopback Verification API
@@ -1006,7 +1424,10 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
 
     func updatePairingEndpoint(host: String, port: String) {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedHost.isEmpty { hostIP = trimmedHost }
+        if !trimmedHost.isEmpty {
+            hostIP = trimmedHost
+            UserDefaults.standard.set(trimmedHost, forKey: Self.savedHostIPKey)
+        }
         rpPort = port.trimmingCharacters(in: .whitespacesAndNewlines)
         onChange?()
     }
@@ -1258,6 +1679,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                         log: "回环 \(endpoint.host):\(endpoint.port) 验证通过，UDID \(masked)",
                         autoDismissAfter: 1.8
                     )
+                    self.refreshInstalledApps(silent: true)
                     return
                 }
 
@@ -2013,6 +2435,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             needsNewCertificate: plan.identity == nil,
             quotaSummary: plan.quotaState.summary,
             quotaBlocksRegistration: plan.quotaState.blocksRegistration,
+            earliestAppIDExpiry: plan.earliestExpiry,
             appGroupsSummary: groupsSummary,
             profilesSummary: profilesSummary,
             usedCachedMaterials: plan.providerKind == .cachedMaterial,
@@ -2040,6 +2463,366 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 6 else { return nil }
         return "ID \(trimmed.prefix(4))••••\(trimmed.suffix(3))"
+    }
+
+    // MARK: - P06 Direct Installation, Real Installed Apps & Uninstall
+
+    func hasArchivedIPA(forBundleID bundleID: String) -> Bool {
+        ArcaManagedAppStore.hasArchive(forBundleID: bundleID)
+    }
+
+    func refreshInstalledApps(silent: Bool) {
+        guard !isListingInstalledApps else { return }
+        guard let recordData = ArcaPairingVault.loadRecord().data else { return }
+        isListingInstalledApps = true
+
+        if !silent {
+            beginCapsule(
+                kind: .connectionCheck,
+                title: "刷新资料库",
+                message: "读取已安装应用…",
+                stageSummary: "installation_proxy + misagent",
+                log: "通过本机回环读取已装侧载应用与真实描述文件有效期",
+                canCancel: false
+            )
+        }
+
+        let host = hostIP
+        let port = rpPort
+        let accountTier = account.tier
+        let defaultTeamName = account.teamName ?? "开发者签名"
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let endpoint = try self.resolveEndpointSynchronously(host: host, port: port)
+                let listed = try ArcaP06DeviceBridge.listInstalledApps(
+                    record: recordData,
+                    ip: endpoint.ip,
+                    port: endpoint.port
+                )
+                let items: [InstalledAppItem] = listed.apps.map { app in
+                    let expiry = listed.expiryByBundleID[app.bundleID]
+                    let validity: SigningValiditySource = expiry.map { .expirationDate($0) } ?? .unknown
+                    let icon: AppIconDescriptor = app.iconPath.map { .iconFile(path: $0) }
+                        ?? .previewGlyph(name: "app.fill", tintHex: 0xFFFFFF, backdropHex: 0x2C343D)
+                    let hint = ArcaManagedAppStore.hasArchive(forBundleID: app.bundleID)
+                        ? "Arca 托管 · 可续签"
+                        : "外部安装 · 导入 IPA 后可续签"
+                    return InstalledAppItem(
+                        id: app.bundleID,
+                        name: app.name,
+                        bundleIdentifier: app.bundleID,
+                        version: app.version.isEmpty ? "—" : app.version,
+                        validitySource: validity,
+                        teamName: app.teamID.isEmpty ? defaultTeamName : app.teamID,
+                        signingAccountHint: hint,
+                        icon: icon,
+                        renewalState: .idle
+                    )
+                }.sorted { lhs, rhs in
+                    let lExp: Date = { if case .expirationDate(let d) = lhs.validitySource { return d }; return .distantFuture }()
+                    let rExp: Date = { if case .expirationDate(let d) = rhs.validitySource { return d }; return .distantFuture }()
+                    if lExp != rExp { return lExp < rExp }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+
+                let activeLimit: Int? = (accountTier == .freePersonal) ? 3 : nil
+                let slots = ActiveSlotQuota(activeCount: items.count, limitCount: activeLimit)
+
+                DispatchQueue.main.async {
+                    self.isListingInstalledApps = false
+                    self.installedApps = items
+                    self.activeSlots = slots
+                    if !silent {
+                        self.finishCapsuleSuccess(
+                            title: "资料库已同步",
+                            message: "已同步 \(items.count) 个应用",
+                            stageSummary: "真实数据",
+                            log: "读取到 \(items.count) 个已装侧载应用与真实描述文件到期时间"
+                        )
+                    } else {
+                        self.onChange?()
+                    }
+                }
+            } catch {
+                let msg = ArcaEngineErrorFormatter.message(for: error)
+                DispatchQueue.main.async {
+                    self.isListingInstalledApps = false
+                    if !silent {
+                        self.finishCapsuleError(
+                            kind: .connectionCheck,
+                            title: "读取已装应用失败",
+                            message: "读取失败",
+                            stageSummary: "连接未就绪",
+                            log: msg,
+                            canRetry: true,
+                            autoDismissAfter: 3.5
+                        )
+                    } else {
+                        self.onChange?()
+                    }
+                }
+            }
+        }
+    }
+
+    func installSignedPlan(
+        planID: UUID,
+        allowDegradations: Bool,
+        completion: @escaping (Result<ArcaSignedResultViewModel, Error>) -> Void
+    ) {
+        guard !signingBusy else {
+            completion(.failure(Issue("当前有签名/安装任务正在进行，请稍候。")))
+            return
+        }
+        guard let pkg = activePackage,
+              let plan = activeSigningPlan,
+              plan.id == planID,
+              let provider = activeProvider,
+              let portal = activePortal,
+              let workDir = activeWorkDir else {
+            completion(.failure(Issue("签名计划已失效，请重新预检。")))
+            return
+        }
+        guard let recordData = ArcaPairingVault.loadRecord().data else {
+            completion(.failure(Issue("尚未导入或创建本机配对记录，请先前往「设置 → 设备配对」。")))
+            return
+        }
+
+        let mappedRoot = plan.plans.first?.mapped ?? plan.rootBundleID
+        let alreadyInstalled = installedApps.contains { $0.id == mappedRoot }
+        if !alreadyInstalled && plan.teamTier == .free && installedApps.count >= 3 {
+            completion(.failure(Issue("免费个人 Apple 账户在本机最多同时激活 3 个侧载应用（当前已激活 \(installedApps.count) 个）。请先长按卸载 1 个不再需要的应用，或改用「仅签名并导出 IPA」。")))
+            return
+        }
+
+        signingBusy = true
+        let startMetrics = portal.metrics
+        let preflightMs = activePreflightMs
+        let host = hostIP
+        let port = rpPort
+        let excludedNames = Set(plan.removedExtensions.map(\.folderName))
+        let sourceIPA = workDir.appendingPathComponent("input.ipa")
+
+        beginCapsule(
+            kind: .signing,
+            title: "签名并安装 \(plan.appDisplayName)",
+            message: "准备签名材料…",
+            stageSummary: "步骤 1/3 · 签名",
+            log: "用户已确认，开始执行本地签名并直接安装到本机",
+            progress: 0.12,
+            canCancel: true
+        )
+
+        let installBridge = ArcaP06ProgressBridge { [weak self] phase, pct in
+            guard let self else { return }
+            if phase == 1 {
+                self.appendCapsuleProgress(
+                    message: "传输包体 \(pct)%…",
+                    stageSummary: "步骤 2/3 · AFC 传输",
+                    log: pct == 0 || pct == 50 || pct == 100 ? "AFC 上传进度 \(pct)%" : "传输中 \(pct)%",
+                    progress: 0.45 + Double(pct) * 0.25 / 100.0
+                )
+            } else {
+                self.appendCapsuleProgress(
+                    message: "正在安装 \(pct)%…",
+                    stageSummary: "步骤 3/3 · installd",
+                    log: pct == 0 || pct == 50 || pct == 100 ? "系统安装进度 \(pct)%" : "安装中 \(pct)%",
+                    progress: 0.70 + Double(pct) * 0.28 / 100.0
+                )
+            }
+        }
+        activeInstallBridges[mappedRoot] = installBridge
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let endpoint = try self.resolveEndpointSynchronously(host: host, port: port)
+                let materials = try provider.fulfill(plan: plan)
+
+                DispatchQueue.main.async {
+                    self.appendCapsuleProgress(
+                        message: "本地签名与校验…",
+                        stageSummary: "步骤 1/3 · zsign",
+                        log: "已获取签名材料，执行 zsign 重签名与零拷贝页哈希校验",
+                        progress: 0.30
+                    )
+                }
+
+                let endMetrics = portal.metrics
+                var runMetrics = SigningRunMetrics()
+                runMetrics.preflightMs = preflightMs
+                runMetrics.portalDelta = PortalMetrics(
+                    anisetteCalls: max(0, endMetrics.anisetteCalls - startMetrics.anisetteCalls),
+                    anisetteCacheHits: max(0, endMetrics.anisetteCacheHits - startMetrics.anisetteCacheHits),
+                    appleCalls: max(0, endMetrics.appleCalls - startMetrics.appleCalls)
+                )
+
+                let bundle = try pkg.sign(plan: plan, materials: materials, baseMetrics: runMetrics)
+                let packedIPA = try bundle.exportIPA(compressionLevel: 1)
+
+                // Archive clean source IPA locally (excluded from iCloud backup) so 7-day renewal works in-place!
+                if FileManager.default.fileExists(atPath: sourceIPA.path) {
+                    try? ArcaManagedAppStore.saveArchive(
+                        fromIPA: sourceIPA,
+                        mappedBundleID: bundle.mappedRootBundleID,
+                        originalBundleID: plan.rootBundleID,
+                        displayName: plan.appDisplayName,
+                        excludedExtensionFolders: excludedNames,
+                        allowDegradations: allowDegradations
+                    )
+                }
+
+                DispatchQueue.main.async {
+                    self.appendCapsuleProgress(
+                        message: "上传到本机安装队列…",
+                        stageSummary: "步骤 2/3 · AFC",
+                        log: "签名校验通过（\(bundle.metrics.signMs) ms），开始流式推送到 PublicStaging",
+                        progress: 0.45
+                    )
+                }
+
+                let rc = ArcaP06DeviceBridge.installIPA(
+                    record: recordData,
+                    ip: endpoint.ip,
+                    port: endpoint.port,
+                    ipaURL: packedIPA,
+                    isUpgrade: alreadyInstalled,
+                    bridge: installBridge
+                )
+                guard rc == 0 else {
+                    throw Issue(ArcaP06DeviceBridge.errorMessage(for: rc))
+                }
+
+                let resultVM = ArcaSignedResultViewModel(
+                    planID: bundle.planID,
+                    appDisplayName: plan.appDisplayName,
+                    mappedRootBundleID: bundle.mappedRootBundleID,
+                    teamID: bundle.teamID,
+                    verifiedMachOCount: bundle.integrity.verifiedMachOCount,
+                    verifiedComponentCount: bundle.integrity.verifiedComponentCount,
+                    unpackMs: bundle.metrics.unpackMs,
+                    preflightMs: bundle.metrics.preflightMs,
+                    signMs: bundle.metrics.signMs,
+                    verifyMs: bundle.metrics.verifyMs,
+                    anisetteCalls: bundle.metrics.portalDelta.anisetteCalls,
+                    appleCalls: bundle.metrics.portalDelta.appleCalls,
+                    usedCachedMaterials: bundle.metrics.usedCachedMaterials,
+                    earliestExpiry: bundle.profileEarliestExpiry,
+                    exportedIPAURL: packedIPA
+                )
+
+                DispatchQueue.main.async {
+                    self.signingBusy = false
+                    self.activeInstallBridges.removeValue(forKey: mappedRoot)
+                    self.activeSignedBundle = bundle
+                    self.finishCapsuleSuccess(
+                        title: "安装完成",
+                        message: "\(plan.appDisplayName) 已安装",
+                        stageSummary: "已安装到桌面",
+                        log: "系统安装完成，已存档原 IPA 供 7 天续签使用",
+                        autoDismissAfter: 2.2
+                    )
+                    self.refreshInstalledApps(silent: true)
+                    completion(.success(resultVM))
+                }
+            } catch {
+                let msg = ArcaEngineErrorFormatter.message(for: error)
+                DispatchQueue.main.async {
+                    self.signingBusy = false
+                    self.activeInstallBridges.removeValue(forKey: mappedRoot)
+                    self.finishCapsuleError(
+                        kind: .signing,
+                        title: "安装未完成",
+                        message: "安装失败",
+                        stageSummary: "已中止",
+                        log: msg,
+                        canRetry: false,
+                        autoDismissAfter: 5.0
+                    )
+                    completion(.failure(error))
+                }
+            }
+        }
+    }
+
+    func uninstallInstalledApp(bundleID: String) {
+        guard let recordData = ArcaPairingVault.loadRecord().data else { return }
+        let name = installedApps.first(where: { $0.id == bundleID })?.name ?? bundleID
+        beginCapsule(
+            kind: .signing,
+            title: "卸载 \(name)",
+            message: "正在卸载 \(name)…",
+            stageSummary: "installation_proxy",
+            log: "请求系统卸载 \(bundleID)",
+            progress: 0.4,
+            canCancel: false
+        )
+
+        let host = hostIP
+        let port = rpPort
+        let bridge = ArcaP06ProgressBridge { _, _ in }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let endpoint = try self.resolveEndpointSynchronously(host: host, port: port)
+                let rc = ArcaP06DeviceBridge.uninstallApp(
+                    record: recordData,
+                    ip: endpoint.ip,
+                    port: endpoint.port,
+                    bundleID: bundleID,
+                    bridge: bridge
+                )
+                guard rc == 0 else {
+                    throw Issue(ArcaP06DeviceBridge.errorMessage(for: rc))
+                }
+                ArcaManagedAppStore.removeArchive(forBundleID: bundleID)
+                DispatchQueue.main.async {
+                    self.installedApps.removeAll { $0.id == bundleID }
+                    self.finishCapsuleSuccess(
+                        title: "已卸载",
+                        message: "\(name) 已卸载",
+                        stageSummary: "已清理",
+                        log: "已卸载应用并清理本地续签存档",
+                        autoDismissAfter: 1.8
+                    )
+                    self.refreshInstalledApps(silent: true)
+                }
+            } catch {
+                let msg = ArcaEngineErrorFormatter.message(for: error)
+                DispatchQueue.main.async {
+                    self.finishCapsuleError(
+                        kind: .signing,
+                        title: "卸载失败",
+                        message: "卸载未完成",
+                        stageSummary: "失败",
+                        log: msg,
+                        canRetry: false,
+                        autoDismissAfter: 4.0
+                    )
+                }
+            }
+        }
+    }
+
+    private nonisolated func resolveEndpointSynchronously(host: String, port: String) throws -> RPEndpoint {
+        let trimmedPort = port.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedPort.isEmpty, let ep = RPEndpoint(host, trimmedPort) {
+            return ep
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var discoveredPort: Int?
+        DispatchQueue.main.async {
+            let disc = ArcaLoopbackDiscovery()
+            disc.find(timeout: 4.5) { p in
+                discoveredPort = p
+                sem.signal()
+            }
+        }
+        _ = sem.wait(timeout: .now() + 5.5)
+        guard let p = discoveredPort, let ep = RPEndpoint(host, String(p)) else {
+            throw Issue("未发现本机 _remotepairing._tcp 回环端口，请确认 LocalDevVPN / Surge 回环已开启。")
+        }
+        return ep
     }
 }
 #endif

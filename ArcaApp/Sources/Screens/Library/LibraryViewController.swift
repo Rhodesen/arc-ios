@@ -165,7 +165,21 @@ final class LibraryViewController: UIViewController {
         cv.alwaysBounceVertical = true
         cv.translatesAutoresizingMaskIntoConstraints = false
         cv.delegate = self
+        if environment.realEngine != nil {
+            let refresh = UIRefreshControl()
+            refresh.tintColor = ArcaTheme.accent
+            refresh.addTarget(self, action: #selector(pullToRefreshTriggered), for: .valueChanged)
+            cv.refreshControl = refresh
+        }
         return cv
+    }
+
+    @objc private func pullToRefreshTriggered() {
+        ArcaTheme.lightImpactHaptic()
+        environment.realEngine?.refreshInstalledApps(silent: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.collectionView.refreshControl?.endRefreshing()
+        }
     }
 
     private func configureDataSource() {
@@ -297,7 +311,29 @@ extension LibraryViewController: UICollectionViewDelegate {
                 ArcaTheme.lightImpactHaptic()
             }
 
-            return UIMenu(title: app.name, children: [renewAction, detailAction, copyIDAction])
+            var actions: [UIMenuElement] = [renewAction, detailAction, copyIDAction]
+            if let engine = self?.environment.realEngine {
+                let uninstallAction = UIAction(
+                    title: "卸载应用",
+                    image: UIImage(systemName: "trash"),
+                    attributes: .destructive
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    let alert = UIAlertController(
+                        title: "卸载「\(app.name)」？",
+                        message: "将从本机移除该应用并清理本地续签存档（应用沙盒数据也将一并删除）。",
+                        preferredStyle: .alert
+                    )
+                    alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+                    alert.addAction(UIAlertAction(title: "卸载", style: .destructive) { _ in
+                        engine.uninstallInstalledApp(bundleID: app.id)
+                    })
+                    self.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
+                }
+                actions.append(uninstallAction)
+            }
+
+            return UIMenu(title: app.name, children: actions)
         }
     }
 

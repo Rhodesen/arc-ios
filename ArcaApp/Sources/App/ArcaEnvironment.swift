@@ -4,6 +4,8 @@ import UIKit
 /// Holds data store seam, feature flags, appearance preference, and mode switching.
 @MainActor
 final class ArcaEnvironment {
+    static let shared = ArcaEnvironment()
+
     let featureFlags: ArcaFeatureFlags
     private(set) var store: ArcaStoreProviding
     private(set) var appearancePreference: ArcaAppearancePreference = .dark

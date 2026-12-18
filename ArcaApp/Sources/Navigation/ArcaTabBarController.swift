@@ -19,13 +19,19 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
 
     private let destinations: [ArcaTabDestination]
     private let environment: ArcaEnvironment
+    private let onDidAppearOnce: (() -> Void)?
     private let statusCapsuleOverlay = ArcaTaskCapsuleOverlay()
     private var observerID: UUID?
     private var didTriggerStartupCheck = false
 
-    init(destinations: [ArcaTabDestination], environment: ArcaEnvironment) {
+    init(
+        destinations: [ArcaTabDestination],
+        environment: ArcaEnvironment,
+        onDidAppearOnce: (() -> Void)? = nil
+    ) {
         self.destinations = destinations
         self.environment = environment
+        self.onDidAppearOnce = onDidAppearOnce
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -74,6 +80,7 @@ final class ArcaTabBarController: UITabBarController, UITabBarControllerDelegate
         guard !didTriggerStartupCheck else { return }
         didTriggerStartupCheck = true
         environment.store.checkConnectionOnLaunch()
+        onDidAppearOnce?()
     }
 
     private func configureTabBarAppearance() {

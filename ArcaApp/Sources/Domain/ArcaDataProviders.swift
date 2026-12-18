@@ -29,6 +29,18 @@ protocol ArcaStoreProviding: AnyObject {
 
 // MARK: - Real Engine Seam (D13 Pairing + P04 Auth + P05 Portal & Local Signing)
 
+struct ArcaTwoFactorNumber: Equatable, Sendable {
+    let id: Int
+    let masked: String
+    let lastTwo: String
+}
+
+struct ArcaTwoFactorChallengeInfo: Equatable, Sendable {
+    let isSMS: Bool
+    let numbers: [ArcaTwoFactorNumber]
+    let selectedNumberID: Int?
+}
+
 struct ArcaAuthDetailSnapshot: Equatable, Sendable {
     let defaultOrigin: String
     let savedOrigin: String?
@@ -93,6 +105,7 @@ struct ArcaSigningPlanViewModel: Equatable, Sendable {
     let needsNewCertificate: Bool
     let quotaSummary: String
     let quotaBlocksRegistration: Bool
+    let earliestAppIDExpiry: Date?
     let appGroupsSummary: String?
     let profilesSummary: String
     let usedCachedMaterials: Bool
@@ -130,6 +143,7 @@ struct ArcaSignedResultViewModel: Equatable, Sendable {
 protocol ArcaRealEngineControlling: AnyObject {
     // P04 Auth
     var authDetail: ArcaAuthDetailSnapshot { get }
+    var twoFactorInfo: ArcaTwoFactorChallengeInfo? { get }
     var anisetteDirectory: ArcaAnisetteDirectorySnapshot { get }
     var suggestedFallbackServer: ArcaAnisetteServer? { get }
     func checkOriginBindingConflict(for origin: String) -> Bool
@@ -147,6 +161,8 @@ protocol ArcaRealEngineControlling: AnyObject {
     func clearSuggestedFallbackServer()
     func signIn(origin: String, email: String, password: String)
     func submitTwoFactorCode(_ code: String) -> Bool
+    func sendTwoFactorSMS(numberID: Int) -> Bool
+    func resendTwoFactorCode() -> Bool
     func verifySavedSession()
     func cancelAuth()
     func signOut() -> Result<Void, Error>
@@ -189,6 +205,16 @@ protocol ArcaRealEngineControlling: AnyObject {
     )
     func cancelActiveSigning()
     func cleanupActiveSigningSession()
+
+    // P06 Direct On-Device Installation, Installed Apps Inspection & Renewal
+    func refreshInstalledApps(silent: Bool)
+    func installSignedPlan(
+        planID: UUID,
+        allowDegradations: Bool,
+        completion: @escaping (Result<ArcaSignedResultViewModel, Error>) -> Void
+    )
+    func uninstallInstalledApp(bundleID: String)
+    func hasArchivedIPA(forBundleID bundleID: String) -> Bool
 }
 
 /// Honest live-mode store: never fabricates accounts, devices, installed apps, quotas, or renewals.
