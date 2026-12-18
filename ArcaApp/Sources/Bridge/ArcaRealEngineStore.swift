@@ -536,7 +536,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         appName: String,
         saved: Dict,
         recordData: Data,
-        archive: ArcaArchivedApp
+        archive: (manifest: ArcaManagedAppArchive, ipaURL: URL)
     ) {
         let now = Date()
         let hasRunning = trackedRenewals.values.contains { $0.isLoading }
@@ -740,7 +740,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
         appName: String,
         saved: Dict,
         recordData: Data,
-        fallbackArchive: ArcaArchivedApp?
+        fallbackArchive: (manifest: ArcaManagedAppArchive, ipaURL: URL)?
     ) {
         let now = Date()
         let hasRunning = trackedRenewals.values.contains { $0.isLoading }
