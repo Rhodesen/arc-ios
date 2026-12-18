@@ -382,14 +382,6 @@ extension LibraryViewController: UICollectionViewDelegate {
 
             var actions: [UIMenuElement] = [renewAction, detailAction, copyIDAction]
             if let engine = self?.environment.realEngine {
-                #if ARCA_REAL_ENGINE
-                actions.append(UIAction(title: L("Manage App"), image: UIImage(systemName: "archivebox")) { [weak self] _ in
-                    guard let self else { return }
-                    let page = ManagedAppViewController(app: app, coordinator: self.coordinator)
-                    page.hidesBottomBarWhenPushed = true
-                    self.navigationController?.pushViewController(page, animated: !UIAccessibility.isReduceMotionEnabled)
-                })
-                #endif
                 if engine.hasArchivedIPA(forBundleID: app.id) {
                     let fullResignAction = UIAction(
                         title: L("Force Full Re-sign"),

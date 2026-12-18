@@ -141,7 +141,7 @@ final class ArcaCoordinator {
         importer.start(from: presenter)
     }
 
-    func presentIPAImportFromURL(expectedID: String? = nil) {
+    func presentIPAImportFromURL() {
         guard let presenter = topMostPresenter() else { return }
         guard let engine = environment.realEngine else {
             presentAlert(title: L("Import IPA from URL"), message: L("Offline UI mode cannot download or sign remote IPAs."))
@@ -150,7 +150,7 @@ final class ArcaCoordinator {
 
         let alert = UIAlertController(
             title: L("Import IPA from URL"),
-            message: L("Enter a direct HTTPS link to an IPA file. Review the signing plan after download."),
+            message: L("Enter a direct HTTPS link to an IPA file. Signing and installation will begin automatically after download."),
             preferredStyle: .alert
         )
         alert.addTextField { field in
@@ -203,14 +203,14 @@ final class ArcaCoordinator {
 
             self.rootTabController?.selectedIndex = 0
             engine.downloadIPAFromURL(url) { [weak self] localIPAURL in
-                self?.presentSigningFlow(for: localIPAURL, fromPicker: true, expectedID: expectedID)
+                self?.presentSigningFlow(for: localIPAURL, fromPicker: true)
             }
         })
 
         presenter.present(alert, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    func presentSigningFlow(for ipaURL: URL, fromPicker: Bool, expectedID: String? = nil, onDismiss: (() -> Void)? = nil) {
+    func presentSigningFlow(for ipaURL: URL, fromPicker: Bool, onDismiss: (() -> Void)? = nil) {
         if environment.realEngine != nil && !environment.store.account.isSignedIn {
             // Smooth Zeus-like handoff: sign in first, then automatically open the IPA signing preflight!
             deferredIPAAfterLogin = ipaURL
@@ -218,7 +218,7 @@ final class ArcaCoordinator {
                 guard let self, let pendingIPA = self.deferredIPAAfterLogin else { return }
                 self.deferredIPAAfterLogin = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self.presentSigningFlow(for: pendingIPA, fromPicker: fromPicker, expectedID: expectedID, onDismiss: onDismiss)
+                    self.presentSigningFlow(for: pendingIPA, fromPicker: fromPicker, onDismiss: onDismiss)
                 }
             }
             return
@@ -234,7 +234,6 @@ final class ArcaCoordinator {
             fromPicker: fromPicker,
             onClose: onDismiss
         )
-        vc.expectedUpdateID = expectedID
         let nav = UINavigationController(rootViewController: vc)
         ArcaTheme.configureNavigationBar(nav.navigationBar, prefersLargeTitles: false)
         nav.modalPresentationStyle = .pageSheet
