@@ -795,9 +795,9 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                 }
 
                 DispatchQueue.main.async {
-                    self.trackedRenewals[id]?.statusText = "匹配 App ID…"
+                    self.trackedRenewals[id]?.statusText = L("Matching App ID…")
                     self.trackedRenewals[id]?.progress = 0.30
-                    self.updateInstalledRenewal(id: id, state: .renewing(progress: 0.30, stage: "匹配 App ID…"), notify: false)
+                    self.updateInstalledRenewal(id: id, state: .renewing(progress: 0.30, stage: L("Matching App ID…")), notify: false)
                     self.rebuildRenewalCapsule()
                 }
 
@@ -851,14 +851,14 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                         releasedSemaphoreEarly = true
                         sem.signal()
                         DispatchQueue.main.async {
-                            self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: "未匹配既有 App ID，自动回退到本地完整重签"))
+                            self.renewalBatchLogs.append(ArcaTaskLogEntry(timestamp: Date(), source: appName, message: L("No matching App ID. Falling back to full local signing.")))
                             self.trackedRenewals[id]?.isLoading = false
                             self.updateInstalledRenewal(id: id, state: .idle, notify: false)
                             self.runFullArchiveResign(id: id, appName: appName, saved: saved, recordData: recordData, archive: archive)
                         }
                         return
                     }
-                    throw Issue("当前 Apple ID 下未找到 \(id) 对应的 App ID，请导入原 IPA 重新安装")
+                    throw Issue(L("No App ID for %@ in this Apple Account. Import the original IPA to reinstall.", id))
                 }
 
                 // 1. Download all fresh profiles & verify AMFI certificate fingerprint compatibility BEFORE writing!
@@ -2524,7 +2524,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             beginCapsule(
                 kind: .resourceRefresh,
                 title: "刷新开发者资源",
-                message: "查询 App IDs 与证书…",
+                message: L("Checking App IDs and certificates…"),
                 stageSummary: "只读查询",
                 log: "向 Apple 开发者门户发起只读查询（不执行任何写入）",
                 canCancel: true
@@ -2620,8 +2620,8 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
                         self.finishCapsuleSuccess(
                             title: "开发者资源已同步",
                             message: "资源已更新",
-                            stageSummary: "App IDs \(records.count) · 证书 \(parsedCerts.count)",
-                            log: "只读同步完成：\(records.count) 个 App ID，\(parsedCerts.count) 张证书"
+                            stageSummary: L("App IDs %lld · Certificates %lld", records.count, parsedCerts.count),
+                            log: L("Synced %lld App IDs and %lld certificates without making changes.", records.count, parsedCerts.count)
                         )
                     } else {
                         self.onChange?()
@@ -3174,7 +3174,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             writes.append("新申请 1 张开发证书（不撤销任何已有证书）")
         }
         if plan.missingAppIDCount > 0 {
-            writes.append("注册 \(plan.missingAppIDCount) 个新的 App ID")
+            writes.append(L("Register %lld new App IDs", plan.missingAppIDCount))
         }
         if plan.missingGroupCount > 0 {
             writes.append("创建 \(plan.missingGroupCount) 个 App Group")
@@ -3198,7 +3198,7 @@ final class ArcaRealEngineStore: ArcaStoreProviding, ArcaRealEngineControlling {
             registeredDeviceSummary: plan.registeredDeviceSummary,
             certificateSummary: certSummary,
             needsNewCertificate: plan.identity == nil,
-            quotaSummary: plan.quotaState.summary,
+            quotaSummary: plan.quotaState.summary.replacingOccurrences(of: "App ID", with: L("App ID")),
             quotaBlocksRegistration: plan.quotaState.blocksRegistration,
             earliestAppIDExpiry: plan.earliestExpiry,
             appGroupsSummary: groupsSummary,

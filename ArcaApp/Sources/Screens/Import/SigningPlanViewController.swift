@@ -330,7 +330,7 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch phase {
         case .loading:
-            return "预检阶段严格只读，不会修改 Apple 开发者账户、证书或 App ID。"
+            return L("Preflight does not change your Apple Developer account, certificates or App IDs.")
         case .signing:
             return "正在执行签名与零拷贝代码页哈希校验，详情可在顶部状态胶囊查看。"
         case .plan(let vm):
@@ -349,9 +349,9 @@ final class SigningPlanViewController: UITableViewController, UIDocumentPickerDe
                         let days = Int(secs / 86_400)
                         let hours = Int((secs.truncatingRemainder(dividingBy: 86_400)) / 3600)
                         let formatted = DateFormatter.localizedString(from: exp, dateStyle: .short, timeStyle: .short)
-                        return "App ID 7 天免费额度已满，已阻止写入。最近 1 个 App ID 将于 \(days) 天 \(hours) 小时后（\(formatted)）自动释放。也可在上方点击「一键移除全部扩展」减少额度占用。"
+                        return L("The 7-day App ID limit has been reached. No changes were made. The next slot opens in %lld days and %lld hours (%@). Remove extensions to use fewer slots.", days, hours, formatted)
                     }
-                    return "App ID 剩余额度不足，已阻止写入。可在上方一键移除扩展后重新预检。"
+                    return L("Not enough App ID slots. No changes were made. Remove extensions and try preflight again.")
                 }
                 if vm.requiresDegradationConsent && !vm.allowDegradations {
                     return "请先在上方「权限与降级审查」中确认权限降级开关，再执行签名。"

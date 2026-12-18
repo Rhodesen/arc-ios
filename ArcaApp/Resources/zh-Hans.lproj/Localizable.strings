@@ -36,8 +36,8 @@
 "App Details" = "应用详情";
 "App Expiring Soon" = "应用即将过期";
 "App Extensions" = "应用扩展";
-"App IDs Quota" = "App IDs 额度";
-"App IDs Unavailable" = "App IDs 未获取";
+"App IDs Quota" = "应用标识符额度";
+"App IDs Unavailable" = "尚未获取应用标识符额度";
 "App Name" = "应用名称";
 "App to Sign" = "待签名应用";
 "Appearance" = "外观";
@@ -148,7 +148,7 @@
 "Export Signed IPA to Files" = "导出已签名 IPA 到“文件”";
 "Failed to refresh apps: %@" = "刷新应用失败：%@";
 "Failures & Expiring Only" = "仅失败或临期提醒";
-"Fetching App IDs from Apple…" = "正在向 Apple 开发者门户查询 App IDs…";
+"Fetching App IDs from Apple…" = "正在从 Apple 获取应用标识符…";
 "Fetching developer certificates…" = "正在查询开发者证书…";
 "Force Full Re-sign" = "强制完整重签";
 "Force Online Preflight" = "强制在线刷新预检";
@@ -199,7 +199,7 @@
 "Never" = "从未运行";
 "Never leave this device" = "签名私钥不离开本机，不自动撤销证书";
 "Newly installed apps are included automatically." = "后续新安装的应用默认自动纳入续签范围。";
-"No App IDs found" = "暂无已获取的 App ID 记录";
+"No App IDs found" = "暂无应用标识符";
 "No Apps" = "暂无应用";
 "No Apps for This Account" = "当前账户暂无已装应用";
 "No Arca-managed apps were found to refresh. Import and install an IPA through Arca first." = "当前账户下没有由 Arca 托管的可续签应用，请先通过 Arca 导入并安装一次 IPA。";
@@ -288,7 +288,7 @@
 "Remaining Validity" = "剩余有效期";
 "Remind Before Expiry" = "到期前本地提醒";
 "Reminders will be scheduled automatically once installed apps with valid expiration dates are detected." = "检测到带有真实到期时间的已装应用后，将自动排期本地提醒。";
-"Remove All Extensions (Save %lld App IDs)" = "一键移除全部扩展（省下 %lld 个 App ID）";
+"Remove All Extensions (Save %lld App IDs)" = "移除全部扩展（节省 %lld 个应用标识符）";
 "Remove unsupported optional entitlements for this account and continue." = "开启后允许移除当前账户无法签发的可选权限并继续签名";
 "Removes the saved pairing record and UDID cache from Keychain without affecting your Apple Account or certificates." = "将清除本机钥匙串中的配对记录与 UDID 缓存，不影响 Apple 账户和证书。";
 "Removes your saved session from Keychain without revoking any Apple development certificates." = "将清除本机钥匙串中的会话与注册材料，不会撤销任何 Apple 开发证书。";
@@ -327,7 +327,7 @@
 "Sign in so Arca can fetch your signing certificate\nand sign apps for this iPhone." = "登录后，Arca 即可获取开发者证书，\n并为此 iPhone 上的应用签名。";
 "Sign in to your Apple Account in Arca before refreshing apps." = "请先在 Arca 中登录 Apple 账户后再刷新应用。";
 "Sign in to your Apple Account in Settings to view and refresh your sideloaded apps." = "请先前往「设置」登录 Apple 账户，仅展示当前账户下的自签应用。";
-"Sign in to your Apple Account to view App IDs" = "请先登录 Apple 账户后再查询 App IDs";
+"Sign in to your Apple Account to view App IDs" = "登录 Apple 账户后即可查看应用标识符";
 "Sign in to your Apple Account to view certificates" = "请先登录 Apple 账户后再查询证书";
 "Signing" = "正在签名";
 "Signing & Validity" = "签名与有效期";
@@ -482,3 +482,15 @@
 "This app is already installed or archived. Change Duplicate Installs in General to replace it." = "应用已安装或已存档。如需覆盖，请前往「通用」将「重复安装处理」改为「每次询问」。";
 "This install can replace an existing app or renewal archive." = "本次安装可能覆盖已有应用或更新续签存档。";
 "The original IPA will not be kept for renewal." = "本次不会保留原始 IPA，可能影响后续续签。";
+"App ID" = "应用标识符";
+"App IDs" = "应用标识符";
+"Matching App ID…" = "正在匹配应用标识符…";
+"No matching App ID. Falling back to full local signing." = "未匹配到应用标识符，正在本机重新签名";
+"No App ID for %@ in this Apple Account. Import the original IPA to reinstall." = "当前 Apple 账户中找不到与 %@ 对应的应用标识符，请导入原始 IPA 重新安装。";
+"Checking App IDs and certificates…" = "正在查询应用标识符和证书…";
+"App IDs %lld · Certificates %lld" = "应用标识符 %lld 个 · 证书 %lld 张";
+"Synced %lld App IDs and %lld certificates without making changes." = "已同步 %lld 个应用标识符和 %lld 张证书，未进行写入。";
+"Register %lld new App IDs" = "注册 %lld 个新应用标识符";
+"Preflight does not change your Apple Developer account, certificates or App IDs." = "预检不会修改 Apple 开发者账户、证书或应用标识符。";
+"The 7-day App ID limit has been reached. No changes were made. The next slot opens in %lld days and %lld hours (%@). Remove extensions to use fewer slots." = "应用标识符的 7 天免费额度已用完，未进行写入。下一份额度将在 %lld 天 %lld 小时后（%@）释放。移除扩展可减少额度占用。";
+"Not enough App ID slots. No changes were made. Remove extensions and try preflight again." = "应用标识符额度不足，未进行写入。请移除部分扩展后重新预检。";

@@ -178,7 +178,7 @@ final class SettingsViewController: UITableViewController {
                     }
                 ),
                 RowSpec(
-                    title: "App IDs",
+                    title: L("App IDs"),
                     detail: quotaText,
                     symbol: "app.badge.fill",
                     iconTopHex: 0x7678EC,

@@ -27,7 +27,7 @@ final class AppIDsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "App IDs"
+        title = L("App IDs")
         navigationItem.largeTitleDisplayMode = .never
 
         view.backgroundColor = ArcaTheme.canvasBackground

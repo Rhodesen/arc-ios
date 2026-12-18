@@ -482,3 +482,15 @@
 "This app is already installed or archived. Change Duplicate Installs in General to replace it." = "This app is already installed or archived. Change Duplicate Installs in General to replace it.";
 "This install can replace an existing app or renewal archive." = "This install can replace an existing app or renewal archive.";
 "The original IPA will not be kept for renewal." = "The original IPA will not be kept for renewal.";
+"App ID" = "App ID";
+"App IDs" = "App IDs";
+"Matching App ID…" = "Matching App ID…";
+"No matching App ID. Falling back to full local signing." = "No matching App ID. Falling back to full local signing.";
+"No App ID for %@ in this Apple Account. Import the original IPA to reinstall." = "No App ID for %@ in this Apple Account. Import the original IPA to reinstall.";
+"Checking App IDs and certificates…" = "Checking App IDs and certificates…";
+"App IDs %lld · Certificates %lld" = "App IDs %lld · Certificates %lld";
+"Synced %lld App IDs and %lld certificates without making changes." = "Synced %lld App IDs and %lld certificates without making changes.";
+"Register %lld new App IDs" = "Register %lld new App IDs";
+"Preflight does not change your Apple Developer account, certificates or App IDs." = "Preflight does not change your Apple Developer account, certificates or App IDs.";
+"The 7-day App ID limit has been reached. No changes were made. The next slot opens in %lld days and %lld hours (%@). Remove extensions to use fewer slots." = "The 7-day App ID limit has been reached. No changes were made. The next slot opens in %lld days and %lld hours (%@). Remove extensions to use fewer slots.";
+"Not enough App ID slots. No changes were made. Remove extensions and try preflight again." = "Not enough App ID slots. No changes were made. Remove extensions and try preflight again.";

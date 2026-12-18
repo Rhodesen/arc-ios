@@ -269,7 +269,7 @@ struct AppIDQuotaSnapshot: Sendable, Equatable {
 
     var compactDisplayText: String {
         if let used, let limit {
-            return "App IDs \(used)/\(limit)"
+            return "\(L("App IDs")) \(used)/\(limit)"
         }
         return L("App IDs Unavailable")
     }
